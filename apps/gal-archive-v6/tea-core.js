@@ -46,5 +46,18 @@ async function verifyMany(packInputs,approval,bound,sourceInputs,scanner){
  for(const e of siblings){const v=await verify(selected.get(e.packageId),approval,bound,e.sourceHashes.map(h=>raw.get(h)),scanner);for(const u of v.units){check(!ids.has(u.id),'跨分包閱讀單位ID重複');ids.add(u.id);units.push(u)}for(const [h,s] of v.sources)sources.set(h,s);for(const l of v.pack.limitations)limitations.add(l);decisions.add(e.decision);fragmentCount+=v.fragmentCount}
  return {pack:{personId:first.personId,deliverySha256:first.deliverySha256,limitations:[...limitations]},entry:{decision:[...decisions].join('\n')},packages:siblings.map(e=>e.packageId),units,sources,fragmentCount,reviewOnly:true,canonical:false,importable:false}
 }
-return Object.freeze({FORMAT,APPROVAL,MAX,CATEGORIES,LABELS,bind,validateApproval,verify,verifyMany});
+// Navigation only. Group by verified provenance, never by matching titles or copied text.
+function readingGroups(units){
+ const groups=[],keys=new Map();
+ for(const u of units){
+  const f=u.fragments[0],primary=['primary','primaryFragments'].includes(u.metadata.layer)&&u.fragments.every(x=>x.sourceSha256===f.sourceSha256&&x.index===f.index&&x.sourceId===f.sourceId);
+  let key,title;
+  if(primary){key=JSON.stringify([u.category,'source-row',f.sourceSha256,f.index,f.sourceId]);title='原文 #'+f.index+'｜'+u.title}
+  else{const declared=u.metadata.recordPointer,ptr=typeof declared==='string'&&declared.startsWith('/')&&(u.artifact.pointer===declared||u.artifact.pointer.startsWith(declared+'/'))?declared:u.artifact.pointer;key=JSON.stringify([u.category,'artifact',u.artifact.sha256,ptr]);title=u.title.replace(/｜#\d+$/,'')}
+  let g=keys.get(key);if(!g){g={id:'group-'+groups.length,category:u.category,title,unitIds:[],fragmentCount:0};keys.set(key,g);groups.push(g)}
+  g.unitIds.push(u.id);g.fragmentCount+=u.fragments.length
+ }
+ return groups
+}
+return Object.freeze({FORMAT,APPROVAL,MAX,CATEGORIES,LABELS,bind,validateApproval,verify,verifyMany,readingGroups});
 });
