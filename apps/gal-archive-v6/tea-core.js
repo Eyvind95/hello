@@ -9,10 +9,10 @@ function bytes(b,max){check((b instanceof ArrayBuffer||ArrayBuffer.isView(b))&&b
 async function bind(personBytes,heart){const a=bytes(personBytes,8*1024*1024);return {manifest:people.validate(base.parse(a),heart),heart:structuredClone(heart),sha256:await base.digest(a)}}
 function validateApproval(a,b){
  people.validate(b.manifest,b.heart);check(exact(a,['format','version','reviewOnly','canonical','importable','personInventorySha256','entries'])&&a.format===APPROVAL&&flags(a)&&a.personInventorySha256===b.sha256&&Array.isArray(a.entries),'茶話會閱讀核定清冊不符');
- const packages=new Set();
+ const packages=new Set(),hashes=new Set();
  for(const e of a.entries){
-  check(exact(e,['packageId','personId','sha256','bytes','deliverySha256','decision','sourceHashes','unitCount','fragmentCount'])&&id(e.packageId)&&!packages.has(e.packageId)&&b.manifest.people.some(p=>p.id===e.personId)&&hex(e.sha256)&&num(e.bytes)&&e.bytes>0&&e.bytes<=MAX&&hex(e.deliverySha256)&&str(e.decision)&&num(e.unitCount)&&e.unitCount>0&&num(e.fragmentCount)&&e.fragmentCount>=e.unitCount,'核定項目不符');
-  check(Array.isArray(e.sourceHashes)&&e.sourceHashes.length>0&&new Set(e.sourceHashes).size===e.sourceHashes.length&&e.sourceHashes.every(h=>hex(h)&&b.manifest.entries.some(s=>s.sha256===h&&s.kind==='tea'))&&e.sourceHashes.some(h=>b.manifest.entries.some(s=>s.sha256===h&&s.personId===e.personId&&s.kind==='tea')),'茶話會來源綁定不符');packages.add(e.packageId)
+  check(exact(e,['packageId','personId','sha256','bytes','deliverySha256','decision','sourceHashes','unitCount','fragmentCount'])&&id(e.packageId)&&!packages.has(e.packageId)&&b.manifest.people.some(p=>p.id===e.personId)&&hex(e.sha256)&&!hashes.has(e.sha256)&&num(e.bytes)&&e.bytes>0&&e.bytes<=MAX&&hex(e.deliverySha256)&&str(e.decision)&&num(e.unitCount)&&e.unitCount>0&&num(e.fragmentCount)&&e.fragmentCount>=e.unitCount,'核定項目不符');
+  check(Array.isArray(e.sourceHashes)&&e.sourceHashes.length>0&&new Set(e.sourceHashes).size===e.sourceHashes.length&&e.sourceHashes.every(h=>hex(h)&&b.manifest.entries.some(s=>s.sha256===h&&s.kind==='tea'))&&e.sourceHashes.some(h=>b.manifest.entries.some(s=>s.sha256===h&&s.personId===e.personId&&s.kind==='tea')),'茶話會來源綁定不符');packages.add(e.packageId);hashes.add(e.sha256)
  }
  return a
 }
@@ -33,5 +33,18 @@ async function verify(packBytes,approval,bound,sourceInputs,scanner){
  check(count===e.fragmentCount&&used.size===sources.size,'片段數量或未使用來源不符');
  return {pack,entry:e,units:out,sources,fragmentCount:count,reviewOnly:true,canonical:false,importable:false}
 }
-return Object.freeze({FORMAT,APPROVAL,MAX,CATEGORIES,LABELS,bind,validateApproval,verify});
+// A split delivery is atomic for display. Same person and exact delivery hash only.
+async function verifyMany(packInputs,approval,bound,sourceInputs,scanner){
+ validateApproval(approval,bound);
+ check(Array.isArray(packInputs)&&packInputs.length>0&&packInputs.length<=64&&packInputs.every(x=>x instanceof ArrayBuffer||ArrayBuffer.isView(x))&&packInputs.reduce((n,x)=>n+x.byteLength,0)<=64*1024*1024,'閱讀分包數量或總大小超限');
+ const selected=new Map();let first;
+ for(const input of packInputs){const a=bytes(input,MAX),h=await base.digest(a),e=approval.entries.find(e=>e.sha256===h);check(e&&e.bytes===a.byteLength&&!selected.has(e.packageId),'未核定或重複閱讀分包');if(!first)first=e;check(e.personId===first.personId&&e.deliverySha256===first.deliverySha256,'不可混合人物或交付批次');selected.set(e.packageId,a)}
+ const siblings=approval.entries.filter(e=>e.personId===first.personId&&e.deliverySha256===first.deliverySha256);check(siblings.length===selected.size&&siblings.every(e=>selected.has(e.packageId)),'同批閱讀分包缺漏，請選取全部分包');
+ const expected=new Set(siblings.flatMap(e=>e.sourceHashes));check(Array.isArray(sourceInputs)&&sourceInputs.length===expected.size,'必須提供同批全部核定原件');
+ const raw=new Map();for(const input of sourceInputs){const a=bytes(input,people.MAX),h=await base.digest(a);check(expected.has(h)&&!raw.has(h),'未核定、重複或錯誤原件');raw.set(h,a)}
+ const units=[],sources=new Map(),ids=new Set(),limitations=new Set(),decisions=new Set();let fragmentCount=0;
+ for(const e of siblings){const v=await verify(selected.get(e.packageId),approval,bound,e.sourceHashes.map(h=>raw.get(h)),scanner);for(const u of v.units){check(!ids.has(u.id),'跨分包閱讀單位ID重複');ids.add(u.id);units.push(u)}for(const [h,s] of v.sources)sources.set(h,s);for(const l of v.pack.limitations)limitations.add(l);decisions.add(e.decision);fragmentCount+=v.fragmentCount}
+ return {pack:{personId:first.personId,deliverySha256:first.deliverySha256,limitations:[...limitations]},entry:{decision:[...decisions].join('\n')},packages:siblings.map(e=>e.packageId),units,sources,fragmentCount,reviewOnly:true,canonical:false,importable:false}
+}
+return Object.freeze({FORMAT,APPROVAL,MAX,CATEGORIES,LABELS,bind,validateApproval,verify,verifyMany});
 });
