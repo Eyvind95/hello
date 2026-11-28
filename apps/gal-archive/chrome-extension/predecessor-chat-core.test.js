@@ -1165,6 +1165,33 @@ test('native quoted code UI label is repaired in text and structure, never seman
   a.throws(()=>ctx.fix(body,{},'assistant|message:native-test',body.innerText,()=>{},()=>{},x=>proofs.push(x)),/正文與程式碼框不一致/);
   a.equal(proofs.length,0);
  }
+ // HISTORY-YAML-001: exact twelve-node historical native layout.
+ function yamlPair({wrongId=false,extraNode=false,copy=true,hidden=false,sourceMarker=true,badGap=false,rendered=false,wrongLabel=false}={}){
+  const values=['name: generic\nsteps:\n  - run: demo','condition A\nAND\ncondition B'];
+  const group=(v,label,i)=>{
+   const code=el('code',i===1&&hidden?{hidden:''}:{},[el('span',{},[text(v)])],rendered?v:'');
+   const header=el('div',{'data-markdown-copy':'exclude',contenteditable:'false'},[el('div',{},[text(label)]),el('button',{'aria-label':copy?'複製代碼':'other'},[])]);
+   return {code,node:el('div',{},[el('div',{'data-code-block':'true','data-markdown-copy':'code-block'},[header,el('div',sourceMarker?{'data-code-block-source':'true'}:{},[code])])])};
+  };
+  const a1=group(values[0],wrongLabel?'unknown':'YAML',0),a2=group(values[1],'',1),b=['opening','intro','list','heading A','heading B','ending','tail'];
+  const n=(tag,v)=>el(tag,{},[text(v)]);
+  const root=el('div',{'data-markdown-text-style':'assistant-message'},[n('p',b[0]),n('p',b[1]),n('ul',b[2]),el('hr'),n('h1',b[3]),a1.node,el('hr'),n('h1',b[4]),a2.node,el('hr'),n('p',b[5]),n('p',b[6]),...(extraNode?[n('p','other')]:[])]);
+  const raw=[...b.slice(0,4),...(badGap?['unexpected']:rendered?['YAML\n'+values[0]]:[]),b[4],...(rendered?[values[1]]:[]),...b.slice(5)].join('\n\n');
+  const body=el('div',{'data-response-body':'native-test'},[el('div',{'data-chatgpt-selection-message-id':wrongId?'wrong':'native-test'},[root])],raw);
+  return {body,a1,a2,expected:[...b.slice(0,4),values[0],b[4],values[1],...b.slice(5)].join('\n\n')};
+ }
+ for(const rendered of [false,true]){
+  const f=yamlPair({rendered}),proofs=[],verified=[];
+  ctx.historyVisible=n=>n!==f.a2.code;
+  a.equal(ctx.fix(f.body,{},'assistant|message:native-test',f.body.innerText,()=>{},()=>{},x=>proofs.push(x),n=>verified.push(n)),f.expected);
+  a.equal(proofs.length,1);a.equal(proofs[0].kind,'native-yaml-rule-pair');a.deepEqual(verified,[f.a1.code,f.a2.code]);
+  ctx.historyVisible=()=>true;
+ }
+ for(const options of [{wrongId:true},{extraNode:true},{copy:false},{hidden:true},{sourceMarker:false},{badGap:true},{wrongLabel:true}]){
+  const f=yamlPair(options),proofs=[];
+  a.throws(()=>ctx.fix(f.body,{},'assistant|message:native-test',f.body.innerText,()=>{},()=>{},x=>proofs.push(x)),/正文與程式碼框不一致/);
+  a.equal(proofs.length,0);
+ }
  // TEA-BRANCH-008: captured native exclusive plain-text block shape.
  function singleNative({projection='',wrongId=false,extraRoot=false,extraSource=false,extraCode=false,label='純文字',sourceMarker=true,copy=true,rendered=false}={}){
   const value='A literal line\n\nAnother line  ';

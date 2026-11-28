@@ -1760,7 +1760,7 @@
     if(left<0||at<=left||right<=at||children.slice(left+1,at).some(n=>!whitespace(n))||children.slice(at+1,right).some(n=>!whitespace(n)))return null;
     return {before,after,label,value};
   }
-  function historyAssistantCodeText(body,owner,id,raw,onBlank=()=>{},onViewer=()=>{},onSingle=()=>{}){
+  function historyAssistantCodeText(body,owner,id,raw,onBlank=()=>{},onViewer=()=>{},onSingle=()=>{},onVerifiedCode=()=>{}){
     const codes=[...body.querySelectorAll('code')].filter(historyVisible);
     let text=raw;
     // Match an entire line-delimited semantic anchor, not an incidental
@@ -1821,15 +1821,26 @@
        selection?.tagName==='DIV'&&selection.getAttribute('data-chatgpt-selection-message-id')===nativeId&&
        root?.tagName==='DIV'&&root.getAttribute('data-markdown-text-style')==='assistant-message'&&
        only(body,[selection])&&only(selection,[root])&&historyVisible(root)&&historyVisible(selection)){
-      const proof=group=>{
-        if(group?.tagName!=='DIV'||!historyVisible(group))return null;
+      // The historical YAML response contains two mounted source blocks; the
+      // second may have no client rect because of the native fallback renderer.
+      // Do not treat explicit hidden content or display:none as mounted source.
+      const mounted=n=>{
+        if(!n||n.closest('[hidden],[aria-hidden="true"]'))return false;
+        if(typeof getComputedStyle==='function')for(let x=n;x&&x!==body;x=x.parentElement){
+          const style=getComputedStyle(x);if(style.display==='none'||style.visibility==='hidden'||style.visibility==='collapse')return false;
+        }
+        return true;
+      };
+      const proof=(group,special=false)=>{
+        const visible=special?mounted:historyVisible;
+        if(group?.tagName!=='DIV'||!visible(group))return null;
         let wrapper=group;
         while(wrapper.getAttribute('data-code-block')!=='true'){
           const child=wrapper.children[0];
           if(child?.tagName!=='DIV'||!only(wrapper,[child]))return null;
           wrapper=child;
         }
-        if(wrapper.getAttribute('data-markdown-copy')!=='code-block'||!historyVisible(wrapper))return null;
+        if(wrapper.getAttribute('data-markdown-copy')!=='code-block'||!visible(wrapper))return null;
         const header=wrapper.children[0],source=wrapper.children[1];
         if(header?.getAttribute('data-markdown-copy')!=='exclude'||header.getAttribute('contenteditable')!=='false'||
            !source||!only(wrapper,[header,source])||wrapper.querySelectorAll('code').length!==1||
@@ -1838,6 +1849,7 @@
         if(source.getAttribute('data-code-block-source')==='true'){
           if(code?.tagName!=='CODE'||!only(source,[code]))return null;
         }else{
+          if(special)return null;
           // TEA-BRANCH-007: hydrated JavaScript viewer of the same native
           // block. Exact copy-source attribute and nested PRE/CODE path;
           // the sole optional sibling is an empty, aria-hidden scroll button.
@@ -1860,16 +1872,39 @@
           }
           viewerPre=pre;
         }
-        if(!codes.includes(code))return null;
+        if(special?!mounted(code):!codes.includes(code))return null;
         const label=String(header.textContent||'').trim(),value=String(code.textContent||'');
         // Only labels actually verified in native source evidence.
-        if(!/^(純文字|程式碼|JavaScript)$/.test(label)||!value.trim()||
+        if(!(special?/^(YAML|)$/:/^(純文字|程式碼|JavaScript)$/).test(label)||!value.trim()||
            (code.innerText&&code.innerText!==value))return null;
         const copies=[...header.querySelectorAll('button,[role="button"]')].filter(n=>/複製|copy/i.test([n.getAttribute('aria-label'),n.getAttribute('title'),n.getAttribute('data-testid')].filter(Boolean).join(' ')));
         if(copies.length!==1)return null;
         return {group,code,label,value,viewerPre};
       };
       const children=[...root.children],nodes=[...root.childNodes];
+      // HISTORY-YAML-001: exact historical topology with two native source
+      // blocks separated by empty HRs. Verify the entire visible prose
+      // projection, not merely a matching substring or a guessed position.
+      if(children.map(n=>n.tagName).join(',')==='P,P,UL,HR,H1,DIV,HR,H1,DIV,HR,P,P'&&
+         only(root,children)&&children.filter(n=>n.tagName==='HR').every(separator)){
+        const pair=[proof(children[5],true),proof(children[8],true)];
+        if(pair[0]?.label==='YAML'&&pair[1]?.label===''&&body.querySelectorAll('code').length===2&&
+           pair.every(p=>{const span=p.code.children[0];return !p.viewerPre&&span?.tagName==='SPAN'&&only(p.code,[span])&&
+             [...span.childNodes].every(n=>n.nodeType===3)&&String(span.textContent||'')===p.value})&&
+           children.filter(n=>block(n)).every(n=>historyVisible(n)&&String(n.innerText||'').trim())){
+          const segments=children.filter(n=>n.tagName!=='HR').map(n=>pair.find(p=>p.group===n)||String(n.innerText||''));
+          const project=(a,b)=>segments.map(x=>typeof x==='string'?x:x===pair[0]?a:b).filter(x=>x!=='').join('\n\n');
+          const left=['',pair[0].label,pair[0].value,pair[0].label+'\n'+pair[0].value],right=['',pair[1].value];
+          const matches=left.flatMap(a=>right.map(b=>({a,b}))).filter(({a,b})=>project(a,b)===text);
+          if(matches.length===1){
+            const normalized=project(pair[0].value,pair[1].value);
+            onSingle({messageId:id,kind:'native-yaml-rule-pair',previousProjection:text,normalizedProjection:normalized,
+              codeTexts:pair.map(p=>p.value),labels:pair.map(p=>p.label),sourceMarkerVerified:true,rootExclusive:true});
+            for(const p of pair){nativeHandled.add(p.code);onVerifiedCode(p.code)}
+            text=normalized;
+          }else throw historyIssue('GPT 正文與程式碼框不一致，無法安全確認完整正文',owner,{messageId:id,kind:'native-yaml-rule-pair-unmatched',projectionLength:text.length});
+        }
+      }
       // TEA-BRANCH-008: a whole native assistant response can consist of a
       // single plain-text code block. No prose anchors exist in this topology.
       // Require the exact identity-bound exclusive root and native source
@@ -2224,11 +2259,11 @@
       if(roleMarker&&roleMarker!==role)throw historyIssue('角色標記衝突',owner,{role,roleMarker});
       const stable=composite?pc.compositeId(composite.compositeNative.turnId,composite.compositeNative.ids):role+'|'+(native?'message:'+native:'turn:'+turn);
       let text=historyReadText(body,identityHint?body:owner,stable,onFold);
-      const blankCodeNormalizations=[],viewerNormalizations=[],singleCodeNormalizations=[],viewerPreNodes=new Set();
+      const blankCodeNormalizations=[],viewerNormalizations=[],singleCodeNormalizations=[],viewerPreNodes=new Set(),verifiedSourceCodeNodes=new Set();
       if(role==='assistant')text=historyAssistantCodeText(body,owner,stable,text,x=>{if(blankCodeNormalizations.length<8)blankCodeNormalizations.push(x)},x=>{
         viewerPreNodes.add(x.pre);viewerNormalizations.push(x.proof);
-      },x=>singleCodeNormalizations.push(x));
-      const structure=[...body.querySelectorAll(HISTORY_STRUCT)].filter(n=>historyVisible(n)&&!viewerPreNodes.has(n)).map(n=>({tag:n.tagName.toLowerCase(),text:role==='assistant'?historyAssistantStructureText(n,body):n.innerText||n.textContent||''}));
+      },x=>singleCodeNormalizations.push(x),n=>verifiedSourceCodeNodes.add(n));
+      const structure=[...body.querySelectorAll(HISTORY_STRUCT)].filter(n=>(historyVisible(n)||verifiedSourceCodeNodes.has(n))&&!viewerPreNodes.has(n)).map(n=>({tag:n.tagName.toLowerCase(),text:role==='assistant'?historyAssistantStructureText(n,body):n.innerText||n.textContent||''}));
       const attachments=[...el.querySelectorAll(HISTORY_ATTACHMENT)].filter(historyVisible).map(historyAttachment);
       if(!text&&!attachments.length)throw Error('空白回合未能確認內容／附件');
       const row={id:stable,role,text,identityBasis:composite?'unresolved-native-composite':native?'native-dom-id':'turn-key',sourceCreatedAt:getVisibleSourceTime(el),structure,attachments,...(composite||{})};
@@ -2532,6 +2567,15 @@
               const recovered=upward&&target!==null?historyRecoverScroll(b,target,targetHeight,'settle-after-read',allowBoost,policy):null;
               if(recovered){target=recovered.target;targetHeight=recovered.height;last=null;lastRows=null;reason='恢復向上捲動位置';if(++resets>8||recovered.exhausted)throw retryError();historyStatus(b,reason);const result=await recoverWait(recovered);target=result.target;targetHeight=result.height;continue}
               if(entries?.some(x=>x.generatedImage)){await historyCaptureGeneratedImages(b,entries);historyGuard(b)}
+              // Preserve the exact YAML reconstruction evidence for full scans as
+              // well as branch scans. Existing branch-only proof policy is unchanged.
+              for(const entry of entries||[])for(const proof of entry.singleCodeNormalizations||[]){
+                if(proof.kind!=='native-yaml-rule-pair')continue;
+                const seen=b.nativeYamlProofKeys||(b.nativeYamlProofKeys=new Set()),proofs=b.nativeYamlProofs||(b.nativeYamlProofs=[]);
+                const key=JSON.stringify(proof);if(seen.has(key))continue;
+                if(proofs.length>=128||key.length>100000){b.nativeYamlProofOverflow=(b.nativeYamlProofOverflow||0)+1;continue}
+                seen.add(key);proofs.push(proof);
+              }
               if(b.branch?.direction==='down'){
                 b.branchDownEntries=entries;
                 const singleSeen=b.branchSingleCodeProofKeys||(b.branchSingleCodeProofKeys=new Set()),singleProofs=b.branchSingleCodeProofs||(b.branchSingleCodeProofs=[]);
@@ -2880,6 +2924,7 @@
     if(b.branchDownProgress)data.evidence.branchDownProgress=b.branchDownProgress;
     if(b.branchViewerProofs?.length){data.evidence.branchViewerProofs=b.branchViewerProofs;data.warnings.push('已核對原生 JavaScript 檢視器之複製來源及程式碼，僅正規化介面標籤與重複 PRE 容器；原始投影另存證據。')}
     if(b.branchViewerProofOverflow)data.evidence.branchViewerProofOverflow=b.branchViewerProofOverflow;
+    if(b.nativeYamlProofs?.length){data.evidence.nativeYamlProofs=b.nativeYamlProofs;data.evidence.nativeYamlProofOverflow=b.nativeYamlProofOverflow||0;data.warnings.push('原生 YAML 及無標籤程式碼框已依完整可見正文投影及原生順序核對；未驗證伺服器原始 Markdown。')}
     if(b.branchSingleCodeProofs?.length){data.evidence.branchSingleCodeProofs=b.branchSingleCodeProofs;data.warnings.push('已核對原生 GPT 純文字程式碼框之獨立或相鄰來源投影；保留原始投影及逐字來源證據，未驗證伺服器原始 Markdown。')}
     if(b.branchSingleCodeProofOverflow)data.evidence.branchSingleCodeProofOverflow=b.branchSingleCodeProofOverflow;
     if(b.branchOverlapEvidence?.length)data.evidence.branchOverlapEvidence=b.branchOverlapEvidence;
