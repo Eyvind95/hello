@@ -1803,3 +1803,26 @@ test('split native generated-image and following assistant text retain distinct 
  const owner=el('div',{'data-turn-key':'standalone-turn'},[el('div',{'data-talvt-turn-state':'complete'},[el('div',{},[el('h4',{'data-conversation-role':'assistant'}),body])])]);
  a.equal(ctx.prove(body,owner).id,'assistant|message:'+standalone.id);
 });
+
+test('composite gallery byte capture and inheritance keep distinct ordinals without native-ID assignment',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),crypto=require('node:crypto').webcrypto;
+ const src=fs.readFileSync(path.join(__dirname,'content.js'),'utf8');
+ const block=src.slice(src.indexOf('  const HISTORY_IMAGE_SINGLE_LIMIT='),src.indexOf('  // Legacy locators'));
+ const p={kind:'generated-image-gallery',turnId:'turn',ids:['first','second'],declaredIds:['first','second'],bodyId:'first second',boundaryVerified:false,imageCount:2};
+ const row={...r(c.compositeId(p.turnId,p.ids),'assistant',''),text:'',identityBasis:'unresolved-native-composite',compositeNative:p,compositeHtml:'<div>gallery</div>',nonTextOmitted:true,structure:[],attachments:[]};
+ const b={mode:'predecessor-history',chat:'/c/abc'},ctx={crypto,AbortSignal,Uint8Array,Date,btoa:s=>Buffer.from(s,'binary').toString('base64'),atob:s=>Buffer.from(s,'base64').toString('binary'),state:{bulk:b},path:()=>b.chat,fetch:async url=>({ok:true,blob:async()=>new Blob([Uint8Array.from([137,80,78,71,13,10,26,10,url.endsWith('1')?1:2])],{type:'image/png'})})};
+ vm.runInNewContext(block+';globalThis.capture=historyCaptureGeneratedImages;globalThis.inherit=historyInheritGeneratedImages;globalThis.exportAssets=historyGeneratedImageExport;',ctx);
+ const images=[1,2].map(i=>({isConnected:true,complete:true,naturalWidth:1536,naturalHeight:1024,currentSrc:'blob:https://chatgpt.com/img-'+i}));
+ const entry={row,compositeGallery:{id:row.id,images}};
+ await ctx.capture(b,[entry]);await ctx.capture(b,[entry]);
+ const assets=JSON.parse(JSON.stringify(ctx.exportAssets(b,[row])));
+ a.equal(assets.length,2);a.deepEqual(assets.map(x=>x.ordinal),[1,2]);a.ok(assets.every(x=>x.status==='captured'&&x.messageId===row.id&&x.nativeImageMappingVerified===false&&x.identityBasis==='composite-gallery-ordinal'&&x.attempts===1));
+ a.notEqual(assets[0].sha256,assets[1].sha256);a.equal(ctx.exportAssets(b,[]).length,0);
+ const resumed={};await ctx.inherit(resumed,{rows:[row],evidence:{generatedImageAssets:assets}});
+ a.equal(ctx.exportAssets(resumed,[row]).length,2);
+ for(const bad of [{...assets[0],ordinal:3},{...assets[0],nativeImageMappingVerified:true},{...assets[0],sha256:'0'.repeat(64)},{...assets[0],messageId:'assistant|message:first'}]){
+   const dest={};await ctx.inherit(dest,{rows:[row],evidence:{generatedImageAssets:[bad]}});a.equal(ctx.exportAssets(dest,[row]).length,0);
+ }
+ const rawEvidence={...raw,format:c.COMPOSITE,importable:false,status:'failed',error:'分界待核對',rows:[{...r('user|turn:turn'),index:0},{...row,index:1}],count:2,evidence:{...raw.evidence,continuity:false,unresolvedCompositeCount:1}};
+ a.equal(c.validateCompositeEvidence(rawEvidence).size,2);a.throws(()=>c.validateRaw(rawEvidence));a.throws(()=>c.validateCompositeEvidence({...rawEvidence,status:'completed'}));
+});
