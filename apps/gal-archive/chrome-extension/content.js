@@ -1893,11 +1893,21 @@
              [...span.childNodes].every(n=>n.nodeType===3)&&String(span.textContent||'')===p.value})&&
            children.filter(n=>block(n)).every(n=>historyVisible(n)&&String(n.innerText||'').trim())){
           const segments=children.filter(n=>n.tagName!=='HR').map(n=>pair.find(p=>p.group===n)||String(n.innerText||''));
-          const project=(a,b)=>segments.map(x=>typeof x==='string'?x:x===pair[0]?a:b).filter(x=>x!=='').join('\n\n');
+          // The failed turn-level observation has a single LF after the
+          // list and between the two headings when the YAML is omitted.
+          // The independent body.innerText was not recorded; accept only
+          // this specific layout or the normal double-LF block projection.
+          const project=(a,b,compact)=>{
+            const v=segments.map(x=>typeof x==='string'?x:x===pair[0]?a:b);
+            if(v.length!==9)return null;
+            return v[0]+'\n\n'+v[1]+'\n\n'+v[2]+(compact?'\n':'\n\n')+v[3]+
+              (a?'\n\n'+a+'\n\n':compact?'\n':'\n\n')+v[5]+
+              (b?'\n\n'+b+'\n\n':'\n\n')+v[7]+'\n\n'+v[8];
+          };
           const left=['',pair[0].label,pair[0].value,pair[0].label+'\n'+pair[0].value],right=['',pair[1].value];
-          const matches=left.flatMap(a=>right.map(b=>({a,b}))).filter(({a,b})=>project(a,b)===text);
+          const matches=[false,true].flatMap(compact=>left.flatMap(a=>right.map(b=>({a,b,compact})))).filter(({a,b,compact})=>project(a,b,compact)===text);
           if(matches.length===1){
-            const normalized=project(pair[0].value,pair[1].value);
+            const normalized=project(pair[0].value,pair[1].value,matches[0].compact);
             onSingle({messageId:id,kind:'native-yaml-rule-pair',previousProjection:text,normalizedProjection:normalized,
               codeTexts:pair.map(p=>p.value),labels:pair.map(p=>p.label),sourceMarkerVerified:true,rootExclusive:true});
             for(const p of pair){nativeHandled.add(p.code);onVerifiedCode(p.code)}
