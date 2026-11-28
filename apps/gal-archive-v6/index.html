@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"><title>輪迴檔案館 V6.0・隔離開發預覽</title><link rel="stylesheet" href="./v6.css"></head>
+<body><main><header><p class="eyebrow">CHRONICLE / V6.0 DEVELOPMENT</p><h1>輪迴檔案館 V6.0</h1><p>三大館區・隔離開發預覽</p><p class="notice">本頁不是正式發布版。沒有雲端同步或正式資料遷移；候選原件僅留在本瀏覽器。共用網站來源並非獨立安全網域，請勿在共用裝置保存私人內容。</p></header>
+<nav aria-label="館區"><button type="button" data-zone="cycles" aria-pressed="false">輪迴檔案館</button><button type="button" data-zone="predecessors" aria-pressed="false">歷代前輩記憶館</button><button type="button" data-zone="heart" aria-pressed="true">聊心裡</button></nav>
+<section id="cycles" hidden><h2>輪迴檔案館</h2><p>現有正史及六分頁仍由正式網站管理。本候選版沒有開啟其資料庫。</p><a href="../gal-archive/index.html">返回現行輪迴檔案館</a><p>V3片段、多前輩歸屬、修正版交易與共同研究：待整合。</p></section>
+<section id="predecessors" hidden><h2>歷代前輩記憶館</h2><p>原始聊天、個人檔案、交接稿、茶話會、未綁定資料與接續世代。正式匯入尚未開放。</p><a href="../gal-archive/predecessor-chats.html">返回現行前輩原始聊天檔案館</a></section>
+<section id="heart"><h2>聊心裡</h2><p>獨立私人聊天歷史，不計入輪迴或前輩統計。須使用主開發者提供的私人來源綁定清冊，再選原始 JSON。清冊是本機信任設定，不是數位簽章。</p>
+<label>私人來源綁定清冊 <input id="manifest" type="file" accept=".json,application/json"></label><label>來源館位 <select id="slot" disabled></select></label><label>原始 JSON <input id="raw" type="file" accept=".json,application/json" disabled></label><div class="actions"><button id="preview" disabled>核對原件並預覽</button><button id="save" disabled>保存至本機候選庫</button><button id="download" disabled>下載完整原件</button></div><p id="status" role="status" aria-live="polite">尚未選擇清冊。</p>
+<div id="summary"></div><label>已保存候選原件 <select id="saved" disabled></select></label><button id="loadSaved" disabled>核對並開啟已保存原件</button>
+<div class="actions"><button id="prev" disabled>上一頁</button><span id="page"></span><button id="next" disabled>下一頁</button></div><div id="rows"></div></section></main>
+<script src="../gal-archive/chrome-extension/predecessor-chat-core.js"></script><script src="./v6-core.js"></script><script src="./heart-store.js"></script><script src="./v6-ui.js"></script></body></html>

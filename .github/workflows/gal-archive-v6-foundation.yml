@@ -1,0 +1,23 @@
+name: Gal Archive V6 Foundation
+on:
+  pull_request:
+    paths:
+      - 'apps/gal-archive-v6/**'
+      - 'apps/gal-archive/chrome-extension/predecessor-chat-core.js'
+      - '.github/workflows/gal-archive-v6-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check apps/gal-archive-v6/v6-core.js
+          node --check apps/gal-archive-v6/heart-store.js
+          node --check apps/gal-archive-v6/v6-ui.js
+          node --test apps/gal-archive-v6/v6-core.test.js
+          node --test apps/gal-archive/chrome-extension/predecessor-chat-core.test.js
