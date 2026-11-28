@@ -13,12 +13,12 @@ function fixture(chatId='ordinary'){
  const registry=[{sha256,chatId:d.chatId,reviewId:'route-fixture',managers:[manager],modes:Object.keys(gate.MODES)}];
  return {d,bytes,sha256,review,candidate,registry,input:{originals:[o],review,candidate}};
 }
-test('private chat IDs rejected even after changing bytes, and all seven routes reject them before legacy validation',async()=>{
+test('private chat IDs rejected even after changing bytes, and all eight routes reject them before legacy validation',async()=>{
  const f=fixture('heart-0');
  a.throws(()=>gate.operator({heartManifest:manifest,sourceRegistry:f.registry}),/聊心裡/);
  const g=gate.operator({heartManifest:manifest,sourceRegistry:[]});
  for(const mode of Object.keys(gate.MODES)){
-  const input=mode==='archaeology'?f.input:mode==='joint'?{batches:[f.input]}:mode==='revision'?{bundle:{sources:[{sha256:f.sha256,sourceText:f.bytes.toString()}],targets:[]}}:mode==='heritage'?{sourceBytes:f.bytes,approval:{sourceSha256:f.sha256,manager}}:mode==='staging'?{backup:{bytes:buf({}),sha256:hash(buf({}))},index:{bytes:buf({manager}),sha256:hash(buf({manager}))},source:{bytes:f.bytes,sha256:f.sha256}}:{sourceBytes:f.bytes,sourceSha256:f.sha256,manager};
+  const input=mode==='archaeology'?f.input:mode==='joint'?{batches:[f.input]}:mode==='revision'?{bundle:{sources:[{sha256:f.sha256,sourceText:f.bytes.toString()}],targets:[]}}:['heritage','research-groups'].includes(mode)?{sourceBytes:f.bytes,approval:{sourceSha256:f.sha256,manager}}:mode==='staging'?{backup:{bytes:buf({}),sha256:hash(buf({}))},index:{bytes:buf({manager}),sha256:hash(buf({manager}))},source:{bytes:f.bytes,sha256:f.sha256}}:{sourceBytes:f.bytes,sourceSha256:f.sha256,manager};
   await a.rejects(g.plan(mode,input),/聊心裡/);
  }
 });
