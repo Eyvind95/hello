@@ -2090,15 +2090,20 @@
   // Older native renderer: user, role-less generated-image body, then a
   // separately identified assistant text body, all in one completed activity.
   // The image must remain a separate native message, never inherit the text ID.
-  function historySplitImageRole(body,owner,id){
+  function historySplitImageRole(body,owner,id,appCard=false){
     const block=body.parentElement,activity=block?.parentElement;
     if(!activity||activity.getAttribute('data-spacing')!=='activity'||!owner.contains(activity))return false;
     const state=activity.parentElement;
     if(!state||state.getAttribute('data-talvt-turn-state')!=='complete'||!owner.contains(state))return false;
     const blocks=[...activity.children];
-    if(blocks.length!==3||blocks[1]!==block||block.children.length!==2||block.children[1]!==body)return false;
-    const start=block.children[0];
-    if(start.tagName!=='SPAN'||!start.hasAttribute('hidden')||!start.hasAttribute('data-chatgpt-agent-turn-start')||String(start.textContent||'').trim())return false;
+    if(blocks.length!==3||blocks[1]!==block)return false;
+    if(appCard){
+      if(block.children.length!==1||block.children[0]!==body||[...block.childNodes].some(n=>n!==body&&n.nodeType!==8&&!(n.nodeType===3&&!String(n.nodeValue||'').trim())))return false;
+    }else{
+      if(block.children.length!==2||block.children[1]!==body)return false;
+      const start=block.children[0];
+      if(start.tagName!=='SPAN'||!start.hasAttribute('hidden')||!start.hasAttribute('data-chatgpt-agent-turn-start')||String(start.textContent||'').trim())return false;
+    }
     if(block.querySelectorAll('[data-conversation-role],[data-chatgpt-search-unit-key]').length)return false;
     const user=blocks[0],textBlock=blocks[2],turn=owner.getAttribute('data-turn-key');
     const userRoles=[...user.querySelectorAll('[data-conversation-role]')],userUnits=[...user.querySelectorAll('[data-chatgpt-search-unit-key]')];
@@ -2119,6 +2124,28 @@
        textBody.querySelectorAll('[data-markdown-text-style="assistant-message"]').length!==1||
        !historyVisible(textBody)||!String(textBody.innerText||'').trim()||isUserDescendant(textBody))return false;
     try{return historyResponseIdentity(textBody,owner)===textId}catch(_){return false}
+  }
+  // HEART-APP-001: a historical unavailable application activity has its
+  // own native ID, no assistant search-unit role, and a separate normal reply.
+  // Preserve its status as observed UI, not authored prose or an image.
+  function historyUnavailableAppProof(body,owner){
+    const id=body.getAttribute('data-response-body'),valid=/^[a-zA-Z0-9_-]+$/;
+    if(!valid.test(id||'')||body.getAttribute('data-chatgpt-search-message-ids')!==id||
+       !owner.contains(body)||!historyVisible(body)||isUserDescendant(body)||
+       body.closest('[data-chatgpt-search-unit-key]')||!historySplitImageRole(body,owner,id,true))return null;
+    if(body.querySelectorAll('[data-message-id],[data-source-message-id],[data-dil-message-id],[data-chatgpt-selection-message-id],[data-message-author-role],[data-conversation-role],[data-response-body]').length)return null;
+    const exact=(parent,wanted)=>!!parent&&[...parent.childNodes].filter(n=>n.nodeType!==8&&!(n.nodeType===3&&!String(n.nodeValue||'').trim())).every((n,i)=>n===wanted[i])&&
+      [...parent.childNodes].filter(n=>n.nodeType!==8&&!(n.nodeType===3&&!String(n.nodeValue||'').trim())).length===wanted.length;
+    const header=body.children[0],wrap=header?.children[0],button=header?.children[1],status=wrap?.children[0];
+    if(header?.tagName!=='DIV'||wrap?.tagName!=='SPAN'||status?.tagName!=='SPAN'||button?.tagName!=='BUTTON'||
+       !exact(body,[header])||!exact(header,[wrap,button])||!exact(wrap,[status])||
+       status.getAttribute('role')!=='status'||button.getAttribute('type')!=='button'||
+       !historyVisible(status)||!historyVisible(button)||status.children.length||button.children.length||
+       String(status.textContent||'')!=='無法開啟 應用程式'||String(button.textContent||'')!=='重試'||
+       ![...status.childNodes,...button.childNodes].every(n=>n.nodeType===3||n.nodeType===8))return null;
+    const reply=body.parentElement.parentElement.children[2].querySelectorAll('[data-response-body]')[0];
+    if(String(reply.innerText||'')!=='「Your Year with ChatGPT」目前不適用於你的帳號。')return null;
+    return {id:'assistant|message:'+id,observation:{kind:'native-app-unavailable',status:status.textContent,retryLabel:button.textContent,followingMessageId:'assistant|message:'+reply.getAttribute('data-response-body'),authoredContentVerified:false,retryClicked:false}};
   }
   function historyGeneratedImageProof(body,owner){
     const gallerySelector='[data-testid="generated-image-gallery"]',previewSelector='[data-testid="generated-image-preview"]';
@@ -2218,10 +2245,11 @@
     if(role!=='assistant'||matching.length!==2||matching.some(x=>x.owner!==owner))return false;
     const ai=group.filter(x=>x.row.role==='assistant'),users=group.filter(x=>x.row.role==='user');
     if(ai.length!==2||users.length!==1||ai.some(x=>x.row.identityBasis!=='native-dom-id'||!x.body||!matching.some(m=>m.el===x.el)))return false;
-    const image=ai.find(x=>x.generatedImage),reply=ai.find(x=>!x.generatedImage);
+    const image=ai.find(x=>x.generatedImage||x.appCard),reply=ai.find(x=>!x.generatedImage&&!x.appCard);
     if(!image||!reply||!reply.row.text.trim()||image.row.id===reply.row.id||!el.contains(reply.body))return false;
-    const id=image.body.getAttribute('data-response-body'),proof=historyGeneratedImageProof(image.body,owner);
-    if(!proof||proof.id!==image.row.id||!historySplitImageRole(image.body,owner,id))return false;
+    const id=image.body.getAttribute('data-response-body'),proof=image.appCard?historyUnavailableAppProof(image.body,owner):historyGeneratedImageProof(image.body,owner);
+    if(!proof||proof.id!==image.row.id||!historySplitImageRole(image.body,owner,id,!!image.appCard))return false;
+    if(image.appCard&&(proof.observation.followingMessageId!==reply.row.id||JSON.stringify(proof.observation)!==JSON.stringify(image.row.appCardObservation)))return false;
     const native=reply.body.getAttribute('data-response-body');
     if(reply.row.id!=='assistant|message:'+native||historyResponseIdentity(reply.body,owner)!==native)return false;
     const activity=image.body.parentElement.parentElement,userBlock=activity.children[0];
@@ -2233,6 +2261,30 @@
     const covered=[users[0].el,image.body,reply.body];
     const labels=[...userBlock.querySelectorAll('[data-conversation-role]'),reply.body.parentElement.children[0]];
     for(const label of labels)if(RESPONSE_LABEL.test(String(label.innerText||'').trim()))covered.push(label);
+    // The observed annual recap turn has an independent native date separator
+    // before its activity. Exclude only the exact marked date-only UI, never
+    // arbitrary time elements or extra text in the turn.
+    if(image.appCard){
+      // Use separate attribute tests so this proof does not depend on a
+      // compound selector in synthetic regression DOMs.
+      const dateNodes=[...owner.querySelectorAll('[role="separator"]')].filter(n=>n.getAttribute('data-markdown-copy')==='exclude');
+      if(dateNodes.length>1)return false;
+      if(dateNodes.length===1){
+        const date=dateNodes[0],time=date.children[0],dateParent=date.parentElement;
+        const only=(p,wanted)=>{const nodes=[...p.childNodes].filter(n=>n.nodeType!==8&&!(n.nodeType===3&&!String(n.nodeValue||'').trim()));return nodes.length===wanted.length&&nodes.every((n,i)=>n===wanted[i])};
+        const label=String(date.innerText||'').trim();
+        if(date.tagName!=='DIV'||time?.tagName!=='TIME'||!only(date,[time])||
+           !dateParent||dateParent.children.length!==2||dateParent.children[0]!==date||
+           !dateParent.children[1].contains(activity)||!dateParent.hasAttribute('data-content-search-turn-key')||
+           !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(time.getAttribute('datetime')||'')||
+           !Number.isFinite(Date.parse(time.getAttribute('datetime')))||!label||label!==date.getAttribute('aria-label')||
+           label!==String(time.innerText||'').trim()||
+           !/^\d{1,2}月\d{1,2}日週[一二三四五六日] (?:上午|下午)\d{1,2}:\d{2}$/.test(label)||
+           time.children.length!==1||time.children[0].tagName!=='SPAN'||time.children[0].children.length||
+           [...time.childNodes].some(n=>n!==time.children[0]&&n.nodeType!==3&&n.nodeType!==8))return false;
+        covered.push(date);
+      }
+    }
     const walk=n=>{
       if(covered.includes(n))return true;
       if(n.nodeType===8)return true;
@@ -2287,6 +2339,14 @@
       if(body.parentElement?.closest('[data-response-body]'))continue;
       const owner=historyOwner(body);
       if(!historyVisible(owner))continue;
+      const appCard=historyUnavailableAppProof(body,owner);
+      if(appCard){
+        const row={id:appCard.id,role:'assistant',text:'',identityBasis:'native-dom-id',sourceCreatedAt:getVisibleSourceTime(body),structure:[],attachments:[],nonTextOmitted:true,contentBasis:'native-app-unavailable-card',appCardObservation:appCard.observation};
+        const group=owners.get(owner)||[];
+        if(group.some(x=>x.row.id===row.id))throw historyIssue('重複原生應用程式卡片 ID',owner);
+        const item={row,el:body,owner,body,appCard};
+        group.push(item);owners.set(owner,group);entries.push(item);explicit.push({el:body,role:'assistant',owner});continue;
+      }
       const generated=historyGeneratedImageProof(body,owner);
       if(generated){
         const row={id:generated.id,role:'assistant',text:'',identityBasis:'native-dom-id',sourceCreatedAt:getVisibleSourceTime(body),structure:[],attachments:[],nonTextOmitted:true};
@@ -2751,6 +2811,7 @@
     for(let i=0;i<rows.length;i++)if((i===0&&rows[i].role!=='user')||(i>0&&rows[i].role===rows[i-1].role))warnings.push('角色序列需人工確認：原始索引 '+i+'（保留，不猜測配對）');
     if(rows.at(-1)?.role==='user')warnings.push('尾端玩家尚無 GPT 回覆；原樣保留');
     if(rows.some(r=>r.attachments.length))warnings.push('附件僅保留可見名稱／連結參照，未證明附件原始位元組已保存');
+    if(rows.some(r=>r.contentBasis==='native-app-unavailable-card'))warnings.push('原生年度回顧應用程式失敗卡片：保留獨立 ID 與 appCardObservation 介面狀態；正文空白，不是生成圖片或 GPT 作者文字，未按重試。');
     if(rows.some(r=>r.contentBasis==='composite-after-user-dom'))warnings.push('無標記 GPT 回覆以唯一玩家邊界後的完整 DOM 文字節點讀取；保留分段證據，非伺服器原始 Markdown');
     return {format:compositeCount?pc.COMPOSITE:b.sample?pc.SAMPLE:pc.FORMAT,...(compositeCount?{importable:false}:{}),...(b.sample?{scope:'sample-'+b.sample,sampleLimit:b.sample,importable:false}:{}),version:1,canonical:false,fidelity:'rendered-dom',status,runId:b.runId,title:b.title,chatId:b.chat.split('/').at(-1),sourceUrl:location.origin+b.chat,startedAt:b.startedAt,finishedAt:new Date().toISOString(),scannerVersion:b.scannerVersion||chrome.runtime.getManifest().version,count:rows.length,rows,warnings,error:error||null,evidence:{bottomReached:b.bottomReached,topReached:b.topReached,bottomStableMs:b.bottomStableMs,topStableMs:b.topStableMs,continuity:status==='completed'&&!compositeCount,...(compositeCount?{unresolvedCompositeCount:compositeCount,displayUnitContinuityOnly:true}:{}),firstId:rows[0]?.id||null,lastId:rows.at(-1)?.id||null,windows:b.windows,coverage:'rendered-branch-only; no independent server manifest',imagePolicy:'omit-images-except-proven-assistant-generated-image-only; observed-bytes-only',generatedImageAssets:historyGeneratedImageExport(b,rows),generatedImageOverflow:b.generatedImageOverflow||0,lastReadIssue:status==='completed'?null:b.lastReadIssue||null,overlapIssues:b.overlapIssues,attachmentReferenceChanges:b.attachmentChanges,attachmentChangeOverflow:b.attachmentChangeOverflow,codeRenderVariants:b.renderChanges||[],codeRenderVariantOverflow:b.renderChangeOverflow||0,attachmentBytesVerified:false,attachmentCountVerified:false,scrollStats:b.scrollStats,nativeHistoryRetry:b.nativeHistoryRetry||{attempts:0,cleared:0,sinceProgress:0,progressResets:0,trace:[]},trustedWheelCount:b.trustedWheelCount||0,trustedWheelTrace:b.trustedWheelTrace||[],trustedWheelOverflow:b.trustedWheelOverflow||0,knownMinimum:b.knownMinimum,resume:b.resume||null,...(b.isolated?{isolatedSegment:{format:'gal-predecessor-frontier-evidence',importable:false,count:b.rows.length,rows:b.rows.map((r,index)=>({...r,index})),anchor:b.isolated.anchor,startedAt:b.isolated.startedAt,topReached:!!b.isolated.topReached,topStableMs:b.isolated.topStableMs||0,windows:b.isolated.windows,sourceSha256:b.resume?.sourceSha256||null}}:{}),checkpointExports:b.checkpointExports||[],hostProof:b.hostProof||null,breakthroughState:b.breakthrough||null,scrollTrace:b.scrollTrace,unjoinedWindows:b.unjoinedWindows||[],unjoinedOverflow:b.unjoinedOverflow||0,identityRejoinTrace:b.identityRejoinTrace||[],identityRejoinTraceOverflow:b.identityRejoinTraceOverflow||0,bottomEscapeTrace:b.bottomEscapeTrace||[],bottomEscapeTraceOverflow:b.bottomEscapeTraceOverflow||0,stabilityIssues:b.stabilityIssues,readMode:'passive-no-expand',foldObservations:[...b.foldObservations.values()],foldObservationOverflow:b.foldObservationOverflow,inheritedFoldObservations:b.resumeFoldObservations||[],foldTailVariants:b.foldTailVariants||[]}};
   }
@@ -4129,7 +4190,7 @@
     button.textContent='📚 前輩聊天掃描 V'+chrome.runtime.getManifest().version;
     button.setAttribute('aria-label','開啟前輩聊天掃描助手');
     button.title='獨立 ChatGPT 完整聊天 JSON 掃描（此安裝版本）';
-    button.style.cssText='position:fixed!important;left:16px!important;right:auto!important;transform:none!important;bottom:108px!important;z-index:2147483645!important;padding:10px 14px!important;min-height:42px!important;border:1px solid #c0afff!important;border-radius:12px!important;background:#5145a4!important;color:white!important;font:600 14px system-ui,sans-serif!important;box-shadow:0 3px 16px #0005!important;cursor:pointer!important;touch-action:manipulation!important';
+    button.style.cssText='position:fixed!important;left:auto!important;right:16px!important;transform:none!important;bottom:108px!important;z-index:2147483645!important;padding:10px 14px!important;min-height:42px!important;border:1px solid #c0afff!important;border-radius:12px!important;background:#5145a4!important;color:white!important;font:600 14px system-ui,sans-serif!important;box-shadow:0 3px 16px #0005!important;cursor:pointer!important;touch-action:manipulation!important';
     button.onclick=()=>{
       const active=document.getElementById(HISTORY_PANEL);
       if(active){if(active.dataset?.gaExtensionId===chrome.runtime.id)active.gaShowHistoryDetails?.();else button.title='此頁已有其他版本掃描或保全面板，請勿同頁重複掃描';return}

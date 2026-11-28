@@ -1647,7 +1647,7 @@ test('stop source wiring retains a cancellation guard and cannot overwrite stop 
  a.match(src,/historyRun\(b\)\.catch\(/);
 });
 
-test('predecessor scan launcher stays on the lower left',()=>{const fs=require('node:fs'),path=require('node:path');const src=fs.readFileSync(path.join(__dirname,'content.js'),'utf8');const launcher=src.slice(src.indexOf('function historyLauncher()'));a.match(launcher,/button\.style\.cssText='position:fixed!important;left:16px!important;right:auto!important;transform:none!important;bottom:108px!important;/)});
+test('predecessor scan launcher stays on the lower right',()=>{const fs=require('node:fs'),path=require('node:path');const src=fs.readFileSync(path.join(__dirname,'content.js'),'utf8');const launcher=src.slice(src.indexOf('function historyLauncher()'));a.match(launcher,/button\.style\.cssText='position:fixed!important;left:auto!important;right:16px!important;transform:none!important;bottom:108px!important;/)});
 
 
 test('split native generated-image and following assistant text retain distinct IDs; incomplete or ambiguous activity rejected',()=>{
@@ -1655,7 +1655,7 @@ test('split native generated-image and following assistant text retain distinct 
  const src=fs.readFileSync(path.join(__dirname,'content.js'),'utf8');
  const block=src.slice(src.indexOf('  function historyResponseIdentity('),src.indexOf('  // A rendered assistant body'))+src.slice(src.indexOf('  function historySplitImageRole('),src.indexOf('  const HISTORY_IMAGE_SINGLE_LIMIT'));
  const ctx={historyVisible:n=>n.visible!==false,isUserDescendant:n=>!!n.closest('[data-user-message-bubble="true"]'),historyIssue:msg=>Error(msg),Node:{DOCUMENT_POSITION_FOLLOWING:4}};
- vm.runInNewContext(block+';globalThis.prove=historyGeneratedImageProof;globalThis.identify=historyResponseIdentity;',ctx);
+ vm.runInNewContext(block+';globalThis.prove=historyGeneratedImageProof;globalThis.proveApp=historyUnavailableAppProof;globalThis.identify=historyResponseIdentity;',ctx);
  const matches=(n,s)=>s.split(',').some(part=>{const p=part.trim(),m=p.match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);return m?n.hasAttribute(m[1])&&(m[2]===undefined||n.getAttribute(m[1])===m[2]):n.tagName.toLowerCase()===p});
  const el=(tag,attrs={},kids=[],innerText='')=>{
   const n={nodeType:1,tagName:tag.toUpperCase(),attrs,children:kids,childNodes:kids,innerText,textContent:innerText,visible:true,
@@ -1719,6 +1719,48 @@ test('split native generated-image and following assistant text retain distinct 
  for(const mode of ['extra-visible','extra-attachment'])a.throws(()=>readFixture(mode),/回合內多個同角色來源/);
  a.throws(()=>readFixture('valid','unrelated'),/回合內多個同角色來源/);
 
+ // HEART-APP-001: same real historyRead pipeline, but no hidden agent
+ // start marker and only the native unavailable app status/retry UI.
+ function appFixture(mode='valid'){
+   const f=fixture(),body=f.body,block=body.parentElement;
+   const status=el('span',{role:'status'},[],mode==='wrong-status'?'unknown':'無法開啟 應用程式');
+   const retry=el('button',{type:'button'},[],mode==='wrong-retry'?'other':'重試');
+   const wrap=el('span',{},[status]),head=el('div',{},[wrap,retry,...(mode==='extra-prose'?[el('p',{},[],'unknown')]:[])]);
+   body.children=body.childNodes=[head];head.parentElement=body;
+   block.children=block.childNodes=mode==='start-marker'?[block.children[0],body]:[body];
+   f.textBody.innerText=f.textBody.textContent=mode==='wrong-reply'?'other':'「Your Year with ChatGPT」目前不適用於你的帳號。';
+   if(mode==='wrong-id')body.attrs['data-chatgpt-search-message-ids']='other';
+   if(mode==='hidden-status')status.visible=false;
+   if(mode==='extra-block'){const n=el('div');n.parentElement=f.activity;f.activity.children.push(n)}
+   if(mode==='wrong-role')f.textBody.parentElement.children[0].attrs['data-conversation-role']='user';
+   if(mode==='incomplete')f.activity.parentElement.attrs['data-talvt-turn-state']='pending';
+   if(mode==='dated'||mode==='bad-date'){
+     const state=f.owner.children[0],label='12月26日週五 下午10:11';
+     const span=el('span',{},[],'12月26日週五'),time=el('time',{datetime:'2025-12-26T14:11:48.252Z'},[span],label);
+     const date=el('div',{role:'separator','data-markdown-copy':'exclude','aria-label':mode==='bad-date'?'wrong':label},[time],label);
+     const container=el('div',{'data-content-search-turn-key':'fallback-turn-3'},[date,state]);
+     f.owner.children=f.owner.childNodes=[container];container.parentElement=f.owner;
+   }
+   return f;
+ }
+ for(const mode of ['valid','wrong-status','wrong-retry','extra-prose','start-marker','wrong-reply','wrong-id','hidden-status','extra-block','wrong-role','incomplete']){
+   const f=appFixture(mode),proof=ctx.proveApp(f.body,f.owner);
+   if(mode!=='valid'){a.equal(proof,null,mode);continue}
+   a.equal(proof.id,'assistant|message:'+f.id);a.equal(proof.observation.followingMessageId,'assistant|message:'+f.tid);
+   active=f;root=el('main',{},[f.owner]);legacy=f.owner;
+   const rows=ctx.read(null);a.deepEqual(Array.from(rows,x=>x.id),expected);
+   a.equal(rows[1].text,'');a.equal(rows[1].nonTextOmitted,true);a.equal(rows[1].contentBasis,'native-app-unavailable-card');
+   a.equal(rows[1].appCardObservation.status,'無法開啟 應用程式');a.equal(rows[1].appCardObservation.retryClicked,false);
+   a.equal(rows[2].text,'「Your Year with ChatGPT」目前不適用於你的帳號。');a.equal(c.validateRows(rows).size,3);
+   a.deepEqual(Array.from(c.mergeUp([rows[2],r('user|turn:later')],rows),x=>x.id),[...expected,'user|turn:later']);
+   const extra={nodeType:3,nodeValue:'uncaptured prose',parentElement:f.owner};f.owner.childNodes=[...f.owner.children,extra];
+   a.throws(()=>ctx.read(null),/回合內多個同角色來源/);
+ }
+ for(const mode of ['dated','bad-date']){
+   const f=appFixture(mode);active=f;root=el('main',{},[f.owner]);legacy=f.owner;
+   if(mode==='dated')a.deepEqual(Array.from(ctx.read(null),x=>x.id),expected);
+   else a.throws(()=>ctx.read(null),/回合內多個同角色來源/);
+ }
  // The old standalone image role is still accepted, without any text sibling.
  const standalone=fixture(),body=standalone.body;
  const owner=el('div',{'data-turn-key':'standalone-turn'},[el('div',{'data-talvt-turn-state':'complete'},[el('div',{},[el('h4',{'data-conversation-role':'assistant'}),body])])]);
