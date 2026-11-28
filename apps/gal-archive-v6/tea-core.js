@@ -1,0 +1,37 @@
+(function(root,factory){const n=typeof module==='object'&&module.exports,api=factory(n?require('./v6-core'):root.GalArchiveV6,n?require('./people-core'):root.GalArchiveV6People);if(n)module.exports=api;else root.GalArchiveV6Tea=api})(globalThis,function(base,people){
+'use strict';
+const FORMAT='gal-archive-v6-tea-reading-pack',APPROVAL='gal-archive-v6-tea-reading-approval',MAX=32*1024*1024;
+const CATEGORIES=Object.freeze(['tea','dessert','mutual-review','certificate-title','certificate-retelling','correction-chain','cross-reference']);
+const LABELS=Object.freeze({'tea':'茶','dessert':'甜點','mutual-review':'互評與跨桌聊天','certificate-title':'證書名稱與狀態','certificate-retelling':'證書重述（非原件）','correction-chain':'更正鏈','cross-reference':'跨來源證據'});
+const check=(x,m)=>{if(!x)throw Error(m)},hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x),str=x=>typeof x==='string'&&x.trim().length>0&&x.length<=2000,num=x=>Number.isSafeInteger(x)&&x>=0,exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k)),flags=x=>x?.version===1&&x.reviewOnly===true&&x.canonical===false&&x.importable===false;
+const enc=new TextEncoder(),hashText=t=>base.digest(enc.encode(t));
+function bytes(b,max){check((b instanceof ArrayBuffer||ArrayBuffer.isView(b))&&b.byteLength>0&&b.byteLength<=max,'檔案大小或位元組不符');return b instanceof ArrayBuffer?new Uint8Array(b.slice(0)):new Uint8Array(b.buffer,b.byteOffset,b.byteLength).slice()}
+async function bind(personBytes,heart){const a=bytes(personBytes,8*1024*1024);return {manifest:people.validate(base.parse(a),heart),heart:structuredClone(heart),sha256:await base.digest(a)}}
+function validateApproval(a,b){
+ people.validate(b.manifest,b.heart);check(exact(a,['format','version','reviewOnly','canonical','importable','personInventorySha256','entries'])&&a.format===APPROVAL&&flags(a)&&a.personInventorySha256===b.sha256&&Array.isArray(a.entries),'茶話會閱讀核定清冊不符');
+ const packages=new Set();
+ for(const e of a.entries){
+  check(exact(e,['packageId','personId','sha256','bytes','deliverySha256','decision','sourceHashes','unitCount','fragmentCount'])&&id(e.packageId)&&!packages.has(e.packageId)&&b.manifest.people.some(p=>p.id===e.personId)&&hex(e.sha256)&&num(e.bytes)&&e.bytes>0&&e.bytes<=MAX&&hex(e.deliverySha256)&&str(e.decision)&&num(e.unitCount)&&e.unitCount>0&&num(e.fragmentCount)&&e.fragmentCount>=e.unitCount,'核定項目不符');
+  check(Array.isArray(e.sourceHashes)&&e.sourceHashes.length>0&&new Set(e.sourceHashes).size===e.sourceHashes.length&&e.sourceHashes.every(h=>hex(h)&&b.manifest.entries.some(s=>s.sha256===h&&s.kind==='tea'))&&e.sourceHashes.some(h=>b.manifest.entries.some(s=>s.sha256===h&&s.personId===e.personId&&s.kind==='tea')),'茶話會來源綁定不符');packages.add(e.packageId)
+ }
+ return a
+}
+async function verify(packBytes,approval,bound,sourceInputs,scanner){
+ validateApproval(approval,bound);const a=bytes(packBytes,MAX),hash=await base.digest(a),e=approval.entries.find(e=>e.sha256===hash);check(e&&e.bytes===a.byteLength,'閱讀候選未核定或 SHA-256 不符');
+ const pack=base.parse(a);check(exact(pack,['format','version','reviewOnly','canonical','importable','packageId','personId','deliverySha256','task','limitations','units'])&&flags(pack)&&pack.format===FORMAT&&pack.packageId===e.packageId&&pack.personId===e.personId&&pack.deliverySha256===e.deliverySha256&&str(pack.task)&&Array.isArray(pack.limitations)&&pack.limitations.every(str)&&Array.isArray(pack.units)&&pack.units.length===e.unitCount,'閱讀候選身分或數量不符');
+ check(Array.isArray(sourceInputs)&&sourceInputs.length===e.sourceHashes.length,'必須提供核定的全部原件');
+ const sources=new Map();for(const x of sourceInputs){const a=bytes(x,people.MAX),h=await base.digest(a);check(e.sourceHashes.includes(h)&&!sources.has(h),'未核定、重複或錯誤原件');const s=bound.manifest.entries.find(s=>s.sha256===h&&s.kind==='tea');const v=await people.verify(a,bound.manifest,bound.heart,s.personId,h,scanner);sources.set(h,v)}
+ const used=new Set(),unitIds=new Set(),rowHashes=new Map(),out=[];let count=0;
+ for(const u of pack.units){
+  check(exact(u,['id','category','title','artifact','metadata','fragments'])&&id(u.id)&&!unitIds.has(u.id)&&CATEGORIES.includes(u.category)&&str(u.title)&&exact(u.artifact,['filename','sha256','pointer'])&&str(u.artifact.filename)&&hex(u.artifact.sha256)&&str(u.artifact.pointer)&&u.metadata&&typeof u.metadata==='object'&&!Array.isArray(u.metadata)&&Array.isArray(u.fragments)&&u.fragments.length>0,'閱讀單位格式不符');unitIds.add(u.id);const fragments=[];
+  for(const f of u.fragments){
+   check(exact(f,['sourceSha256','index','sourceId','role','start','end','codePointStart','codePointEnd','text','sha256','sourceTextSha256','foldObserved','author','carrier','label'])&&hex(f.sourceSha256)&&num(f.index)&&str(f.sourceId)&&['user','assistant'].includes(f.role)&&num(f.start)&&num(f.end)&&num(f.codePointStart)&&num(f.codePointEnd)&&typeof f.text==='string'&&hex(f.sha256)&&hex(f.sourceTextSha256)&&[true,false,null].includes(f.foldObserved)&&[f.author,f.carrier,f.label].every(x=>x===null||str(x)),'片段資料格式不符');
+   const s=sources.get(f.sourceSha256),r=s?.rows[f.index];check(r?.id===f.sourceId&&r.role===f.role,'原件來源、索引或角色不符');base.exactExcerpt(r,f);check([...r.text.slice(0,f.start)].length===f.codePointStart&&[...r.text.slice(0,f.end)].length===f.codePointEnd,'UTF-16 / Unicode位置不符');
+   const key=f.sourceSha256+':'+f.index;if(!rowHashes.has(key))rowHashes.set(key,await hashText(r.text));check(rowHashes.get(key)===f.sourceTextSha256&&await hashText(f.text)===f.sha256,'片段或原始正文雜湊不符');used.add(f.sourceSha256);count++;fragments.push({...f,sourcePerson:s.binding.person})
+  }out.push({...u,fragments})
+ }
+ check(count===e.fragmentCount&&used.size===sources.size,'片段數量或未使用來源不符');
+ return {pack,entry:e,units:out,sources,fragmentCount:count,reviewOnly:true,canonical:false,importable:false}
+}
+return Object.freeze({FORMAT,APPROVAL,MAX,CATEGORIES,LABELS,bind,validateApproval,verify});
+});
