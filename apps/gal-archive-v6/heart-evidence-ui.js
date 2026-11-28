@@ -1,0 +1,22 @@
+(()=>{'use strict';const c=GalArchiveV6HeartEvidence,base=GalArchiveV6,scanner=GalPredecessorChat,$=id=>document.getElementById(id);
+let manifest=null,source=null,units=[],section=0,page=0,busy=false,epoch=0;
+function node(tag,text,cls){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x}
+function status(t){$('status').textContent=t}
+function controls(){for(const id of ['manifest','slot','raw','approval','files'])$(id).disabled=busy||(id==='slot'&&!manifest);$('open').disabled=busy||!manifest||!$('raw').files.length||!$('approval').files.length||!$('files').files.length;const n=units.filter(x=>x.section===c.NAMES[section]).length;$('prev').disabled=busy||page===0;$('next').disabled=busy||(page+1)*8>=n;for(const b of $('tabs').querySelectorAll('button'))b.disabled=busy||!source}
+function clear(){epoch++;source=null;units=[];section=0;page=0;for(const id of ['source','count','page'])$(id).textContent='';$('units').replaceChildren();$('tabs').replaceChildren();controls()}
+async function file(f,max){if(!f||f.size<=0||f.size>max)throw Error('檔案不存在或超限');return f.arrayBuffer()}
+async function run(fn){if(busy)return;busy=true;controls();try{await fn()}catch(e){clear();status('停止：'+e.message)}finally{busy=false;controls()}}
+function render(){
+ if(!source)return;const list=units.filter(x=>x.section===c.NAMES[section]);$('count').textContent=list.length+' 個閱讀單位（非唯一訊息數或正式題數）';$('page').textContent=list.length?(page+1)+' / '+Math.ceil(list.length/8):'0 / 0';$('units').replaceChildren();
+ for(const u of list.slice(page*8,page*8+8)){const a=node('article'),h=node('h3',u.title,'reader-heading');a.append(h,node('header',[u.qualifier,u.filename,u.fileHash.slice(0,12)].filter(Boolean).join('｜')));
+  const links=node('div',undefined,'actions');for(const r of u.refs){const b=node('button','#'+r.index+' '+(r.role==='user'?'使用者':'GPT'));b.type='button';b.onclick=async()=>{const current=epoch,s=source;b.disabled=true;try{const row=await c.resolve(s,r);if(epoch!==current||source!==s)return;body.replaceChildren(node('small',r.sourceId+'｜完整可見上下文（非精切片段）','reader-meta'),node('pre',row.text||'[非作者文字或非文字證據；不補造]'));if(row.nonTextOmitted||row.appCardObservation)body.append(node('p','此筆含非文字或應用程式狀態；請查原件證據。'))}catch(e){if(epoch===current)body.textContent='定位停止：'+e.message}finally{b.disabled=false}};links.append(b)}
+  const body=node('div',undefined,'evidence-fragment');body.textContent='點選來源索引，開啟原始可見正文。';a.append(links,body);const d=node('details',undefined,'reader-details');d.append(node('summary','考古專員原始分類與限制'));d.addEventListener('toggle',()=>{if(d.open&&d.children.length===1)d.append(node('pre',JSON.stringify(u.metadata,null,2)))});a.append(d);$('units').append(a);
+ }
+ for(const b of $('tabs').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.index)===section));controls()
+}
+$('manifest').onchange=()=>run(async()=>{clear();manifest=null;$('slot').replaceChildren();manifest=base.validateManifest(base.parse(await file($('manifest').files[0],65536)));for(const b of manifest.bindings){const o=node('option',b.label);o.value=b.slot;$('slot').append(o)}status('已載入三來源清冊')});
+for(const id of ['slot','raw','approval','files'])$(id).onchange=()=>{clear();status('請重新核對目前所選文件')};
+$('open').onclick=()=>run(async()=>{clear();const s=await base.verifyHeartSource(await file($('raw').files[0],256*1024*1024),manifest,$('slot').value,scanner),m=c.validateApproval(base.parse(await file($('approval').files[0],1024*1024))),fs=[...$('files').files],seen=new Set(),out=[];for(const [i,f] of fs.entries()){status('核對閱讀文件 '+(i+1)+' / '+fs.length);const v=await c.verifyFile(await file(f,c.MAX),m,s);if(seen.has(v.hash))throw Error('重複閱讀文件');seen.add(v.hash);out.push(...v.units)}
+ source=s;units=out;section=0;page=0;$('source').textContent=s.binding.label+'｜原件 '+s.summary.rawCount+'｜核定範圍 '+s.summary.scopedCount+'｜'+s.summary.status;for(const [i,n] of c.NAMES.entries()){const b=node('button',n);b.type='button';b.dataset.index=i;b.onclick=()=>{section=i;page=0;render()};$('tabs').append(b)}status('已核對 '+seen.size+' 份閱讀文件；本次僅顯示所選文件，未正式匯入');render()});
+$('prev').onclick=()=>{if(page>0){page--;render()}};$('next').onclick=()=>{page++;render()};controls();
+})();
