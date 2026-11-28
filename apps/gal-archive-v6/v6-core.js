@@ -31,7 +31,7 @@ async function verifyHeartSource(bytes,manifest,slot,scanner){
  fail(raw.chatId===b.chatId&&raw.runId===b.runId&&raw.status===b.status&&raw.count===b.count&&raw.rows.length===b.count&&raw.canonical===false,'來源身分、狀態或數量不符');
  if(b.scope==='user-authorized-partial')fail(raw.evidence?.continuity===false&&raw.evidence?.topReached===false&&raw.evidence?.bottomReached===true,'局部保全證據不符');
  const rows=raw.rows.slice(b.start,b.end+1);fail(rows.every((r,i)=>r.index===b.start+i),'原始索引不連續');
- return {binding:{...b},raw,rows,summary:{zone:'heart',kind:'heart-raw',slot,hash:sha,rawCount:raw.count,scopedCount:rows.length,excludedCount:raw.count-rows.length,status:raw.status,reviewOnly:true,canonical:false,importable:false}};
+ return {binding:Object.fromEntries(['slot','label','chatId','runId','sha256','bytes','count','status','start','end','scope'].map(k=>[k,b[k]])),raw,rows,summary:{zone:'heart',kind:'heart-raw',slot,hash:sha,rawCount:raw.count,scopedCount:rows.length,excludedCount:raw.count-rows.length,status:raw.status,reviewOnly:true,canonical:false,importable:false}};
 }
 function exactExcerpt(row,span){
  fail(row&&typeof row.text==='string'&&span&&integer(span.start)&&integer(span.end)&&span.start<span.end&&span.end<=row.text.length&&typeof span.text==='string','片段範圍不符');
