@@ -16,3 +16,19 @@ test('Chromium tea archaeology: exact cross-source evidence, plain text, fail cl
   a.deepEqual(await page.evaluate(()=>indexedDB.databases()),[]);a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
+
+test('local private browser runner accepts exact original >64 MiB and checks all rendered shards',async()=>{
+ const os=require('node:os'),fsp=require('node:fs/promises'),crypto=require('node:crypto'),runner=require('./tea-replay-browser-local.cjs'),hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+ const dir=await fsp.mkdtemp(path.join(os.tmpdir(),'gal-tea-private-browser-'));
+ try{
+  const f=await fixture(),pm=JSON.parse(f.pm),original=f.files[0],large=Buffer.alloc(64*1024*1024+1024,32);original.copy(large);
+  const old=pm.entries[0].sha256,h=hash(large);pm.entries[0].sha256=h;pm.entries[0].bytes=large.length;
+  const p=structuredClone(f.pack);p.units[0].fragments[0].sourceSha256=h;
+  const q=structuredClone(p);q.packageId='pkg-2';q.units=Array.from({length:9},(_,i)=>({...structuredClone(p.units[0]),id:'unit-'+(i+2),title:'Additional '+i}));
+  const ap=f.approve(p),qe=f.approve(q).entries[0];qe.unitCount=9;qe.fragmentCount=18;ap.entries.push(qe);
+  const pb=buf(pm);ap.personInventorySha256=hash(pb);for(const e of ap.entries)e.sourceHashes=e.sourceHashes.map(x=>x===old?h:x);
+  for(const [n,b] of [['heart.json',buf(heart)],['people.json',pb],['approval.json',buf(ap)],['a.json',large],['b.json',f.files[1]],['p.json',buf(p)],['q.json',buf(q)]])await fsp.writeFile(path.join(dir,n),b);
+  const plan={version:1,heart:'heart.json',people:'people.json',approval:'approval.json',sources:['a.json','b.json'],packs:['p.json','q.json']},r=await runner.browserReplay(plan,dir);
+  a.equal(r.browserPassed,true);a.equal(r.displayedUnits,10);a.equal(r.displayedFragments,20);a.equal(r.displayedPages,2);a.equal(r.missingShardRejected,true);a.equal(r.externalRequests,0);a.equal(r.persistentStorageEntries,0);a.ok(!JSON.stringify(r).includes('<img'));
+ }finally{await fsp.rm(dir,{recursive:true,force:true})}
+});
