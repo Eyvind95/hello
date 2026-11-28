@@ -22,7 +22,7 @@ jobs:
           node --check apps/gal-archive-v6/candidate-ui.js
           node --check apps/gal-archive-v6/candidate-catalog.js
           node --check apps/gal-archive-v6/heart-evidence-ui.js
-          node --test apps/gal-archive-v6/heart-evidence.test.js apps/gal-archive-v6/v6-core.test.js apps/gal-archive-v6/candidate-core.test.js apps/gal-archive-v6/candidate-catalog.test.js
+          node --test apps/gal-archive-v6/acknowledgements.test.cjs apps/gal-archive-v6/heart-evidence.test.js apps/gal-archive-v6/v6-core.test.js apps/gal-archive-v6/candidate-core.test.js apps/gal-archive-v6/candidate-catalog.test.js
           node --test apps/gal-archive/chrome-extension/predecessor-chat-core.test.js
           node --test apps/gal-archive-v6/v6-research-groups.test.cjs apps/gal-archive-v6/v6-import-gate.test.cjs apps/gal-archive/archive-pilot-import.test.js apps/gal-archive/archive-pilot-revision.test.js apps/gal-archive/archive-archaeology-preview-v3.test.cjs apps/gal-archive/archive-heritage-preview.test.cjs apps/gal-archive/archive-legacy-pilot-migration-preview.test.cjs apps/gal-archive/archive-legacy-migration-stage-preview.test.cjs
   browser:
