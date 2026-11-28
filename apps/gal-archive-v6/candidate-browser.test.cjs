@@ -13,11 +13,15 @@ async function fixture(){
 }
 const allowed=new Set(['candidates.html','v6.css','v6-core.js','candidate-core.js','candidate-store.js','candidate-ui.js']);
 test('Chromium candidate UI, exact byte storage, independent zones, additive restore and atomic conflict',async()=>{
- const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname,n=p.split('/').pop();if(!p.startsWith('/apps/gal-archive-v6/')||!allowed.has(n)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',n.endsWith('.js')?'application/javascript':n.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,'apps/gal-archive-v6',n)))});
+ const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname,n=p.split('/').pop();if(n==='seed.html'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>seed</title>')}if(!p.startsWith('/apps/gal-archive-v6/')||!allowed.has(n)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',n.endsWith('.js')?'application/javascript':n.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,'apps/gal-archive-v6',n)))});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
  try{
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext({acceptDownloads:true}),page=await ctx.newPage(),f=await fixture(),origin='http://127.0.0.1:'+server.address().port,errors=[],requests=[];
   page.on('pageerror',e=>errors.push(String(e)));page.on('request',r=>requests.push(r.url()));
+  // Create old v1 candidate store before opening v2. Migration must retain exact bytes.
+  await page.goto(origin+'/apps/gal-archive-v6/seed.html');
+  const v=await c.verify(f.files[0],f.approval,heart,'predecessors');
+  await page.evaluate(async(record)=>{const d=await new Promise((resolve,reject)=>{const q=indexedDB.open('gal-archive-v6-predecessor-candidates',1);q.onupgradeneeded=()=>q.result.createObjectStore('packages',{keyPath:'hash'});q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});await new Promise((resolve,reject)=>{const t=d.transaction('packages','readwrite');t.objectStore('packages').add(record);t.oncomplete=resolve;t.onabort=()=>reject(t.error)});d.close()},v.record);
   await page.goto(origin+'/apps/gal-archive-v6/candidates.html?zone=predecessors');
   await page.waitForFunction(async()=> (await indexedDB.databases()).some(x=>x.name==='gal-archive-v6-predecessor-candidates'));
   a.deepEqual((await page.evaluate(()=>indexedDB.databases())).map(x=>x.name),['gal-archive-v6-predecessor-candidates']);
@@ -25,12 +29,12 @@ test('Chromium candidate UI, exact byte storage, independent zones, additive res
   const manifests=async()=>{await upload('heart',buf(heart));await upload('approval',buf(f.approval))};
   await manifests();await upload('candidate',f.files[0]);await page.locator('#preview').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('尚未保存'));
   a.match(await page.locator('#units').textContent(),/甲😀<img src=x>/);a.equal(await page.locator('#units img').count(),0);
-  page.once('dialog',d=>d.accept());await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='保存：新增 1，相同 0');
   page.once('dialog',d=>d.accept());await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='保存：新增 0，相同 1');
-  const dl=page.waitForEvent('download');await page.locator('#export').click();const download=await dl,backup=JSON.parse(fs.readFileSync(await download.path(),'utf8'));a.equal(backup.records.length,1);a.deepEqual(Buffer.from(backup.records[0].data,'base64'),f.files[0]);
+  page.once('dialog',d=>d.accept());await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='保存：新增 0，相同 1');
+  const dl=page.waitForEvent('download');await page.locator('#export').click();const download=await dl,backup=JSON.parse(fs.readFileSync(await download.path(),'utf8'));a.equal(backup.records.length,1);a.deepEqual(Buffer.from(backup.records[0].data,'base64'),f.files[0]);a.equal((await page.evaluate(()=>indexedDB.databases()))[0].version,2);
   await page.locator('#zone').selectOption('cycles');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已切換獨立館區');a.equal(await page.locator('#saved option').count(),0);
   await upload('backup',buf(backup));await page.locator('#restore').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('停止：'));
-  await upload('candidate',f.files[2]);await page.locator('#preview').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('尚未保存'));a.match(await page.locator('#units').textContent(),/Synthetic research/);
+  await upload('candidate',f.files[2]);await page.locator('#preview').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('尚未保存'));a.match(await page.locator('#units').textContent(),/Synthetic research/);a.deepEqual(await page.locator('.evidence-fragment pre').allTextContents(),['末','首']);
   page.once('dialog',d=>d.accept());await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='保存：新增 1，相同 0');
   await page.locator('#zone').selectOption('predecessors');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已切換獨立館區');a.equal(await page.locator('#saved option').count(),1);
   const result=await page.evaluate(async({approval,heart,files})=>{
@@ -48,6 +52,14 @@ test('Chromium candidate UI, exact byte storage, independent zones, additive res
   a.equal(result.conflict,true);a.equal(result.before,1);a.deepEqual(result.adds,[0,1]);a.equal(result.count,2);a.deepEqual(result.hashes,f.approval.entries.slice(0,2).map(x=>x.sha256).sort());
   await page.reload();await manifests();await page.waitForFunction(()=>document.querySelector('#saved').options.length===2);await page.locator('#saved').selectOption(f.approval.entries[0].sha256);await page.locator('#load').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('重新核對通過'));
   a.deepEqual((await page.evaluate(()=>indexedDB.databases())).map(x=>x.name).sort(),['gal-archive-v6-cycles-candidates','gal-archive-v6-predecessor-candidates'].sort());
+  const more=await page.evaluate(async({heart,approval,files})=>{const c=GalArchiveV6Candidates,s=GalArchiveV6CandidateStore,z='predecessors',d=await s.open(indexedDB,z);try{
+    const p=JSON.parse(new TextDecoder().decode(Uint8Array.from(files[0]))),entries=[],records=[];
+    for(let i=0;i<105;i++){p.result.records[0].text='Synthetic extra '+i;const b=new TextEncoder().encode(JSON.stringify(p)),sha256=await GalArchiveV6.digest(b);entries.push({sha256,bytes:b.length,mode:'unbound',zone:z,reviewId:'bulk-'+i,label:'extra '+i});records.push(b)}
+    const m={...approval,entries:[...approval.entries,...entries]};for(const b of records)await s.save(d,z,b,m,heart);
+    const list=await s.list(d,z),one=await s.exportBackup(d,z,m,heart,[entries[0].sha256]);
+    return {count:list.length,metadataOnly:list.every(x=>!Object.hasOwn(x,'data')),selected:one.records.length,sha:one.records[0].hash,expected:entries[0].sha256};
+  }finally{d.close()}},{heart,approval:f.approval,files:f.files.map(x=>[...x])});
+  a.equal(more.count,107);a.equal(more.metadataOnly,true);a.equal(more.selected,1);a.equal(more.sha,more.expected);
   a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
