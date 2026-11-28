@@ -1647,7 +1647,7 @@ test('stop source wiring retains a cancellation guard and cannot overwrite stop 
  a.match(src,/historyRun\(b\)\.catch\(/);
 });
 
-test('predecessor scan launcher stays on the lower right',()=>{const fs=require('node:fs'),path=require('node:path');const src=fs.readFileSync(path.join(__dirname,'content.js'),'utf8');const launcher=src.slice(src.indexOf('function historyLauncher()'));a.match(launcher,/button\.style\.cssText='position:fixed!important;left:auto!important;right:16px!important;transform:none!important;bottom:108px!important;/)});
+test('predecessor scan launcher stays on the lower right',()=>{const fs=require('node:fs'),path=require('node:path');const src=fs.readFileSync(path.join(__dirname,'content.js'),'utf8');const launcher=src.slice(src.indexOf('function historyLauncher()'));a.match(launcher,/button\.style\.cssText='position:fixed!important;left:16px!important;right:auto!important;transform:none!important;bottom:108px!important;/)});
 
 
 test('split native generated-image and following assistant text retain distinct IDs; incomplete or ambiguous activity rejected',()=>{
@@ -1659,7 +1659,7 @@ test('split native generated-image and following assistant text retain distinct 
  const matches=(n,s)=>s.split(',').some(part=>{const p=part.trim(),m=p.match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);return m?n.hasAttribute(m[1])&&(m[2]===undefined||n.getAttribute(m[1])===m[2]):n.tagName.toLowerCase()===p});
  const el=(tag,attrs={},kids=[],innerText='')=>{
   const n={nodeType:1,tagName:tag.toUpperCase(),attrs,children:kids,childNodes:kids,innerText,textContent:innerText,visible:true,
-   getAttribute(k){return Object.hasOwn(this.attrs,k)?this.attrs[k]:null},hasAttribute(k){return Object.hasOwn(this.attrs,k)},
+   get attributes(){return Object.keys(this.attrs).map(name=>({name}))}, getAttribute(k){return Object.hasOwn(this.attrs,k)?this.attrs[k]:null},hasAttribute(k){return Object.hasOwn(this.attrs,k)},
    querySelectorAll(s){const out=[];for(const child of this.children){if(matches(child,s))out.push(child);out.push(...child.querySelectorAll(s))}return out},
    contains(x){return this===x||this.children.some(child=>child.contains(x))},
    closest(s){for(let p=this;p;p=p.parentElement)if(matches(p,s))return p;return null},
@@ -1727,14 +1727,23 @@ test('split native generated-image and following assistant text retain distinct 
    const retry=el('button',{type:'button'},[],mode==='wrong-retry'?'other':'重試');
    const wrap=el('span',{},[status]),head=el('div',{},[wrap,retry,...(mode==='extra-prose'?[el('p',{},[],'unknown')]:[])]);
    body.children=body.childNodes=[head];head.parentElement=body;
-   block.children=block.childNodes=mode==='start-marker'?[block.children[0],body]:[body];
+   const markerModes=['start-marker','dated-marker','marker-text','marker-visible','marker-extra','marker-nested','marker-attribute'];
+   const start=block.children[0];
+   block.children=block.childNodes=markerModes.includes(mode)?[start,body]:[body];
+   if(markerModes.includes(mode)){
+     if(mode==='marker-text')start.textContent='unexpected';
+     if(mode==='marker-visible')delete start.attrs.hidden;
+     if(mode==='marker-extra'){const extra=el('span',{},[],'unexpected');extra.parentElement=block;block.childNodes=[start,extra,body];block.children=[start,extra,body]}
+     if(mode==='marker-nested'){const extra=el('span');extra.parentElement=start;start.children=start.childNodes=[extra]}
+     if(mode==='marker-attribute')start.attrs['data-message-id']='unexpected-id';
+   }
    f.textBody.innerText=f.textBody.textContent=mode==='wrong-reply'?'other':'「Your Year with ChatGPT」目前不適用於你的帳號。';
    if(mode==='wrong-id')body.attrs['data-chatgpt-search-message-ids']='other';
    if(mode==='hidden-status')status.visible=false;
    if(mode==='extra-block'){const n=el('div');n.parentElement=f.activity;f.activity.children.push(n)}
    if(mode==='wrong-role')f.textBody.parentElement.children[0].attrs['data-conversation-role']='user';
    if(mode==='incomplete')f.activity.parentElement.attrs['data-talvt-turn-state']='pending';
-   if(mode==='dated'||mode==='bad-date'){
+   if(['dated','dated-marker','bad-date'].includes(mode)){
      const state=f.owner.children[0],label='12月26日週五 下午10:11';
      const span=el('span',{},[],'12月26日週五'),time=el('time',{datetime:'2025-12-26T14:11:48.252Z'},[span],label);
      const date=el('div',{role:'separator','data-markdown-copy':'exclude','aria-label':mode==='bad-date'?'wrong':label},[time],label);
@@ -1743,9 +1752,9 @@ test('split native generated-image and following assistant text retain distinct 
    }
    return f;
  }
- for(const mode of ['valid','wrong-status','wrong-retry','extra-prose','start-marker','wrong-reply','wrong-id','hidden-status','extra-block','wrong-role','incomplete']){
+ for(const mode of ['valid','start-marker','wrong-status','wrong-retry','extra-prose','marker-text','marker-visible','marker-extra','marker-nested','marker-attribute','wrong-reply','wrong-id','hidden-status','extra-block','wrong-role','incomplete']){
    const f=appFixture(mode),proof=ctx.proveApp(f.body,f.owner);
-   if(mode!=='valid'){a.equal(proof,null,mode);continue}
+   if(!['valid','start-marker'].includes(mode)){a.equal(proof,null,mode);continue}
    a.equal(proof.id,'assistant|message:'+f.id);a.equal(proof.observation.followingMessageId,'assistant|message:'+f.tid);
    active=f;root=el('main',{},[f.owner]);legacy=f.owner;
    const rows=ctx.read(null);a.deepEqual(Array.from(rows,x=>x.id),expected);
@@ -1756,9 +1765,9 @@ test('split native generated-image and following assistant text retain distinct 
    const extra={nodeType:3,nodeValue:'uncaptured prose',parentElement:f.owner};f.owner.childNodes=[...f.owner.children,extra];
    a.throws(()=>ctx.read(null),/回合內多個同角色來源/);
  }
- for(const mode of ['dated','bad-date']){
+ for(const mode of ['dated','dated-marker','bad-date']){
    const f=appFixture(mode);active=f;root=el('main',{},[f.owner]);legacy=f.owner;
-   if(mode==='dated')a.deepEqual(Array.from(ctx.read(null),x=>x.id),expected);
+   if(mode!=='bad-date')a.deepEqual(Array.from(ctx.read(null),x=>x.id),expected);
    else a.throws(()=>ctx.read(null),/回合內多個同角色來源/);
  }
  // DIAG-GALLERY-001: two native IDs in a single two-image display;
