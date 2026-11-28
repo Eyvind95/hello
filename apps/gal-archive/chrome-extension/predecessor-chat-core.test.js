@@ -1655,7 +1655,7 @@ test('split native generated-image and following assistant text retain distinct 
  const src=fs.readFileSync(path.join(__dirname,'content.js'),'utf8');
  const block=src.slice(src.indexOf('  function historyResponseIdentity('),src.indexOf('  // A rendered assistant body'))+src.slice(src.indexOf('  function historySplitImageRole('),src.indexOf('  const HISTORY_IMAGE_SINGLE_LIMIT'));
  const ctx={historyVisible:n=>n.visible!==false,isUserDescendant:n=>!!n.closest('[data-user-message-bubble="true"]'),historyIssue:msg=>Error(msg),Node:{DOCUMENT_POSITION_FOLLOWING:4}};
- vm.runInNewContext(block+';globalThis.prove=historyGeneratedImageProof;globalThis.proveApp=historyUnavailableAppProof;globalThis.identify=historyResponseIdentity;',ctx);
+ vm.runInNewContext(block+';globalThis.prove=historyGeneratedImageProof;globalThis.proveApp=historyUnavailableAppProof;globalThis.proveGallery=historyCompositeGalleryProof;globalThis.identify=historyResponseIdentity;',ctx);
  const matches=(n,s)=>s.split(',').some(part=>{const p=part.trim(),m=p.match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);return m?n.hasAttribute(m[1])&&(m[2]===undefined||n.getAttribute(m[1])===m[2]):n.tagName.toLowerCase()===p});
  const el=(tag,attrs={},kids=[],innerText='')=>{
   const n={nodeType:1,tagName:tag.toUpperCase(),attrs,children:kids,childNodes:kids,innerText,textContent:innerText,visible:true,
@@ -1761,8 +1761,68 @@ test('split native generated-image and following assistant text retain distinct 
    if(mode==='dated')a.deepEqual(Array.from(ctx.read(null),x=>x.id),expected);
    else a.throws(()=>ctx.read(null),/回合內多個同角色來源/);
  }
+ // DIAG-GALLERY-001: two native IDs in a single two-image display;
+ // only the display unit is proven, not the ID-to-image mapping.
+ function galleryFixture(mode='valid'){
+   const f=fixture(),activity=f.activity,user=activity.children[0],ids=['image-id','image-id-2'],declared=ids.join(' ');
+   const img=(i,alt)=>el('img',{src:'blob:https://chatgpt.com/image-'+i,alt});
+   const selected=mode==='selected2'?2:1,main=img(selected,'產生的圖片 '+selected);
+   const preview=el('button',{type:'button','data-testid':'generated-image-preview','aria-label':'產生的圖片 '+selected,'aria-hidden':'false'},[main]);
+   const edit=el('button',{'aria-label':'編輯生成的圖像 '+selected},[],'編輯');
+   const share=el('button',{'aria-label':'分享生成的圖像 '+selected});
+   const gallery=el('div',{'data-testid':'generated-image-gallery'},[el('div',{},[preview,edit,share])]);
+   const group=el('div',{role:'group','aria-label':'生成的圖像'},[1,2].map(i=>el('button',{type:'button','aria-label':'顯示生成的圖像 '+i,'aria-pressed':String(i===selected)},[img(mode==='same-blob'?1:i,'')])));
+   const body=el('div',{'data-response-body':declared,'data-chatgpt-search-message-ids':mode==='bad-ids'?'other':declared},[el('div',{},[gallery,group])]);
+   const middle=el('div',{},[el('span',{hidden:'','data-chatgpt-agent-turn-start':''}),el('div',{},[el('div')])]);
+   const block=el('div',{},[el('h4',{'data-conversation-role':'assistant'},[],'ChatGPT 說：'),body]);
+   activity.children=activity.childNodes=[user,middle,block];activity.children.forEach(n=>n.parentElement=activity);
+   f.owner.outerHTML='<div>gallery evidence</div>';
+   if(mode==='extra-prose'){const node={nodeType:3,nodeValue:'unexpected prose',parentElement:body};body.childNodes=[...body.children,node]}
+   if(mode==='extra-outside'){const node={nodeType:3,nodeValue:'unexpected prose',parentElement:f.owner};f.owner.childNodes=[...f.owner.children,node]}
+   if(mode==='pending')activity.parentElement.attrs['data-talvt-turn-state']='pending';
+   if(mode==='wrong-ordinal')group.children[1].attrs['aria-label']='顯示生成的圖像 3';
+   if(mode==='extra-id')body.attrs['data-response-body']=body.attrs['data-chatgpt-search-message-ids']=declared+' third';
+   if(mode==='bad-active')group.children[1].attrs['aria-pressed']='true';
+   if(mode==='unmatched-main')main.attrs.src='blob:https://chatgpt.com/other';
+   return {...f,body,ids,main,group}
+ }
+ for(const mode of ['valid','selected2','bad-ids','same-blob','extra-prose','extra-outside','pending','wrong-ordinal','extra-id','bad-active','unmatched-main']){
+   const f=galleryFixture(mode),proof=ctx.proveGallery(f.body,f.owner);
+   if(!['valid','selected2'].includes(mode)){a.equal(proof,null,mode);continue}
+   a.equal(proof.compositeNative.boundaryVerified,false);a.equal(proof.compositeNative.imageCount,2);
+   a.deepEqual(Array.from(proof.compositeNative.ids),f.ids);a.equal(proof.images[mode==='selected2'?1:0],f.main);
+   active=f;root=el('main',{},[f.owner]);legacy=f.owner;
+   const rows=ctx.read(null,()=>{},()=>{},true);
+   a.equal(rows.length,2);a.equal(rows[1].identityBasis,'unresolved-native-composite');a.equal(rows[1].text,'');
+   a.equal(c.validateRows(rows).size,2);a.throws(()=>ctx.read(null),/原生訊息 ID/);
+   for(const id of f.ids)a.throws(()=>c.validateRows([...rows,r('assistant|message:'+id,'assistant')]));
+   a.throws(()=>c.validateRows([rows[0],{...rows[1],compositeNative:{...rows[1].compositeNative,boundaryVerified:true}}]));
+ }
  // The old standalone image role is still accepted, without any text sibling.
  const standalone=fixture(),body=standalone.body;
  const owner=el('div',{'data-turn-key':'standalone-turn'},[el('div',{'data-talvt-turn-state':'complete'},[el('div',{},[el('h4',{'data-conversation-role':'assistant'}),body])])]);
  a.equal(ctx.prove(body,owner).id,'assistant|message:'+standalone.id);
+});
+
+test('composite gallery byte capture and inheritance keep distinct ordinals without native-ID assignment',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),crypto=require('node:crypto').webcrypto;
+ const src=fs.readFileSync(path.join(__dirname,'content.js'),'utf8');
+ const block=src.slice(src.indexOf('  const HISTORY_IMAGE_SINGLE_LIMIT='),src.indexOf('  // Legacy locators'));
+ const p={kind:'generated-image-gallery',turnId:'turn',ids:['first','second'],declaredIds:['first','second'],bodyId:'first second',boundaryVerified:false,imageCount:2};
+ const row={...r(c.compositeId(p.turnId,p.ids),'assistant',''),text:'',identityBasis:'unresolved-native-composite',compositeNative:p,compositeHtml:'<div>gallery</div>',nonTextOmitted:true,structure:[],attachments:[]};
+ const b={mode:'predecessor-history',chat:'/c/abc'},ctx={crypto,AbortSignal,Uint8Array,Date,btoa:s=>Buffer.from(s,'binary').toString('base64'),atob:s=>Buffer.from(s,'base64').toString('binary'),state:{bulk:b},path:()=>b.chat,fetch:async url=>({ok:true,blob:async()=>new Blob([Uint8Array.from([137,80,78,71,13,10,26,10,url.endsWith('1')?1:2])],{type:'image/png'})})};
+ vm.runInNewContext(block+';globalThis.capture=historyCaptureGeneratedImages;globalThis.inherit=historyInheritGeneratedImages;globalThis.exportAssets=historyGeneratedImageExport;',ctx);
+ const images=[1,2].map(i=>({isConnected:true,complete:true,naturalWidth:1536,naturalHeight:1024,currentSrc:'blob:https://chatgpt.com/img-'+i}));
+ const entry={row,compositeGallery:{id:row.id,images}};
+ await ctx.capture(b,[entry]);await ctx.capture(b,[entry]);
+ const assets=JSON.parse(JSON.stringify(ctx.exportAssets(b,[row])));
+ a.equal(assets.length,2);a.deepEqual(assets.map(x=>x.ordinal),[1,2]);a.ok(assets.every(x=>x.status==='captured'&&x.messageId===row.id&&x.nativeImageMappingVerified===false&&x.identityBasis==='composite-gallery-ordinal'&&x.attempts===1));
+ a.notEqual(assets[0].sha256,assets[1].sha256);a.equal(ctx.exportAssets(b,[]).length,0);
+ const resumed={};await ctx.inherit(resumed,{rows:[row],evidence:{generatedImageAssets:assets}});
+ a.equal(ctx.exportAssets(resumed,[row]).length,2);
+ for(const bad of [{...assets[0],ordinal:3},{...assets[0],nativeImageMappingVerified:true},{...assets[0],sha256:'0'.repeat(64)},{...assets[0],messageId:'assistant|message:first'}]){
+   const dest={};await ctx.inherit(dest,{rows:[row],evidence:{generatedImageAssets:[bad]}});a.equal(ctx.exportAssets(dest,[row]).length,0);
+ }
+ const rawEvidence={...raw,format:c.COMPOSITE,importable:false,status:'failed',error:'分界待核對',rows:[{...r('user|turn:turn'),index:0},{...row,index:1}],count:2,evidence:{...raw.evidence,continuity:false,unresolvedCompositeCount:1}};
+ a.equal(c.validateCompositeEvidence(rawEvidence).size,2);a.throws(()=>c.validateRaw(rawEvidence));a.throws(()=>c.validateCompositeEvidence({...rawEvidence,status:'completed'}));
 });
