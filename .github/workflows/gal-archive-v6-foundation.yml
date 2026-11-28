@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - 'apps/gal-archive-v6/**'
-      - 'apps/gal-archive/chrome-extension/predecessor-chat-core.js'
+      - 'apps/gal-archive/**'
       - '.github/workflows/gal-archive-v6-foundation.yml'
 permissions:
   contents: read
@@ -21,6 +21,7 @@ jobs:
           node --check apps/gal-archive-v6/v6-ui.js
           node --test apps/gal-archive-v6/v6-core.test.js
           node --test apps/gal-archive/chrome-extension/predecessor-chat-core.test.js
+          node --test apps/gal-archive-v6/v6-import-gate.test.cjs apps/gal-archive/archive-pilot-import.test.js apps/gal-archive/archive-pilot-revision.test.js apps/gal-archive/archive-archaeology-preview-v3.test.cjs apps/gal-archive/archive-heritage-preview.test.cjs apps/gal-archive/archive-legacy-pilot-migration-preview.test.cjs apps/gal-archive/archive-legacy-migration-stage-preview.test.cjs
   browser:
     runs-on: ubuntu-24.04
     steps:
@@ -31,3 +32,4 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.55.0
       - run: npx playwright install --with-deps chromium
       - run: node --test apps/gal-archive-v6/v6-browser.test.cjs
+      - run: node apps/gal-archive/archive-pilot-revision-browser-runner.cjs
