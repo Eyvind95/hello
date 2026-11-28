@@ -51,7 +51,7 @@ function backup(zone,records){return {format:BACKUP,version:1,zone,reviewOnly:tr
 function units(p){
  const r=p.result;if(p.mode==='research-groups')return r.groups;
  if(p.mode==='heritage')return [...r.proposedStore.rows,...r.proposedStore.assessments];
- if(p.mode==='unbound')return r.records;
+ if(p.mode==='unbound')return r.records.map(x=>({...x,manager:x.manager||r.manager||''}));
  return r.targets.flatMap(t=>p.mode==='joint'?[...t.managers.flatMap(m=>Object.entries(m.sections).flatMap(([section,rows])=>rows.map(row=>({target:t.target,manager:m.manager,section,row})))),...(t.jointResearch?[{target:t.target,jointResearch:t.jointResearch}]:[])]:['pilotMessages','quizLogs','easterEggs','casinoLogs','realChatLogs','rejectedEvents'].flatMap(section=>(t[section]||[]).map(row=>({target:t.target,manager:r.manager,section,row}))));
 }
 return Object.freeze({FORMAT,BACKUP,MAX,BACKUP_MAX,APPROVAL_LIMIT,routes,validateApproval,verify,verifyRecord,verifyBackup,backup,units});

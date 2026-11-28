@@ -11,7 +11,7 @@ async function fixture(){
  const files=[p,p2,group].map(buf),entries=files.map((b,i)=>({sha256:hash(b),bytes:b.length,mode:i===2?'research-groups':'unbound',zone:i===2?'cycles':'predecessors',reviewId:'review-'+i,label:'Candidate '+i}));
  return {files,approval:{format:c.FORMAT,version:1,reviewOnly:true,canonical:false,importable:false,entries}};
 }
-const allowed=new Set(['candidates.html','v6.css','v6-core.js','candidate-core.js','candidate-store.js','candidate-ui.js']);
+const allowed=new Set(['candidates.html','v6.css','v6-core.js','candidate-core.js','candidate-store.js','candidate-ui.js','candidate-catalog.js']);
 test('Chromium candidate UI, exact byte storage, independent zones, additive restore and atomic conflict',async()=>{
  const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname,n=p.split('/').pop();if(n==='seed.html'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>seed</title>')}if(!p.startsWith('/apps/gal-archive-v6/')||!allowed.has(n)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',n.endsWith('.js')?'application/javascript':n.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,'apps/gal-archive-v6',n)))});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
@@ -60,6 +60,13 @@ test('Chromium candidate UI, exact byte storage, independent zones, additive res
     return {count:list.length,metadataOnly:list.every(x=>!Object.hasOwn(x,'data')),selected:one.records.length,sha:one.records[0].hash,expected:entries[0].sha256};
   }finally{d.close()}},{heart,approval:f.approval,files:f.files.map(x=>[...x])});
   a.equal(more.count,107);a.equal(more.metadataOnly,true);a.equal(more.selected,1);a.equal(more.sha,more.expected);
+  await page.reload();await manifests();await page.waitForFunction(()=>document.querySelector('#saved').options.length===107);await page.locator('#buildCatalog').click();await page.waitForFunction(()=>document.querySelector('#catalogStatus').textContent.includes('已核對'));
+  // Only the two packages from the currently selected approval are eligible; bulk extras remain unapproved.
+  a.match(await page.locator('#catalogStatus').textContent(),/已核對 2 \/ 107.*未核定 105/);
+  await page.locator('#catalogTabs button[data-section=realChatLogs]').click();
+  a.equal(await page.locator('#catalogRows .catalog-entry').count(),2);
+  await page.locator('#catalogRows button').first().click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('指定分類'));
+  a.equal(await page.locator('#sectionFilter').inputValue(),'realChatLogs');
   a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
