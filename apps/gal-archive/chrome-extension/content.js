@@ -2147,6 +2147,72 @@
     if(String(reply.innerText||'')!=='「Your Year with ChatGPT」目前不適用於你的帳號。')return null;
     return {id:'assistant|message:'+id,observation:{kind:'native-app-unavailable',status:status.textContent,retryLabel:button.textContent,followingMessageId:'assistant|message:'+reply.getAttribute('data-response-body'),authoredContentVerified:false,retryClicked:false}};
   }
+  // DIAG-GALLERY-001: one rendered two-image gallery declares two native IDs,
+  // but provides no per-image identity boundary. Preserve as non-importable
+  // composite evidence; never assign gallery ordinal to a native ID.
+  function historyCompositeGalleryProof(body,owner){
+    const declared=body.getAttribute('data-response-body')||'',ids=declared.split(' '),token=x=>/^[a-zA-Z0-9_-]+$/.test(x||''),turnId=owner.getAttribute('data-turn-key');
+    if(ids.length!==2||!ids.every(token)||ids[0]===ids[1]||!token(turnId)||ids.includes(turnId)||
+       body.getAttribute('data-chatgpt-search-message-ids')!==declared||!owner.contains(body)||!historyVisible(body)||isUserDescendant(body)||body.closest('[data-chatgpt-search-unit-key]'))return null;
+    const block=body.parentElement,activity=block?.parentElement,state=activity?.parentElement;
+    if(!activity||activity.getAttribute('data-spacing')!=='activity'||state?.getAttribute('data-talvt-turn-state')!=='complete'||!owner.contains(state))return null;
+    const blocks=[...activity.children],roles=[...block.children].filter(n=>n.getAttribute('data-conversation-role')==='assistant');
+    if(blocks.length!==3||blocks[2]!==block||block.children.length!==2||roles.length!==1||block.children[0]!==roles[0]||block.children[1]!==body||
+       owner.querySelectorAll('[data-response-body]').length!==1||owner.querySelectorAll('[data-conversation-role]').length!==2)return null;
+    const user=blocks[0],userRoles=[...user.querySelectorAll('[data-conversation-role]')],units=[...user.querySelectorAll('[data-chatgpt-search-unit-key]')];
+    if(userRoles.length!==1||userRoles[0].getAttribute('data-conversation-role')!=='user'||units.length!==1||
+       !String(units[0].getAttribute('data-chatgpt-search-unit-key')||'').endsWith(':user')||
+       units[0].getAttribute('data-chatgpt-search-message-ids')!==turnId||
+       units[0].querySelectorAll('[data-user-message-bubble="true"]').length!==1||!historyVisible(units[0]))return null;
+    const middle=blocks[1],start=middle.children[0],shell=middle.children[1];
+    const empty=n=>n.nodeType===8||(n.nodeType===3&&!String(n.nodeValue||'').trim())||(n.nodeType===1&&n.tagName==='DIV'&&[...n.childNodes].every(empty));
+    if(middle.children.length!==2||start?.tagName!=='SPAN'||!start.hasAttribute('hidden')||!start.hasAttribute('data-chatgpt-agent-turn-start')||String(start.textContent||'').trim()||!shell||!empty(shell)||
+       [...middle.childNodes].some(n=>n!==start&&n!==shell&&!empty(n)))return null;
+    if(body.querySelectorAll('[data-message-id],[data-source-message-id],[data-dil-message-id],[data-chatgpt-selection-message-id],[data-message-author-role],[data-conversation-role],[data-response-body],p,pre,code,blockquote,table,[data-markdown-text-style="assistant-message"]').length)return null;
+    const galleries=[...body.querySelectorAll('[data-testid="generated-image-gallery"]')],groups=[...body.querySelectorAll('[role="group"]')],previews=[...body.querySelectorAll('[data-testid="generated-image-preview"]')];
+    if(galleries.length!==1||groups.length!==1||previews.length!==1)return null;
+    const gallery=galleries[0],group=groups[0],preview=previews[0];
+    if(group.getAttribute('aria-label')!=='生成的圖像'||gallery.parentElement!==group.parentElement||!gallery.contains(preview)||group.children.length!==2||
+       !historyVisible(preview)||!historyVisible(group)||preview.getAttribute('aria-hidden')!=='false')return null;
+    const selected=preview.getAttribute('aria-label')==='產生的圖片 1'?1:preview.getAttribute('aria-label')==='產生的圖片 2'?2:0;
+    const main=preview.children[0],blob=n=>n?.tagName==='IMG'&&/^blob:https:\/\/chatgpt\.com\/[a-zA-Z0-9-]+$/.test(n.getAttribute('src')||'');
+    if(!selected||preview.tagName!=='BUTTON'||preview.getAttribute('type')!=='button'||preview.children.length!==1||!blob(main)||!historyVisible(main)||main.getAttribute('alt')!=='產生的圖片 '+selected)return null;
+    const images=[];
+    for(let i=0;i<2;i++){
+      const button=group.children[i],img=button.children[0],ordinal=i+1;
+      if(button.tagName!=='BUTTON'||button.getAttribute('type')!=='button'||button.getAttribute('aria-label')!=='顯示生成的圖像 '+ordinal||
+         button.getAttribute('aria-pressed')!==String(ordinal===selected)||button.children.length!==1||!blob(img)||img.getAttribute('alt')!==''||
+         !historyVisible(img)||String(button.textContent||'').trim())return null;
+      images.push(img);
+    }
+    if(images[0].getAttribute('src')===images[1].getAttribute('src')||main.getAttribute('src')!==images[selected-1].getAttribute('src')||body.querySelectorAll('img').length!==3)return null;
+    const controls=[...gallery.querySelectorAll('button')].filter(n=>n!==preview);
+    if(controls.length!==2||controls.filter(n=>n.getAttribute('aria-label')==='編輯生成的圖像 '+selected&&String(n.textContent||'').trim()==='編輯').length!==1||
+       controls.filter(n=>n.getAttribute('aria-label')==='分享生成的圖像 '+selected&&!String(n.textContent||'').trim()).length!==1)return null;
+    const allowed=[preview,...controls,group];
+    const walk=n=>{
+      if(allowed.includes(n))return true;
+      if(n.nodeType===8)return true;
+      if(n.nodeType===3)return !String(n.nodeValue||'').trim();
+      return n.nodeType===1&&['DIV','SPAN'].includes(n.tagName)&&[...n.childNodes].every(walk);
+    };
+    if(!walk(body))return null;
+    // Check outside the gallery too; the known user block and assistant
+    // role label are covered, ordinary turn tools are explicitly excluded.
+    const outside=n=>{
+      if(n===body||n===user||n===middle||n===roles[0])return true;
+      if(n.nodeType===8)return true;
+      if(n.nodeType===3)return !String(n.nodeValue||'').trim()||!!n.parentElement?.closest(HISTORY_SKIP);
+      if(n.nodeType!==1)return false;
+      if(n.closest(HISTORY_SKIP))return true;
+      if(n.matches(HISTORY_ATTACHMENT))return false;
+      return [...n.childNodes].every(outside);
+    };
+    if(!outside(owner))return null;
+    const html=String(owner.outerHTML||'');
+    if(!html||html.length>120000||pc.compositeId(turnId,ids).length>512)return null;
+    return {id:pc.compositeId(turnId,ids),compositeNative:{kind:'generated-image-gallery',turnId,ids,declaredIds:ids.slice(),bodyId:declared,boundaryVerified:false,imageCount:2},compositeHtml:html,images:images.map((img,i)=>i+1===selected?main:img)};
+  }
   function historyGeneratedImageProof(body,owner){
     const gallerySelector='[data-testid="generated-image-gallery"]',previewSelector='[data-testid="generated-image-preview"]';
     const galleries=[...body.querySelectorAll(gallerySelector)];
@@ -2197,11 +2263,15 @@
     if(!entries?.length||b.sample||!['predecessor-history','predecessor-prefix-supplement'].includes(b.mode))return;
     const map=b.generatedImageAssets||(b.generatedImageAssets=new Map());
     for(const entry of entries){
-      const proof=entry.generatedImage;if(!proof||entry.row.id!==proof.id||entry.row.role!=='assistant'||entry.row.text!==''||entry.row.nonTextOmitted!==true)continue;
+      const gallery=entry.compositeGallery;
+      const proofs=gallery?gallery.images.map((image,i)=>({id:gallery.id,image,ordinal:i+1,composite:true})):entry.generatedImage?[entry.generatedImage]:[];
+      for(const proof of proofs){
+      if(entry.row.id!==proof.id||entry.row.role!=='assistant'||entry.row.text!==''||entry.row.nonTextOmitted!==true)continue;
+      const key=proof.composite?proof.id+'#'+proof.ordinal:proof.id;
       if(b.cancelled||state.bulk!==b||path()!==b.chat)return;
-      const prior=map.get(proof.id);if(prior?.status==='captured'||prior?.attempts>=2)continue;
+      const prior=map.get(key);if(prior?.status==='captured'||prior?.attempts>=2)continue;
       if(!prior&&map.size>=HISTORY_IMAGE_COUNT_LIMIT){b.generatedImageOverflow=(b.generatedImageOverflow||0)+1;continue}
-      const record={messageId:proof.id,ordinal:1,status:'unavailable',attempts:(prior?.attempts||0)+1,observedAt:new Date().toISOString()};
+      const record={messageId:proof.id,ordinal:proof.ordinal||1,...(proof.composite?{identityBasis:'composite-gallery-ordinal',nativeImageMappingVerified:false}:{}),status:'unavailable',attempts:(prior?.attempts||0)+1,observedAt:new Date().toISOString()};
       try{
         const img=proof.image,src=img.currentSrc||img.src;
         if(!img.isConnected||!img.complete||!img.naturalWidth||!img.naturalHeight||!/^blob:https:\/\/chatgpt\.com\/[a-zA-Z0-9-]+$/.test(src||''))throw Error('已生成圖片未掛載可讀的同源 blob');
@@ -2216,7 +2286,8 @@
         let binary='';for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
         Object.assign(record,{status:'captured',mime,byteLength:bytes.length,sha256,base64:btoa(binary),width:img.naturalWidth,height:img.naturalHeight,source:'rendered-blob; original-server-bytes-not-verified'});
       }catch(e){record.reason=String(e.message||e).slice(0,300)}
-      map.set(proof.id,record);
+      map.set(key,record);
+      }
     }
   }
   async function historyInheritGeneratedImages(b,data){
@@ -2224,13 +2295,15 @@
     const records=data?.evidence?.generatedImageAssets;
     for(const x of Array.isArray(records)?records:[]){
       if(!x||typeof x!=='object')continue;
-      if(!allowed.has(x.messageId)||x.ordinal!==1||x.status!=='captured'||map.has(x.messageId)||map.size>=HISTORY_IMAGE_COUNT_LIMIT)continue;
+      const row=rows.find(r=>r.id===x.messageId),gallery=row?.compositeNative?.kind==='generated-image-gallery';
+      const key=gallery?x.messageId+'#'+x.ordinal:x.messageId;
+      if(!allowed.has(x.messageId)||(gallery?(![1,2].includes(x.ordinal)||x.identityBasis!=='composite-gallery-ordinal'||x.nativeImageMappingVerified!==false):x.ordinal!==1||x.identityBasis==='composite-gallery-ordinal')||x.status!=='captured'||map.has(key)||map.size>=HISTORY_IMAGE_COUNT_LIMIT)continue;
       if(!Number.isSafeInteger(x.byteLength)||x.byteLength<1||x.byteLength>HISTORY_IMAGE_SINGLE_LIMIT||typeof x.base64!=='string'||x.base64.length!==4*Math.ceil(x.byteLength/3)||!(/^[a-f0-9]{64}$/.test(x.sha256||'')))continue;
       if([...map.values()].reduce((n,y)=>n+(y.byteLength||0),0)+x.byteLength>HISTORY_IMAGE_TOTAL_LIMIT)continue;
       try{
         const bytes=Uint8Array.from(atob(x.base64),ch=>ch.charCodeAt(0)),sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
         if(bytes.length!==x.byteLength||historyImageMime(bytes)!==x.mime||sha256!==x.sha256)continue;
-        map.set(x.messageId,{messageId:x.messageId,ordinal:1,status:'captured',attempts:1,observedAt:x.observedAt,mime:x.mime,byteLength:x.byteLength,sha256,base64:x.base64,width:x.width,height:x.height,source:'inherited-rendered-blob; original-server-bytes-not-verified'});
+        map.set(key,{messageId:x.messageId,ordinal:x.ordinal,...(gallery?{identityBasis:'composite-gallery-ordinal',nativeImageMappingVerified:false}:{}),status:'captured',attempts:1,observedAt:x.observedAt,mime:x.mime,byteLength:x.byteLength,sha256,base64:x.base64,width:x.width,height:x.height,source:'inherited-rendered-blob; original-server-bytes-not-verified'});
       }catch(_){}
     }
   }
@@ -2339,6 +2412,14 @@
       if(body.parentElement?.closest('[data-response-body]'))continue;
       const owner=historyOwner(body);
       if(!historyVisible(owner))continue;
+      const gallery=allowComposite?historyCompositeGalleryProof(body,owner):null;
+      if(gallery){
+        const row={id:gallery.id,role:'assistant',text:'',identityBasis:'unresolved-native-composite',sourceCreatedAt:getVisibleSourceTime(body),structure:[],attachments:[],nonTextOmitted:true,compositeNative:gallery.compositeNative,compositeHtml:gallery.compositeHtml};
+        const group=owners.get(owner)||[];
+        if(group.some(x=>x.row.id===row.id))throw historyIssue('重複複合圖片展示單元',owner);
+        const item={row,el:body,owner,body,compositeGallery:gallery};
+        group.push(item);owners.set(owner,group);entries.push(item);explicit.push({el:body,role:'assistant',owner});continue;
+      }
       const appCard=historyUnavailableAppProof(body,owner);
       if(appCard){
         const row={id:appCard.id,role:'assistant',text:'',identityBasis:'native-dom-id',sourceCreatedAt:getVisibleSourceTime(body),structure:[],attachments:[],nonTextOmitted:true,contentBasis:'native-app-unavailable-card',appCardObservation:appCard.observation};
@@ -2636,7 +2717,7 @@
               if(farBottom())throw handoffIdentity();
               const recovered=upward&&target!==null?historyRecoverScroll(b,target,targetHeight,'settle-after-read',allowBoost,policy):null;
               if(recovered){target=recovered.target;targetHeight=recovered.height;last=null;lastRows=null;reason='恢復向上捲動位置';if(++resets>8||recovered.exhausted)throw retryError();historyStatus(b,reason);const result=await recoverWait(recovered);target=result.target;targetHeight=result.height;continue}
-              if(entries?.some(x=>x.generatedImage)){await historyCaptureGeneratedImages(b,entries);historyGuard(b)}
+              if(entries?.some(x=>x.generatedImage||x.compositeGallery)){await historyCaptureGeneratedImages(b,entries);historyGuard(b)}
               // Preserve the exact YAML reconstruction evidence for full scans as
               // well as branch scans. Existing branch-only proof policy is unchanged.
               for(const entry of entries||[])for(const proof of entry.singleCodeNormalizations||[]){
@@ -2795,9 +2876,10 @@
     const rows=(b.isolated?b.isolated.originalRows:b.sample?pc.sampleRows(b.rows,b.sample):b.rows).map((r,index)=>({...r,index})),warnings=[];
     const compositeCount=rows.filter(r=>r.identityBasis==='unresolved-native-composite').length+(b.isolated?b.rows.filter(r=>r.identityBasis==='unresolved-native-composite').length:0);
     if(compositeCount&&status==='completed'){status='failed';error='已抵達觀測頂端；複合原生訊息分界待核對，非正式完整聊天'}
+    if(rows.some(r=>r.compositeNative?.kind==='generated-image-gallery'))warnings.push('雙圖展示框保留複合ID、DOM及兩張可讀blob的展示序號；序號不可映射至原生ID，禁止正式匯入。');
     if(compositeCount)warnings.push('含 '+compositeCount+' 個複合原生單元，count 是顯示單元數而非原生訊息數；分界未核對，不得正式匯入或分類。僅供取證與手動指定保全續掃。');
     if(b.isolated)warnings.push('前沿圖片參照仍有未解衝突；正式 rows 保留原有則數，不合併隔離取證。獨立原文段見 evidence.isolatedSegment，禁止當完整聊天或正式續掃斷點。');
-    warnings.push('前輩聊天仍以文字保全為主；唯一圖片特例為已辨識的 AI 單張純生成圖片回覆，嘗試保存當下渲染 blob 位元組至 evidence.generatedImageAssets。玩家圖片、混合文字圖片、原始伺服器圖片及所有圖片數量一致性不在驗收範圍。');
+    warnings.push('前輩聊天仍以文字保全為主；圖片特例為已辨識的 AI 單張純生成圖片回覆及待核對雙圖複合展示，嘗試保存當下渲染 blob 位元組至 evidence.generatedImageAssets。玩家圖片、混合文字圖片、原始伺服器圖片及所有圖片數量一致性不在驗收範圍。');
     if(b.sample)warnings.push('最近'+b.sample+'則測試：僅供診斷，禁止當完整聊天匯入或分類。');
     if(b.nativeHistoryRetry?.attempts)warnings.push('曾觸發原生歷史載入重試；錯誤消失不代表訊息已取得，仍依原文重疊及前沿核對。');
     if(b.trustedWheelCount)warnings.push('掃描期間觀測到可信滾輪輸入，不能當成無人工介入的自動驗收；來源可能是使用者或瀏覽器自動化。');
