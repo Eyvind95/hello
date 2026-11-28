@@ -12,3 +12,23 @@ test('reading navigation preserves provenance across shards and does not merge s
 
 // Shared large sources must be fully validated once per invocation, never trusted across calls.
 test('split reader verifies each original once per invocation and rejects changed raw or later-shard excerpts',async()=>{const f=await fixture(),p=f.pack,q=structuredClone(p);q.packageId='pkg-2';q.units[0].id='unit-2';const ap=f.approve(p);ap.entries.push(f.approve(q).entries[0]);let n=0;const probe={...scanner,validateBranch(raw){n++;return scanner.validateBranch(raw)}};await c.verifyMany([buf(p),buf(q)],ap,f.bound,f.files,probe);a.equal(n,2);await c.verifyMany([buf(q),buf(p)],ap,f.bound,f.files,probe);a.equal(n,4);const altered=Buffer.from(f.files[0]);altered[0]^=1;await a.rejects(c.verifyMany([buf(p),buf(q)],ap,f.bound,[altered,f.files[1]],probe),/錯誤原件|SHA-256/);a.equal(n,4);const bad=structuredClone(q);bad.units[0].fragments[0].sha256='f'.repeat(64);const ba=f.approve(p);ba.entries.push(f.approve(bad).entries[0]);await a.rejects(c.verifyMany([buf(p),buf(bad)],ba,f.bound,f.files,probe),/雜湊/);a.equal(n,6);await c.verify(buf(p),ap,f.bound,f.files,probe);a.equal(n,8)});
+
+test('local replay validates a >64 MiB exact original, restores shard order and fails closed',async()=>{
+ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),runner=require('./tea-replay-local.cjs'),base=require('./v6-core');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'gal-tea-replay-')),hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+ try{
+  const f=await fixture(),pm=JSON.parse(f.pm),original=f.files[0],large=Buffer.alloc(64*1024*1024+1024,32);original.copy(large);
+  const old=pm.entries[0].sha256,h=hash(large);pm.entries[0].sha256=h;pm.entries[0].bytes=large.length;
+  const p=structuredClone(f.pack);p.units[0].fragments[0].sourceSha256=h;
+  const q=structuredClone(p);q.packageId='pkg-2';q.units[0].id='unit-2';
+  const ap=f.approve(p),pe=ap.entries[0];ap.entries.push(f.approve(q).entries[0]);
+  const pmBytes=buf(pm);ap.personInventorySha256=hash(pmBytes);for(const e of ap.entries)e.sourceHashes=e.sourceHashes.map(x=>x===old?h:x);
+  for(const [n,b] of [['heart.json',buf(heart)],['people.json',pmBytes],['approval.json',buf(ap)],['a.json',large],['b.json',f.files[1]],['p.json',buf(p)],['q.json',buf(q)]])await fs.writeFile(path.join(dir,n),b);
+  const plan={version:1,heart:'heart.json',people:'people.json',approval:'approval.json',sources:['a.json','b.json'],packs:['p.json','q.json']};
+  const v=await runner.replay(plan,dir);a.equal(v.originalReplayPassed,true);a.equal(v.branchValidationCalls,2);a.equal(v.fragmentCount,4);a.equal(v.missingPartRejected,true);a.deepEqual(v.packages.map(x=>x.packageId),['pkg','pkg-2']);a.equal(v.sources.find(x=>x.sha256===h).bytes,large.length);a.ok(!JSON.stringify(v).includes('<img'));
+  await a.rejects(runner.replay({...plan,packs:['p.json']},dir),/缺漏/);
+  // Change a single trailing byte while retaining valid JSON and identical parsed rows.
+  const fh=await fs.open(path.join(dir,'a.json'),'r+');try{await fh.write(Buffer.from('\n'),0,1,large.length-1)}finally{await fh.close()}
+  await a.rejects(runner.replay(plan,dir),/錯誤原件/);
+ }finally{await fs.rm(dir,{recursive:true,force:true})}
+});
