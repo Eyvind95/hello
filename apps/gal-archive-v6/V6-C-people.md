@@ -1,0 +1,2 @@
+# Personal museum source reader
+Private manifest-bound identity, original/supplement/tea independent. Exact hash and count checks. Raw/branch use existing scanner validators; joined evidence exposes only candidateRows without claiming a verified join or complete history. Heart manifest blocks known private source IDs/hashes. No network, DB, inferred profile data, PDF or tea archaeology adaptation. Source inventory is operator trust input, not a signature. Original text and evidence remain untouched. No actual private payloads in Git.
