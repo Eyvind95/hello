@@ -1,0 +1,66 @@
+{
+  "format": "gal-archive-v6-inherited-core-lineage",
+  "version": 1,
+  "sourceBranches": [
+    {
+      "pr": 132,
+      "commit": "5536c62e74e86a90ec14b323ac073d32cfc8f8fc",
+      "files": [
+        {
+          "path": "apps/gal-archive/archive-pilot-revision-browser-runner.cjs",
+          "blob": "bbb6f7088c15dd97a45b8dedc730010e47e2abdb"
+        },
+        {
+          "path": "apps/gal-archive/archive-pilot-revision-browser.js",
+          "blob": "e29cdb1f1a0c84b51d32c0748b5ded7772992937"
+        },
+        {
+          "path": "apps/gal-archive/archive-pilot-revision-idb.js",
+          "blob": "79c94029fb0f5d51470408932de0ca1a3de7a66b"
+        },
+        {
+          "path": "apps/gal-archive/archive-pilot-revision-prepare.js",
+          "blob": "d034b73f666a055ab2f023ba1ccbeaff765591c8"
+        },
+        {
+          "path": "apps/gal-archive/archive-pilot-revision-snapshot.js",
+          "blob": "a9df76a2e50b67412d81d8b66f65e262a37a71e3"
+        },
+        {
+          "path": "apps/gal-archive/archive-pilot-revision.js",
+          "blob": "4e3eecce8acba846c4225de4160a7bc14d69c10f"
+        },
+        {
+          "path": "apps/gal-archive/archive-pilot-revision.md",
+          "blob": "14843ffacadb002fb5eeca0c817e1d6eb7d0cd3b"
+        },
+        {
+          "path": "apps/gal-archive/archive-pilot-revision.test.js",
+          "blob": "54e25ccf20414d4664e1d43d74e82e71303f9a3a"
+        }
+      ]
+    },
+    {
+      "pr": 138,
+      "commit": "71aac359241f5b6348abf8918c8ff92df0a4ad7c",
+      "files": [
+        {
+          "path": "apps/gal-archive/archive-archaeology-preview-v3-joint.cjs",
+          "blob": "c5a161bdfb4d5c29962516da43a2facdf9966d73"
+        },
+        {
+          "path": "apps/gal-archive/archive-archaeology-preview-v3.cjs",
+          "blob": "f7fcf828b5e66ad867f890d0cf10244a3e1b2856"
+        },
+        {
+          "path": "apps/gal-archive/archive-archaeology-preview-v3.md",
+          "blob": "a390e6a852b180713f6139fbb7684b02db0d191d"
+        },
+        {
+          "path": "apps/gal-archive/archive-archaeology-preview-v3.test.cjs",
+          "blob": "5a5706c16411c4017acb21de6619c69a9bba0d6c"
+        }
+      ]
+    }
+  ]
+}
