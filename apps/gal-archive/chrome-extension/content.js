@@ -2098,7 +2098,14 @@
     const blocks=[...activity.children];
     if(blocks.length!==3||blocks[1]!==block)return false;
     if(appCard){
-      if(block.children.length!==1||block.children[0]!==body||[...block.childNodes].some(n=>n!==body&&n.nodeType!==8&&!(n.nodeType===3&&!String(n.nodeValue||'').trim())))return false;
+      // HEART-APP-002: the same unavailable card can mount with a native,
+      // empty hidden agent-start marker before its independent response body.
+      const children=[...block.children],start=children.length===2?children[0]:null;
+      if(start&&(start.tagName!=='SPAN'||!start.hasAttribute('hidden')||!start.hasAttribute('data-chatgpt-agent-turn-start')||
+         start.children.length||String(start.textContent||'').trim()||[...start.childNodes].some(n=>n.nodeType!==8&&!(n.nodeType===3&&!String(n.nodeValue||'').trim()))||
+         [...start.attributes].some(a=>!['hidden','data-chatgpt-agent-turn-start'].includes(a.name))))return false;
+      if(![1,2].includes(children.length)||children.at(-1)!==body||
+         [...block.childNodes].some(n=>n!==body&&n!==start&&n.nodeType!==8&&!(n.nodeType===3&&!String(n.nodeValue||'').trim())))return false;
     }else{
       if(block.children.length!==2||block.children[1]!==body)return false;
       const start=block.children[0];
@@ -4272,7 +4279,7 @@
     button.textContent='📚 前輩聊天掃描 V'+chrome.runtime.getManifest().version;
     button.setAttribute('aria-label','開啟前輩聊天掃描助手');
     button.title='獨立 ChatGPT 完整聊天 JSON 掃描（此安裝版本）';
-    button.style.cssText='position:fixed!important;left:auto!important;right:16px!important;transform:none!important;bottom:108px!important;z-index:2147483645!important;padding:10px 14px!important;min-height:42px!important;border:1px solid #c0afff!important;border-radius:12px!important;background:#5145a4!important;color:white!important;font:600 14px system-ui,sans-serif!important;box-shadow:0 3px 16px #0005!important;cursor:pointer!important;touch-action:manipulation!important';
+    button.style.cssText='position:fixed!important;left:16px!important;right:auto!important;transform:none!important;bottom:108px!important;z-index:2147483645!important;padding:10px 14px!important;min-height:42px!important;border:1px solid #c0afff!important;border-radius:12px!important;background:#5145a4!important;color:white!important;font:600 14px system-ui,sans-serif!important;box-shadow:0 3px 16px #0005!important;cursor:pointer!important;touch-action:manipulation!important';
     button.onclick=()=>{
       const active=document.getElementById(HISTORY_PANEL);
       if(active){if(active.dataset?.gaExtensionId===chrome.runtime.id)active.gaShowHistoryDetails?.();else button.title='此頁已有其他版本掃描或保全面板，請勿同頁重複掃描';return}
