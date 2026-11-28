@@ -1,8 +1,8 @@
 (function(root,factory){const n=typeof module==='object'&&module.exports,api=factory(n?require('./v6-core'):root.GalArchiveV6,n?require('./people-core'):root.GalArchiveV6People);if(n)module.exports=api;else root.GalArchiveV6Tea=api})(globalThis,function(base,people){
 'use strict';
 const FORMAT='gal-archive-v6-tea-reading-pack',APPROVAL='gal-archive-v6-tea-reading-approval',MAX=32*1024*1024;
-const CATEGORIES=Object.freeze(['tea','dessert','mutual-review','certificate-title','certificate-retelling','correction-chain','cross-reference']);
-const LABELS=Object.freeze({'tea':'茶','dessert':'甜點','mutual-review':'互評與跨桌聊天','certificate-title':'證書名稱與狀態','certificate-retelling':'證書重述（非原件）','correction-chain':'更正鏈','cross-reference':'跨來源證據'});
+const CATEGORIES=Object.freeze(['tea','dessert','mutual-review','certificate-title','certificate-retelling','correction-chain','cross-reference','context','betting','quiz','easter-egg']);
+const LABELS=Object.freeze({'tea':'茶','dessert':'甜點','mutual-review':'互評與跨桌聊天','certificate-title':'證書名稱與狀態','certificate-retelling':'證書重述（非原件）','correction-chain':'更正鏈','cross-reference':'跨來源證據','context':'現實聊天與茶會脈絡','betting':'賭場與猜題','quiz':'獨立考題候選（非正式十題）','easter-egg':'彩蛋轉述（非正史）'});
 const check=(x,m)=>{if(!x)throw Error(m)},hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x),str=x=>typeof x==='string'&&x.trim().length>0&&x.length<=2000,num=x=>Number.isSafeInteger(x)&&x>=0,exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k)),flags=x=>x?.version===1&&x.reviewOnly===true&&x.canonical===false&&x.importable===false;
 const enc=new TextEncoder(),hashText=t=>base.digest(enc.encode(t));
 function bytes(b,max){check((b instanceof ArrayBuffer||ArrayBuffer.isView(b))&&b.byteLength>0&&b.byteLength<=max,'檔案大小或位元組不符');return b instanceof ArrayBuffer?new Uint8Array(b.slice(0)):new Uint8Array(b.buffer,b.byteOffset,b.byteLength).slice()}
