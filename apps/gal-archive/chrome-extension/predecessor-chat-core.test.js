@@ -1659,7 +1659,7 @@ test('split native generated-image and following assistant text retain distinct 
  const matches=(n,s)=>s.split(',').some(part=>{const p=part.trim(),m=p.match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);return m?n.hasAttribute(m[1])&&(m[2]===undefined||n.getAttribute(m[1])===m[2]):n.tagName.toLowerCase()===p});
  const el=(tag,attrs={},kids=[],innerText='')=>{
   const n={nodeType:1,tagName:tag.toUpperCase(),attrs,children:kids,childNodes:kids,innerText,textContent:innerText,visible:true,
-   getAttribute(k){return Object.hasOwn(this.attrs,k)?this.attrs[k]:null},hasAttribute(k){return Object.hasOwn(this.attrs,k)},
+   get attributes(){return Object.keys(this.attrs).map(name=>({name}))}, getAttribute(k){return Object.hasOwn(this.attrs,k)?this.attrs[k]:null},hasAttribute(k){return Object.hasOwn(this.attrs,k)},
    querySelectorAll(s){const out=[];for(const child of this.children){if(matches(child,s))out.push(child);out.push(...child.querySelectorAll(s))}return out},
    contains(x){return this===x||this.children.some(child=>child.contains(x))},
    closest(s){for(let p=this;p;p=p.parentElement)if(matches(p,s))return p;return null},
@@ -1736,7 +1736,6 @@ test('split native generated-image and following assistant text retain distinct 
      if(mode==='marker-extra'){const extra=el('span',{},[],'unexpected');extra.parentElement=block;block.childNodes=[start,extra,body];block.children=[start,extra,body]}
      if(mode==='marker-nested'){const extra=el('span');extra.parentElement=start;start.children=start.childNodes=[extra]}
      if(mode==='marker-attribute')start.attrs['data-message-id']='unexpected-id';
-     start.attributes=Object.keys(start.attrs).map(name=>({name}));
    }
    f.textBody.innerText=f.textBody.textContent=mode==='wrong-reply'?'other':'「Your Year with ChatGPT」目前不適用於你的帳號。';
    if(mode==='wrong-id')body.attrs['data-chatgpt-search-message-ids']='other';
