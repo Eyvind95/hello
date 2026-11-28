@@ -1,2 +1,4 @@
 # Personal museum source reader
 Private manifest-bound identity, original/supplement/tea independent. Exact hash and count checks. Raw/branch use existing scanner validators; joined evidence exposes only candidateRows without claiming a verified join or complete history. Heart manifest blocks known private source IDs/hashes. No network, DB, inferred profile data, PDF or tea archaeology adaptation. Source inventory is operator trust input, not a signature. Original text and evidence remain untouched. No actual private payloads in Git.
+
+Browser regression uses synthetic bytes and real scanner validators; checks original pagination/search, tea boundary, joined candidate rows, cleared stale results, tampered bytes and Heart identity rejection, zero IndexedDB and external requests. This test is not private-original replay or production deployment.
