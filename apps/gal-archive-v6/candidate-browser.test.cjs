@@ -1,0 +1,53 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{chromium}=require('playwright'),c=require('./candidate-core'),base=require('./v6-core'),gate=require('./v6-import-gate.cjs');
+const root=path.resolve(__dirname,'../..'),buf=x=>Buffer.from(JSON.stringify(x)),hash=x=>crypto.createHash('sha256').update(x).digest('hex');
+const heart={format:base.CONTRACT,version:1,reviewOnly:true,canonical:false,importable:false,bindings:base.SLOTS.map((slot,i)=>({slot,label:'fixture',chatId:'heart-'+i,runId:'run-'+i,sha256:String(i+1).repeat(64),bytes:1,count:3,status:i===1?'failed':'completed',start:i===1?1:0,end:2,scope:i===1?'user-authorized-partial':'complete-scan'}))};
+async function fixture(){
+ const rows=[{id:'user|turn:u',index:0,role:'user',text:'甲😀<img src=x>',identityBasis:'turn-key',sourceCreatedAt:null,structure:[],attachments:[]}],raw={format:'gal-predecessor-chat',version:1,canonical:false,chatId:'ordinary',runId:'run',status:'completed',count:1,rows,evidence:{topReached:true,bottomReached:true,continuity:true}};
+ const sourceBytes=buf(raw),sourceSha256=hash(sourceBytes),manager='Fixture',g=gate.operator({heartManifest:heart,sourceRegistry:[{sha256:sourceSha256,chatId:raw.chatId,reviewId:'route-review',managers:[manager],modes:['unbound']}]});
+ const p=await g.plan('unbound',{sourceBytes,sourceSha256,manager,refs:[{sourceId:rows[0].id,index:0,rangeUtf16:[0,rows[0].text.length],cycle:null,tab:'realChatLogs'}]});
+ const p2=await g.plan('unbound',{sourceBytes,sourceSha256,manager,refs:[{sourceId:rows[0].id,index:0,rangeUtf16:[0,1],cycle:null,tab:'realChatLogs'}]});
+ const group={format:'gal-archive-v6-offline-preview',version:1,mode:'research-groups',zone:'cycles',kind:'cycle-archaeology',status:'preview-only',reviewOnly:true,canonical:false,importable:false,result:{format:'gal-archive-v6-research-groups-preview',status:'preview-only',canonical:false,importable:false,counts:{groups:1},groups:[{canonical:false,importable:false,title:'Synthetic research',fragments:[{text:'末'},{text:'首'}]}]}};
+ const files=[p,p2,group].map(buf),entries=files.map((b,i)=>({sha256:hash(b),bytes:b.length,mode:i===2?'research-groups':'unbound',zone:i===2?'cycles':'predecessors',reviewId:'review-'+i,label:'Candidate '+i}));
+ return {files,approval:{format:c.FORMAT,version:1,reviewOnly:true,canonical:false,importable:false,entries}};
+}
+const allowed=new Set(['candidates.html','v6.css','v6-core.js','candidate-core.js','candidate-store.js','candidate-ui.js']);
+test('Chromium candidate UI, exact byte storage, independent zones, additive restore and atomic conflict',async()=>{
+ const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname,n=p.split('/').pop();if(!p.startsWith('/apps/gal-archive-v6/')||!allowed.has(n)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',n.endsWith('.js')?'application/javascript':n.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,'apps/gal-archive-v6',n)))});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+ try{
+  browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext({acceptDownloads:true}),page=await ctx.newPage(),f=await fixture(),origin='http://127.0.0.1:'+server.address().port,errors=[],requests=[];
+  page.on('pageerror',e=>errors.push(String(e)));page.on('request',r=>requests.push(r.url()));
+  await page.goto(origin+'/apps/gal-archive-v6/candidates.html?zone=predecessors');
+  await page.waitForFunction(async()=> (await indexedDB.databases()).some(x=>x.name==='gal-archive-v6-predecessor-candidates'));
+  a.deepEqual((await page.evaluate(()=>indexedDB.databases())).map(x=>x.name),['gal-archive-v6-predecessor-candidates']);
+  const upload=(id,b)=>page.locator('#'+id).setInputFiles({name:id+'.json',mimeType:'application/json',buffer:b});
+  const manifests=async()=>{await upload('heart',buf(heart));await upload('approval',buf(f.approval))};
+  await manifests();await upload('candidate',f.files[0]);await page.locator('#preview').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('尚未保存'));
+  a.match(await page.locator('#units').textContent(),/甲😀<img src=x>/);a.equal(await page.locator('#units img').count(),0);
+  page.once('dialog',d=>d.accept());await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='保存：新增 1，相同 0');
+  page.once('dialog',d=>d.accept());await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='保存：新增 0，相同 1');
+  const dl=page.waitForEvent('download');await page.locator('#export').click();const download=await dl,backup=JSON.parse(fs.readFileSync(await download.path(),'utf8'));a.equal(backup.records.length,1);a.deepEqual(Buffer.from(backup.records[0].data,'base64'),f.files[0]);
+  await page.locator('#zone').selectOption('cycles');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已切換獨立館區');a.equal(await page.locator('#saved option').count(),0);
+  await upload('backup',buf(backup));await page.locator('#restore').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('停止：'));
+  await upload('candidate',f.files[2]);await page.locator('#preview').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('尚未保存'));a.match(await page.locator('#units').textContent(),/Synthetic research/);
+  page.once('dialog',d=>d.accept());await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='保存：新增 1，相同 0');
+  await page.locator('#zone').selectOption('predecessors');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已切換獨立館區');a.equal(await page.locator('#saved option').count(),1);
+  const result=await page.evaluate(async({approval,heart,files})=>{
+   const c=GalArchiveV6Candidates,s=GalArchiveV6CandidateStore,z='predecessors',d=await s.open(indexedDB,z),e=await s.open(indexedDB,z);try{
+    const b=files.map(x=>Uint8Array.from(x)),v0=await c.verify(b[0],approval,heart,z),v1=await c.verify(b[1],approval,heart,z);
+    const conflictApproval=structuredClone(approval);conflictApproval.entries[0].reviewId='different';
+    const bad=await c.verify(b[0],conflictApproval,heart,z);let conflict=false;
+    try{await s.restore(d,z,c.backup(z,[v1.record,bad.record]),conflictApproval,heart)}catch(x){conflict=x.message.includes('衝突')}
+    const before=(await s.list(d,z)).length;
+    const r=await Promise.all([s.save(d,z,b[1],approval,heart),s.restore(e,z,c.backup(z,[v1.record]),approval,heart)]);
+    const out=await s.exportBackup(d,z,approval,heart);
+    return{conflict,before,adds:r.map(x=>x.added).sort(),count:out.records.length,hashes:out.records.map(x=>x.hash).sort()};
+   }finally{d.close();e.close()}
+  },{approval:f.approval,heart,files:f.files.map(x=>[...x])});
+  a.equal(result.conflict,true);a.equal(result.before,1);a.deepEqual(result.adds,[0,1]);a.equal(result.count,2);a.deepEqual(result.hashes,f.approval.entries.slice(0,2).map(x=>x.sha256).sort());
+  await page.reload();await manifests();await page.waitForFunction(()=>document.querySelector('#saved').options.length===2);await page.locator('#saved').selectOption(f.approval.entries[0].sha256);await page.locator('#load').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('重新核對通過'));
+  a.deepEqual((await page.evaluate(()=>indexedDB.databases())).map(x=>x.name).sort(),['gal-archive-v6-cycles-candidates','gal-archive-v6-predecessor-candidates'].sort());
+  a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
+ }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
+});

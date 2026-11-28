@@ -1,5 +1,5 @@
 (()=>{'use strict';const c=GalArchiveV6Candidates,s=GalArchiveV6CandidateStore,base=GalArchiveV6,$=id=>document.getElementById(id);
-let heart=null,approval=null,zone='cycles',db=null,verified=null,bytes=null,items=[],page=0,busy=false,saved=[];
+let heart=null,approval=null,zone=new URLSearchParams(location.search).get('zone')==='predecessors'?'predecessors':'cycles',db=null,verified=null,bytes=null,items=[],page=0,busy=false,saved=[];
 const status=x=>$('status').textContent=x;
 function clear(){verified=null;bytes=null;items=[];page=0;$('summary').textContent='';$('units').replaceChildren();$('page').textContent=''}
 function controls(){for(const k of ['zone','heart','approval','candidate','backup'])$(k).disabled=busy;const ready=!busy&&!!heart&&!!approval;$('preview').disabled=!ready||!$('candidate').files.length;$('save').disabled=!ready||!verified||!bytes||!db;$('saved').disabled=!ready||!saved.length;$('load').disabled=!ready||!saved.length;$('export').disabled=!ready||!db||!saved.length;$('restore').disabled=!ready||!db||!$('backup').files.length;$('prev').disabled=busy||!verified||page===0;$('next').disabled=busy||!verified||(page+1)*10>=items.length}
@@ -19,5 +19,5 @@ $('load').onclick=()=>run(async()=>{clear();const r=saved.find(x=>x.hash===$('sa
 $('export').onclick=()=>run(async()=>{const b=await s.exportBackup(db,zone,approval,heart),url=URL.createObjectURL(new Blob([JSON.stringify(b)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='v6-'+zone+'-candidate-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);status('已建立本館候選備份，請確認下載結果')});
 $('restore').onclick=()=>run(async()=>{const b=base.parse(await file('backup',Math.ceil(c.TOTAL/3)*4+1024*1024));await c.verifyBackup(b,approval,heart,zone);if(!confirm('整批還原本館候選？不會覆寫任何現有紀錄。'))return;const r=await s.restore(db,zone,b,approval,heart);await refresh();status('還原：新增 '+r.added+'，相同 '+r.unchanged)});
 $('prev').onclick=()=>{if(page>0){page--;render()}};$('next').onclick=()=>{if((page+1)*10<items.length){page++;render()}};
-run(open);
+$('zone').value=zone;run(open);
 })();
