@@ -2261,6 +2261,30 @@
     const covered=[users[0].el,image.body,reply.body];
     const labels=[...userBlock.querySelectorAll('[data-conversation-role]'),reply.body.parentElement.children[0]];
     for(const label of labels)if(RESPONSE_LABEL.test(String(label.innerText||'').trim()))covered.push(label);
+    // The observed annual recap turn has an independent native date separator
+    // before its activity. Exclude only the exact marked date-only UI, never
+    // arbitrary time elements or extra text in the turn.
+    if(image.appCard){
+      // Use separate attribute tests so this proof does not depend on a
+      // compound selector in synthetic regression DOMs.
+      const dateNodes=[...owner.querySelectorAll('[role="separator"]')].filter(n=>n.getAttribute('data-markdown-copy')==='exclude');
+      if(dateNodes.length>1)return false;
+      if(dateNodes.length===1){
+        const date=dateNodes[0],time=date.children[0],dateParent=date.parentElement;
+        const only=(p,wanted)=>{const nodes=[...p.childNodes].filter(n=>n.nodeType!==8&&!(n.nodeType===3&&!String(n.nodeValue||'').trim()));return nodes.length===wanted.length&&nodes.every((n,i)=>n===wanted[i])};
+        const label=String(date.innerText||'').trim();
+        if(date.tagName!=='DIV'||time?.tagName!=='TIME'||!only(date,[time])||
+           !dateParent||dateParent.children.length!==2||dateParent.children[0]!==date||
+           !dateParent.children[1].contains(activity)||!dateParent.hasAttribute('data-content-search-turn-key')||
+           !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(time.getAttribute('datetime')||'')||
+           !Number.isFinite(Date.parse(time.getAttribute('datetime')))||!label||label!==date.getAttribute('aria-label')||
+           label!==String(time.innerText||'').trim()||
+           !/^\d{1,2}月\d{1,2}日週[一二三四五六日] (?:上午|下午)\d{1,2}:\d{2}$/.test(label)||
+           time.children.length!==1||time.children[0].tagName!=='SPAN'||time.children[0].children.length||
+           [...time.childNodes].some(n=>n!==time.children[0]&&n.nodeType!==3&&n.nodeType!==8))return false;
+        covered.push(date);
+      }
+    }
     const walk=n=>{
       if(covered.includes(n))return true;
       if(n.nodeType===8)return true;

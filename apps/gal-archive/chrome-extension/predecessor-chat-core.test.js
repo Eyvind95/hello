@@ -1734,6 +1734,13 @@ test('split native generated-image and following assistant text retain distinct 
    if(mode==='extra-block'){const n=el('div');n.parentElement=f.activity;f.activity.children.push(n)}
    if(mode==='wrong-role')f.textBody.parentElement.children[0].attrs['data-conversation-role']='user';
    if(mode==='incomplete')f.activity.parentElement.attrs['data-talvt-turn-state']='pending';
+   if(mode==='dated'||mode==='bad-date'){
+     const state=f.owner.children[0],label='12月26日週五 下午10:11';
+     const span=el('span',{},[],'12月26日週五'),time=el('time',{datetime:'2025-12-26T14:11:48.252Z'},[span],label);
+     const date=el('div',{role:'separator','data-markdown-copy':'exclude','aria-label':mode==='bad-date'?'wrong':label},[time],label);
+     const container=el('div',{'data-content-search-turn-key':'fallback-turn-3'},[date,state]);
+     f.owner.children=f.owner.childNodes=[container];container.parentElement=f.owner;
+   }
    return f;
  }
  for(const mode of ['valid','wrong-status','wrong-retry','extra-prose','start-marker','wrong-reply','wrong-id','hidden-status','extra-block','wrong-role','incomplete']){
@@ -1748,6 +1755,11 @@ test('split native generated-image and following assistant text retain distinct 
    a.deepEqual(Array.from(c.mergeUp([rows[2],r('user|turn:later')],rows),x=>x.id),[...expected,'user|turn:later']);
    const extra={nodeType:3,nodeValue:'uncaptured prose',parentElement:f.owner};f.owner.childNodes=[...f.owner.children,extra];
    a.throws(()=>ctx.read(null),/回合內多個同角色來源/);
+ }
+ for(const mode of ['dated','bad-date']){
+   const f=appFixture(mode);active=f;root=el('main',{},[f.owner]);legacy=f.owner;
+   if(mode==='dated')a.deepEqual(Array.from(ctx.read(null),x=>x.id),expected);
+   else a.throws(()=>ctx.read(null),/回合內多個同角色來源/);
  }
  // The old standalone image role is still accepted, without any text sibling.
  const standalone=fixture(),body=standalone.body;
