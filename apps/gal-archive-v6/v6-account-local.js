@@ -5,6 +5,7 @@ const schemas=Object.freeze({
  cycles:Object.freeze({cycles:'id',worlds:'id'}),
  handovers:Object.freeze({threads:'id',entries:'id',deletes:'id'}),
  snapshots:Object.freeze({snapshots:'id'}),
+ 'predecessor-raw':Object.freeze({raw:'hash',classes:'hash'}),
  heart:Object.freeze({sources:'hash'}),
  'cycle-candidates':Object.freeze({packages:'hash',catalog:'hash'}),
  'predecessor-candidates':Object.freeze({packages:'hash',catalog:'hash'}),

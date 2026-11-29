@@ -7,11 +7,12 @@ User requirement: same website, separate Google UID; a new account sees no impor
 - Handover: gal-archive-handovers-v1 (threads/entries/deletes); includes blobs.
 - Time machine: gal-archive-time-machine (snapshots).
 - V6 heart preview, two candidate databases, two tribute databases: fixed names; currently file-selection development galleries without auth.
-- Also audit predecessor-chats.html and its store, all other localStorage/sessionStorage/Cache Storage keys, backup/export, async file previews, object URLs, extension bindings and service worker offline behavior. The list above is not exhaustive.
+- Predecessor original-chat library: gal-predecessor-chat-library-v1 (raw/classes), including source blobs and classifications.
+- Also audit all remaining entry points, all other localStorage/sessionStorage/Cache Storage keys, backup/export, async file previews, object URLs, extension bindings and service worker offline behavior. The list above is not exhaustive.
 - Firestore repository rule remains /galArchive/{uid}/{path=**} auth.uid==uid; deployed rules unverified. Emulator D010 is not the release rule set.
 
 ## Phase 1 (this commit)
-Shared UID+zone namespace and revocable session with live UID check, synchronous onClear, close handles/abort transactions on identity change, atomic store operations, stale async rendering rejection. Eight known namespace schema drafts; never opens old DB. Tested with synthetic accounts, not real auth. No changes to existing page startup or stores. Account names are namespace separation, NOT cryptographic access control against same-origin script/devtools or an attacker controlling the browser. No anonymous private storage.
+Shared UID+zone namespace and revocable session with live UID check, synchronous onClear, close handles/abort transactions on identity change, atomic store operations, stale async rendering rejection. Nine known namespace schema drafts; never opens old DB. Tested with synthetic accounts, not real auth. No changes to existing page startup or stores. Account names are namespace separation, NOT cryptographic access control against same-origin script/devtools or an attacker controlling the browser. No anonymous private storage.
 
 ## Required before release
 1. Wire authenticated session before any main/gallery storage reads; initial auth unknown/denied fail closed; gate all pages incl direct deep links and cached HTML. Clear rendered data, file inputs, URLs, selected records, modals and async results on identity change. Make session-bound operations explicit, never reuse a global db after await.

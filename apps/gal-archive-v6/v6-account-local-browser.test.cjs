@@ -26,11 +26,16 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   // Multiple ops are atomic on key collision.
   await refuse(()=>c.execute(z,'cycles',[{store:'cycles',type:'add',value:{id:'new',text:'new'}},{store:'cycles',type:'add',value:{id:'same'}}]));
   check((await c.execute(z,'cycles',[{store:'cycles',type:'all'}]))[0].length===1,'partial transaction');
+  // Revoke while a write transaction has queued its first real request.
+  const originalPut=IDBObjectStore.prototype.put;let injected=false;
+  IDBObjectStore.prototype.put=function(...args){const req=originalPut.apply(this,args);if(!injected&&this.name==='cycles'){injected=true;uid=null;c.select(null)}return req};
+  try{await refuse(()=>c.execute(z,'cycles',[{store:'cycles',type:'put',value:{id:'same',text:'stale write'}}]))}finally{IDBObjectStore.prototype.put=originalPut}
+  check(injected,'did not reach actual write');uid='owner-A';const restored=c.select(uid);check((await c.execute(restored,'cycles',[{store:'cycles',type:'get',key:'same'}]))[0].text==='A-cycles','revoked transaction committed');
   // Pending first open races with an auth change. No late result can render.
   uid='owner-C';const u=c.select(uid),pending=c.execute(u,'cycles',[{store:'cycles',type:'add',value:{id:'late',text:'C'}}]);uid=null;c.select(null);await refuse(()=>pending);await refuse(()=>c.render(u,()=>view.textContent='late'));check(view.textContent==='','logout exposed view');
   uid='owner-B';const v=c.select(uid);check((await c.execute(v,'cycles',[{store:'cycles',type:'get',key:'same'}]))[0].text==='B','B lost');
   const old=await new Promise((r,j)=>{const q=legacy.transaction('cycles').objectStore('cycles').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});check(eq(old,[{id:'legacy',text:'keep'}]),'legacy changed');check(!opened.includes('gal-reincarnation-archive'),'legacy opened by controller');legacy.close();
   await refuse(()=>c.execute(v,'unknown',[{store:'cycles',type:'all'}]));c.dispose();await refuse(()=>c.execute(v,'cycles',[{store:'cycles',type:'all'}]));return {zones,legacyPreserved:true,clears,uniqueNames:new Set(opened).size};
- });a.equal(result.zones,8);a.equal(result.legacyPreserved,true);a.ok(result.clears>=7);a.ok(result.uniqueNames>=16);a.deepEqual(errors,[]);await ctx.close();
+ });a.equal(result.zones,9);a.equal(result.legacyPreserved,true);a.ok(result.clears>=7);a.ok(result.uniqueNames>=18);a.deepEqual(errors,[]);await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
