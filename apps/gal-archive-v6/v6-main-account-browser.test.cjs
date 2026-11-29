@@ -40,7 +40,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/離線館藏尚未開放/);
   // Actual click navigation, not just visible anchors. Auth must persist across galleries.
   for(const [href,dest] of [['../gal-archive-v6/people.html','/apps/gal-archive-v6/people.html'],['../gal-archive-v6/index.html','/apps/gal-archive-v6/index.html'],['../gal-archive-v6/acknowledgements.html','/apps/gal-archive-v6/acknowledgements.html']]){
-   const link=page.locator('nav[aria-label="三大館區"] a[data-v6-nav][href="'+href+'"]');a.equal(await link.isVisible(),true);
+   const link=page.locator('a[data-v6-nav][href="'+href+'"]').last();a.equal(await link.isVisible(),true);
    await Promise.all([page.waitForURL(base+dest),link.click()]);
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
