@@ -125,7 +125,7 @@ input[type="datetime-local"]{display:block;max-width:320px;width:100%;color-sche
 <style>
 html:not([data-archive-account="ready"]) body > :not(#archiveAccountGate):not(script){display:none!important}
 #archiveAccountGate{max-width:1400px;margin:12px auto;padding:12px 18px;border:1px solid #526184;border-radius:12px;background:#151d32;color:#eef2ff}
-html[data-archive-account="ready"] .app button:not([data-world]):not([data-cycle]):not([data-tab]):not(#saveDoc):not(#newCycle):not(#editCycle):not(#newWorld):not(#editWorld):not(#saveWorld):not(#renameWorld):not(#backFromWorld):not(#addMessage):not(#addPilotMessage):not(#addLog):not(#addEvent):not([data-speaker]):not([data-pilotspeaker]):not([data-logspeaker]):not([data-event-status]):not(#addNoteSection):not(#saveAllNotes):not([data-note-save]):not([data-note-move]),html[data-archive-account="ready"] .app a,html[data-archive-account="ready"] .app input:not(#cycleSearch):not(#messageSourceTime):not(#pilotSourceTime):not(#eventSourceTime):not(#eventTitle):not(#pilotManager):not(#logManager):not([data-note-title]),html[data-archive-account="ready"] .app select:not(#cycleSort):not(#eventInitialStatus){display:none!important}
+html[data-archive-account="ready"] .app button:not([data-world]):not([data-cycle]):not([data-tab]):not(#saveDoc):not(#newCycle):not(#editCycle):not(#newWorld):not(#editWorld):not(#saveWorld):not(#renameWorld):not(#backFromWorld):not(#addMessage):not(#addPilotMessage):not(#addLog):not(#addEvent):not([data-speaker]):not([data-pilotspeaker]):not([data-logspeaker]):not([data-event-status]):not(#addNoteSection):not(#saveAllNotes):not([data-note-save]):not([data-note-move]):not([data-edit]):not([data-time]):not([data-pilotedit]):not([data-pilottime]):not([data-logedit]):not([data-eventedit]):not([data-eventtime]):not([data-scoped-inline-save]):not([data-scoped-inline-cancel]),html[data-archive-account="ready"] .app a,html[data-archive-account="ready"] .app input:not(#cycleSearch):not(#messageSourceTime):not(#pilotSourceTime):not(#eventSourceTime):not(#eventTitle):not(#pilotManager):not(#logManager):not([data-note-title]):not([data-scoped-inline-field]),html[data-archive-account="ready"] .app select:not(#cycleSort):not(#eventInitialStatus){display:none!important}
 html[data-archive-account="ready"] .composer .archive-attachment-zone,html[data-archive-account="ready"] .composer #bulkBox,html[data-archive-account="ready"] .composer #logBulkBox{display:none!important}
 html[data-archive-account="ready"] .modalback:not(#modal),html[data-archive-account="ready"] dialog{display:none!important}
 </style>
@@ -307,7 +307,7 @@ const $=id=>document.getElementById(id),safe=s=>String(s??'').replace(/[&<>"']/g
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2);
 function notify(t){$('toast').textContent=t;$('toast').classList.remove('hidden');clearTimeout(notify.timer);notify.timer=setTimeout(()=>$('toast').classList.add('hidden'),2700)}
 // D013A: never open the unbound legacy DB from the scoped main page.
-let archiveScopedLease=null,archiveScopedCanonical=null,archiveScopedDocDraft=null,archiveScopedDocBusy=false,archiveScopedCycleDraft=null,archiveScopedWorldDraft=null,archiveScopedSectionDraft=null;
+let archiveScopedLease=null,archiveScopedCanonical=null,archiveScopedDocDraft=null,archiveScopedDocBusy=false,archiveScopedCycleDraft=null,archiveScopedWorldDraft=null,archiveScopedSectionDraft=null,archiveScopedInline=null;
 function archiveScopedGuard(){if(!archiveScopedLease||document.documentElement.dataset.archiveAccount!=='ready')throw Error('主館帳號尚未確認');archiveScopedLease.guard();return archiveScopedCanonical}
 function archiveScopedReadable(){try{archiveScopedGuard();return true}catch(_){return false}}
 async function operation(mode,payload,store=STORE){const api=archiveScopedGuard();if(mode!=='readonly')throw Error('V6 主館目前僅開放唯讀隔離驗收，正式寫入尚未開放');return api.operation(mode,payload,store)}
@@ -490,7 +490,7 @@ window.ArchiveObservatoryBridge={
  }
 };
 
-function renderContent(){if(!archiveScopedReadable())return;archiveScopedDocDraft=null;archiveScopedWorldDraft=null;archiveScopedSectionDraft=null;if(window.ArchiveHandover?.isActive(world)){window.ArchiveHandover.renderActive(world);return}const r=current();if(!r){$('content').innerHTML=`<div class="empty"><strong>${safe(WORLDS.find(w=>w.id===world)?.name||'')}</strong>先點左側「編輯目前世界觀」填入作品共用設定，或新增輪迴。</div>`;return}let tabs=[['chat','完整對話'],['events','事件簿'],['pilotChat','副駕駛聊天'],['casinoLogs','賭場'],['realChatLogs','現實聊天'],['rejectedEvents','我拒絕的事件'],['gptReview','GPT 評語與總結'],['relationships','角色關係圖鑑'],['opening','輪迴開場'],['lore','世界觀（唯讀）'],['notes','補充筆記'],['quiz','10題'],['changes','與皮卡修改記錄'],['personality','人格設定'],['easterEggs','這輪彩蛋'],['copilot','副駕駛閱讀']];$('content').innerHTML=`<div class="sectionhead"><div><div class="sub">${safe(WORLDS.find(w=>w.id===r.world).name)}</div><h2>${safe(r.title)}</h2><div class="stat">${safe([r.hero&&'主角：'+r.hero,r.partner&&'重要角色：'+r.partner,cycleManagerLabel(r)&&'負責副駕駛：'+cycleManagerLabel(r)].filter(Boolean).join(' ／ '))}</div></div><div class="actions"><button class="btn small" id="copyCycleId">複製輪迴 ID</button><button class="btn small" id="copyScanBinding">複製完整掃描綁定</button><button class="btn primary small" id="pilotArchiveImport">📥 匯入副駕駛整理 JSON</button><button class="btn small" id="editCycle">編輯資料</button><button class="btn small danger" id="deleteCycle">刪除輪迴</button></div></div><div class="tabs">${tabs.map(([id,name])=>`<button class="tab ${id===tab?'active':''}" data-tab="${id}">${name}</button>`).join('')}</div><div id="tabBody"></div>`;renderTab(r);archiveScopedBindDocument(r);archiveScopedBindSection(r)}
+function renderContent(){if(!archiveScopedReadable())return;archiveScopedDocDraft=null;archiveScopedWorldDraft=null;archiveScopedSectionDraft=null;archiveScopedInline=null;if(window.ArchiveHandover?.isActive(world)){window.ArchiveHandover.renderActive(world);return}const r=current();if(!r){$('content').innerHTML=`<div class="empty"><strong>${safe(WORLDS.find(w=>w.id===world)?.name||'')}</strong>先點左側「編輯目前世界觀」填入作品共用設定，或新增輪迴。</div>`;return}let tabs=[['chat','完整對話'],['events','事件簿'],['pilotChat','副駕駛聊天'],['casinoLogs','賭場'],['realChatLogs','現實聊天'],['rejectedEvents','我拒絕的事件'],['gptReview','GPT 評語與總結'],['relationships','角色關係圖鑑'],['opening','輪迴開場'],['lore','世界觀（唯讀）'],['notes','補充筆記'],['quiz','10題'],['changes','與皮卡修改記錄'],['personality','人格設定'],['easterEggs','這輪彩蛋'],['copilot','副駕駛閱讀']];$('content').innerHTML=`<div class="sectionhead"><div><div class="sub">${safe(WORLDS.find(w=>w.id===r.world).name)}</div><h2>${safe(r.title)}</h2><div class="stat">${safe([r.hero&&'主角：'+r.hero,r.partner&&'重要角色：'+r.partner,cycleManagerLabel(r)&&'負責副駕駛：'+cycleManagerLabel(r)].filter(Boolean).join(' ／ '))}</div></div><div class="actions"><button class="btn small" id="copyCycleId">複製輪迴 ID</button><button class="btn small" id="copyScanBinding">複製完整掃描綁定</button><button class="btn primary small" id="pilotArchiveImport">📥 匯入副駕駛整理 JSON</button><button class="btn small" id="editCycle">編輯資料</button><button class="btn small danger" id="deleteCycle">刪除輪迴</button></div></div><div class="tabs">${tabs.map(([id,name])=>`<button class="tab ${id===tab?'active':''}" data-tab="${id}">${name}</button>`).join('')}</div><div id="tabBody"></div>`;renderTab(r);archiveScopedBindDocument(r);archiveScopedBindSection(r)}
 function renderTab(r){if(['casinoLogs','realChatLogs','rejectedEvents'].includes(tab))return renderPredecessorSection(r,tab);if(tab==='gptReview')return renderArchiveExtras(r,'gptEvaluations');if(tab==='relationships')return renderArchiveExtras(r,'characterRelations');if(tab==='chat'){renderChat(r);mountArchiveComposerImages();return}if(tab==='events'){renderEvents(r);mountArchiveComposerImages();return}if(tab==='pilotChat'){renderPilotChat(r);mountArchiveComposerImages();return}if(tab==='quiz'||tab==='changes'){renderLog(r,tab);mountArchiveComposerImages();return}if(tab==='copilot')return renderCopilot(r);if(tab==='lore')return renderReadOnlyWorld(r);if(tab==='notes')return renderNotesSections(r);let names={opening:['輪迴開場','保存最初的角色、時間、地點、開場文字與設定。'],lore:['世界觀設定','可以寫規則、角色設定、能力、人物關係、重要限制。'],notes:['補充筆記','正史摘要、重大事件、前輩交接、尚待確認事項等。'],personality:['人格設定','記錄主角人格、個性、言行、心理、重要人際關係與本輪差異。'],easterEggs:['這輪彩蛋','記錄這輪彩蛋、伏筆、出處、對應原作與確認結果。']};let [title,hint]=names[tab];$('tabBody').innerHTML=`<h3>${title}</h3><p class="note">${hint}</p><textarea id="docEditor" class="tall" placeholder="在這裡貼入完整內容…">${safe(r[tab]||'')}</textarea><div class="actions topsp"><button id="saveDoc" class="btn primary">儲存${title}</button><button id="copyDoc" class="btn">複製文字</button></div>`}
 
 function archiveExtraRows(rows){
@@ -2775,7 +2775,7 @@ const archiveLocalLoaded=new Promise((resolve,reject)=>{archiveLocalResolve=reso
 // Account-scoped startup is driven exclusively by the authenticated observer.
 function archiveScopedClear(){
  document.documentElement.dataset.archiveAccount='locked';
- archiveScopedLease=null;archiveScopedCanonical=null;archiveScopedDocDraft=null;archiveScopedDocBusy=false;archiveScopedCycleDraft=null;archiveScopedWorldDraft=null;archiveScopedSectionDraft=null;editCycleId=null;records=[];worldDocs={};WORLDS=worldsForRecords({},[]);selected=null;world='sentinel';tab='chat';
+ archiveScopedLease=null;archiveScopedCanonical=null;archiveScopedDocDraft=null;archiveScopedDocBusy=false;archiveScopedCycleDraft=null;archiveScopedWorldDraft=null;archiveScopedSectionDraft=null;archiveScopedInline=null;editCycleId=null;records=[];worldDocs={};WORLDS=worldsForRecords({},[]);selected=null;world='sentinel';tab='chat';
  for(const id of ['worlds','cycles','content','handoverThreads'])$(id)?.replaceChildren();
  for(const node of document.querySelectorAll('body input:not(#archiveAccountGate input),body textarea')){if(node.type==='checkbox'||node.type==='radio')node.checked=false;else node.value=''}
  for(const node of document.querySelectorAll('.modalback'))node.classList.add('hidden');
@@ -2898,6 +2898,7 @@ function archiveScopedBindSection(record){
 }
 function archiveScopedInputAllowed(node){
  if(!archiveScopedReadable()||archiveScopedDocBusy||!archiveScopedSectionDraft||archiveScopedSectionDraft.section!==tab)return false;
+ if(archiveScopedInline)return archiveScopedInline.fields.includes(node);
  const cfg=archiveScopedSections[tab];
  if(tab==='notes')return !!node.closest('#noteSections')&&node.matches('[data-note-title],[data-note-body]');
  return !!cfg&&[cfg.input,cfg.time,...(tab==='events'?['eventTitle','eventInitialStatus']:tab==='pilotChat'?['pilotManager']:['quiz','changes'].includes(tab)?['logManager']:[])].includes(node.id);
@@ -2950,10 +2951,60 @@ async function archiveScopedSectionAction(button){
   await archiveScopedMutation(api,()=>api.comparePut('cycles',next,record));
  }catch(e){if(archiveScopedReadable()&&archiveScopedCanonical===api)notify('儲存停止：'+String(e.message||e))}
 }
+// Existing-message edit uses an immutable rendered snapshot and exact message ID.
+function archiveScopedOpenInline(button){
+ const draft=archiveScopedSectionDraft;if(!draft||draft.section!==tab||draft.record.id!==selected||archiveScopedInline||archiveScopedDocBusy)return;
+ const mapping=tab==='chat'?{edit:'messages',time:'messages',eventtime:'events'}:tab==='pilotChat'?{pilotedit:'pilotMessages',pilottime:'pilotMessages'}:tab==='events'?{eventedit:'events',eventtime:'events'}:['quiz','changes'].includes(tab)?{logedit:archiveScopedSections[tab].key}:{};
+ const action=Object.keys(mapping).find(k=>button.dataset[k]!==undefined);if(!action)return;
+ const key=mapping[action],index=Number(button.dataset[action]),rows=draft.record[key]||[],item=rows[index],bubble=button.closest('.bubble'),host=bubble?.closest('.message');
+ if(!Number.isInteger(index)||!item?.id||rows.filter(x=>x.id===item.id).length!==1||!bubble||host?.dataset.messageId!==item.id)return notify('訊息身分不唯一或畫面已過期，拒絕編輯');
+ const editor=document.createElement('div');editor.className='inline-message-editor';
+ const fields=[],add=(label,value,kind)=>{const l=document.createElement('label');l.textContent=label;const input=document.createElement(kind==='textarea'?'textarea':'input');if(kind!=='textarea')input.type=kind;input.dataset.scopedInlineField='1';input.value=value??'';l.append(input);editor.append(l);fields.push(input);return input};
+ const text=add('原文（保留換行）',item.text,'textarea');
+ const title=key==='events'?add('事件名稱',item.title,'text'):null;
+ const manager=key!=='messages'&&item.role==='ai'?add('負責人',item.manager,'text'):null;
+ const time=['messages','events','pilotMessages'].includes(key)?add('原始發言時間（台灣時間）',archiveLocalTimeValue(item.sourceCreatedAt),'datetime-local'):null;
+ const controls=document.createElement('div');controls.className='actions';
+ const save=document.createElement('button');save.type='button';save.dataset.scopedInlineSave='1';save.className='btn primary';save.textContent='儲存修改';
+ const cancel=document.createElement('button');cancel.type='button';cancel.dataset.scopedInlineCancel='1';cancel.className='btn';cancel.textContent='取消';
+ controls.append(save,cancel);editor.append(controls);
+ const body=bubble.querySelector('.body'),tools=bubble.querySelector('.msgtools');if(!body||!tools)return;
+ body.classList.add('hidden');tools.classList.add('hidden');host.classList.add('is-editing');bubble.insertBefore(editor,tools);
+ archiveScopedInline={...draft,key,index,item,fields,text,title,manager,time,editor,body,tools,host,save,cancel};
+ text.focus();
+}
+function archiveScopedCloseInline(){
+ const d=archiveScopedInline;if(!d||archiveScopedDocBusy)return;
+ d.editor.remove();d.body.classList.remove('hidden');d.tools.classList.remove('hidden');d.host.classList.remove('is-editing');archiveScopedInline=null;
+}
+async function archiveScopedSaveInline(){
+ const d=archiveScopedInline;if(!d||archiveScopedDocBusy||d.record.id!==selected||d.section!==tab||!d.editor.isConnected)return;
+ try{
+  if(d.api!==archiveScopedGuard())throw Error('帳號已變更');
+  const next=structuredClone(d.record),item=next[d.key][d.index];
+  if(item.id!==d.item.id)throw Error('訊息身分不符');
+  if(!d.text.value.trim()&&!archiveSafeImages(item).length)return notify('請保留內容或既有圖片');
+  if(['messages','events'].includes(d.key)){
+   const row={type:d.key==='events'?'event':'message',entry:d.item},mark=archiveSpecialState(d.record,row),key=archiveSpecialKey(row);
+   if(mark&&key)next.specialReviews=archiveSpecialMerge(next.specialReviews,{[key]:{...mark,editedText:d.text.value}});
+  }
+  item.text=d.text.value;
+  if(d.title&&d.title.value!==String(d.item.title??''))item.title=d.title.value.trim()||'事件到達';
+  if(d.manager&&d.manager.value!==String(d.item.manager??''))item.manager=d.manager.value.trim();
+  if(d.time&&d.time.value!==archiveLocalTimeValue(d.item.sourceCreatedAt)){
+   Object.assign(item,archiveManualTimeProps(d.time.value));if(d.key==='events')delete item.storyPlacement;archiveSortTimedSection(next,d.key);
+  }
+  next.updatedAt=new Date(Math.max(Date.now(),(Date.parse(d.record.updatedAt)||0)+1)).toISOString();
+  await archiveScopedMutation(d.api,()=>d.api.comparePut('cycles',next,d.record));
+ }catch(e){if(archiveScopedReadable()&&archiveScopedCanonical===d.api)notify('儲存停止：'+String(e.message||e))}
+}
 // Development restricted guard. Legacy edit/import/export/sync controls remain
 // in the source for subsequent scoped conversion, but cannot be invoked by UI.
 document.addEventListener('click',e=>{
  if(e.target.closest('#archiveAccountGate'))return;
+ const inline=e.target.closest('[data-edit],[data-time],[data-pilotedit],[data-pilottime],[data-logedit],[data-eventedit],[data-eventtime],[data-scoped-inline-save],[data-scoped-inline-cancel]');
+ if(inline){e.preventDefault();e.stopImmediatePropagation();if(!archiveScopedReadable()||archiveScopedDocBusy||archiveScopedCycleDraft)return;if(inline===archiveScopedInline?.save)void archiveScopedSaveInline();else if(inline===archiveScopedInline?.cancel)archiveScopedCloseInline();else if(!archiveScopedInline)archiveScopedOpenInline(inline);return}
+ if(archiveScopedInline){if(archiveScopedInputAllowed(e.target))return;e.preventDefault();e.stopImmediatePropagation();return}
  const sectionAction=e.target.closest('#addMessage,#addPilotMessage,#addLog,#addEvent,#addNoteSection,#saveAllNotes,[data-note-save],[data-note-move],[data-event-status],[data-speaker],[data-pilotspeaker],[data-logspeaker]');
  if(sectionAction){e.preventDefault();e.stopImmediatePropagation();if(archiveScopedReadable()&&!archiveScopedDocBusy&&!archiveScopedCycleDraft){if(sectionAction.dataset.speaker||sectionAction.dataset.pilotspeaker||sectionAction.dataset.logspeaker)archiveScopedRole(sectionAction);else void archiveScopedSectionAction(sectionAction)}return}
  if(archiveScopedInputAllowed(e.target))return;

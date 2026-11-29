@@ -89,6 +89,18 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const nr=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
   a.equal(nr.notes,'LEGACY_NOTE_KEEP');a.deepEqual(nr.noteSections[0].origin,{source:'original'});a.equal(nr.noteSections[0].text,'A_NOTE_EDITED');
   await page.locator('button[data-tab="chat"]').click();a.equal(await page.locator('#archiveComposeImages').count(),0);
+  // Existing message editing must preserve identity, exact unmodified fields and other rows.
+  for(const [section,key,selector,value] of [['chat','messages','[data-edit="0"]','A_EDITED_MESSAGE'],['pilotChat','pilotMessages','[data-pilotedit="0"]','A_EDITED_PILOT'],['quiz','quizLogs','[data-logedit="0"]','A_EDITED_QUIZ'],['changes','changeLogs','[data-logedit="0"]','A_EDITED_CHANGE'],['events','events','[data-eventedit="0"]','A_EDITED_EVENT']]){
+   await page.locator('button[data-tab="'+section+'"]').click();
+   const before=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+   await page.locator(selector).click();await page.locator('.inline-message-editor textarea').fill(value);
+   await page.locator('[data-scoped-inline-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const after=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+   a.equal(after[key][0].text,value,section);a.deepEqual({...after[key][0],text:before[key][0].text},before[key][0]);
+   a.deepEqual({...after,[key]:before[key],updatedAt:before.updatedAt},before);
+  }
+  await page.locator('button[data-tab="chat"]').click();await page.locator('[data-edit="0"]').click();await page.locator('.inline-message-editor textarea').fill('UNSAVED');await page.locator('[data-scoped-inline-cancel]').click();
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).messages[0].text,'A_EDITED_MESSAGE');
   // Restore the original visible record before switching.
   await page.locator('button[data-world="sentinel"]').click();
   // Change account in the same document, synchronous clear before reload.
@@ -101,7 +113,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
-  a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);a.doesNotMatch(await page.locator('body').innerText(),/LEGACY_DO_NOT_READ/);
+  a.match(await page.locator('#content').innerText(),/A_EDITED_MESSAGE/);a.doesNotMatch(await page.locator('body').innerText(),/LEGACY_DO_NOT_READ/);
   // Revoke the real account session after the IndexedDB put is queued.
   await page.locator('button[data-tab="opening"]').click();await page.locator('#docEditor').fill('A_REVOKED_WRITE');
   await page.evaluate(()=>{const original=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){
