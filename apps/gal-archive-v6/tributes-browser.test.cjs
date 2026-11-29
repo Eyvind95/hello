@@ -3,7 +3,7 @@ const authTest=require('./gallery-auth-test.cjs');
 const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{chromium}=require('playwright'),c=require('./tributes-core');
 const root=__dirname,buf=p=>Buffer.from(JSON.stringify(p));
 const p={format:c.FORMAT,version:1,assignmentId:'fixture-original',revision:1,previousSha256:null,author:'Synthetic author',subject:'Synthetic subject',scope:'original',review:'甲'.repeat(2000)+'<img src=x>',reflection:'原始\n感言😀'};
-const allowed=new Set(["v6-account-local.js","gallery-auth.js",'tributes.html','tributes-core.js','tributes-store.js','tributes-ui.js','v6-core.js','v6.css']);
+const allowed=new Set(["v6-account-local.js","gallery-auth.js",'tributes.html','tributes-core.js','tributes-store.js','tributes-ui.js','people-core.js','v6-core.js','v6.css']);
 test('Chromium tribute intake, exact export, immutable version chains, race and heart isolation',async()=>{
  const server=http.createServer((req,res)=>{const n=new URL(req.url,'http://localhost').pathname.split('/').pop();if(!allowed.has(n)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',n.endsWith('.js')?'application/javascript':n.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,n)))});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
