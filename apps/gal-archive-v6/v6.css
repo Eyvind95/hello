@@ -12,7 +12,7 @@ textarea{display:block;width:100%;max-width:100%;font:inherit;line-height:1.65;c
 
 #galleryAuthGate{max-width:1050px;margin:16px auto;padding:14px 18px}#galleryAuthStatus{overflow-wrap:anywhere}
 
-/* V6.1.5 — shared visual language of the original Chronicle main hall. */
+/* V6.1.6 — shared visual language of the original Chronicle main hall. */
 :root{
  --bg:#0b1020;--panel:#151d32;--panel2:#1b2740;--border:#31405c;
  --text:#eef2ff;--muted:#a8b4cd;--accent:#aa9cff;--control:#303a59;
@@ -82,3 +82,6 @@ pre{line-height:1.8}
 #heartTabs{border-bottom:1px solid var(--border);padding-bottom:12px}#heartTabs a,#personTributes{display:inline-flex;align-items:center;justify-content:center;padding:9px 14px;min-height:42px;border:1px solid #4a5a7d;border-radius:11px;background:var(--control);color:var(--text);text-decoration:none;font-size:.88rem}#heartTabs a:hover,#personTributes:hover{background:#415079}#heartPerson{overflow-wrap:anywhere}#heartPeople button{min-height:44px}#heart .personal-reader #summary{overflow-wrap:anywhere}#heart .personal-reader #rows{min-width:0} @media(max-width:700px){#heartPeople{grid-template-columns:1fr}.personal-reader #heartTabs a{flex:1 1 110px}}
 
 #evidencePeople button,#tributePeople button{min-height:44px}#evidencePerson{overflow-wrap:anywhere}#batchTools[open]{margin-bottom:18px}#tributePeople{max-height:65vh;overflow:auto}#heartTabs{display:flex;flex-wrap:wrap;gap:7px}
+
+/* Central live intake / shared appended reader. */
+#continuationPanel{margin-top:24px}#continuationPanel[hidden]{display:none!important}#reader img,#continuationReader img{display:block;max-width:100%;max-height:65vh;object-fit:contain;border-radius:10px;margin:8px 0}#reader pre,#continuationReader pre{white-space:pre-wrap;overflow-wrap:anywhere}#routing select,#plan select{max-width:100%}#plan .catalog-entry{display:block;margin:10px 0}#plan .catalog-entry label{display:block}#plan .catalog-entry p{overflow-wrap:anywhere}
