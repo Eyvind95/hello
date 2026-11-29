@@ -15,7 +15,7 @@ function list(db,core){guard(db,core);return new Promise((resolve,reject)=>{cons
 function scoped(lease,core,scanner){
  const zone='heart',store='sources',same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  const guard=()=>lease.guard();
- async function list(){guard();const [rows]=await lease.execute(zone,[{store,type:'all'}]);guard();return rows}
+ async function list(){guard();const [rows]=await lease.execute(zone,[{store,type:'all'}]);guard();return rows.filter(r=>r.heartEvidencePackage!==true)}
  async function save(manifest,slot,bytes){
   guard();const verified=await core.verifyHeartSource(bytes,manifest,slot,scanner);guard();
   const row={hash:verified.summary.hash,binding:verified.binding,summary:verified.summary,blob:new Blob([bytes],{type:'application/json'})};
