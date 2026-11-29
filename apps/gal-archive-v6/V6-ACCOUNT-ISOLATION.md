@@ -57,3 +57,6 @@ All four heart auxiliary pages use the same auth gate and epoch invalidation. Ve
 
 ## Phase 5A (D015): scoped time machine
 Restore the existing main-page snapshot modal via a fixed account lease and frozen selected cycle. Manual snapshot add, external comparison snapshot, report, export; no legacy fixed database, no canonical overwrite or native import. Gate restricts modal routes and revokes URLs, snapshots and comparison state at logout; no automatic native capture until that route is converted. Also fix predecessor select to read fresh raw by exact hash, not cached list Blob, before digest. Actual main HTML browser test covers scoped capture and comparison. Real authentication/migration remain blocked.
+
+## Phase 5B (D015): handover transactional adapter
+Account-scoped handovers(lease) exposes world-filtered consistent snapshot, additive thread creation, append batch with actual current counts, unique IDs/tombstone checks, single self-review, separate shared review identity, file size/Blob validation. No raw IDB handle or legacy reads; stale lease rejected. Chromium synthetic tests cover concurrent appends, duplicate rollback, cross-world rejection, exact Blob, shared/self-review, empty B and A restoration. Old handover UI, edit/delete, binary backup and cloud sync remain disabled until their own conversion; no production writes.

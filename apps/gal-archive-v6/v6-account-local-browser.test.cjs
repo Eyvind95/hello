@@ -77,6 +77,20 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   uid='new-owner';const pendingNew=lifecycle.observe(uid);uid=null;await lifecycle.observe(null);await refuse(()=>pendingNew);check(view.textContent===''&&!ready.includes('new-owner'),'late login rendered');
   uid='new-owner';const fresh=await lifecycle.observe(uid),cf=api.canonical(fresh,{mergeCycle:()=>{}});const empty=await cf.snapshot();check(!empty.cycles.length&&!empty.worlds.length,'new account not empty');
   lifecycle.lock();await refuse(()=>cf.snapshot());check(view.textContent==='','lock leaked');uid='owner-A';const finalLease=await lifecycle.observe(uid);check((await api.canonical(finalLease,{mergeCycle:()=>{}}).snapshot()).cycles.some(x=>x.text==='A-final'),'A history lost');
+  // Handover creation + file/text append uses atomic thread/entry counts and fixed lease.
+  const hand=api.handovers(finalLease),th={id:'thread-A',worldId:'sentinel',title:'A private handover',createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'};
+  await hand.createThread(th);await refuse(()=>hand.createThread(th));
+  const attachment={id:'file-A',threadId:th.id,kind:'file',name:'a.pdf',size:4,blob:new Blob(['test'],{type:'application/pdf'})},note={id:'note-A',threadId:th.id,kind:'note',text:'A note'};
+  await Promise.all([hand.append('sentinel',th.id,[attachment]),hand.append('sentinel',th.id,[note])]);
+  let hs=await hand.snapshot('sentinel');check(hs.threads[0].fileCount===1&&hs.threads[0].noteCount===1&&hs.entries.length===2,'handover counts lost');
+  check(await hs.entries.find(x=>x.id==='file-A').blob.text()==='test','handover blob mismatch');
+  await refuse(()=>hand.append('sentinel',th.id,[{...note,id:'new-note'},attachment]));check((await hand.snapshot('sentinel')).entries.length===2,'partial handover batch');
+  await refuse(()=>hand.append('other-world',th.id,[{...note,id:'wrong-world'}]));
+  await hand.append('sentinel',th.id,[{...note,id:'self-A',kind:'self-review'}]);await refuse(()=>hand.append('sentinel',th.id,[{...note,id:'self-B',kind:'self-review'}]));
+  await hand.addSharedReview('sentinel',{...note,id:'shared-A',kind:'review',threadId:hand.sharedReviewId('sentinel')});
+  hs=await hand.snapshot('sentinel');check(hs.entries.length===4&&hs.threads[0].selfReviewCount===1,'handover shared/self count');
+  uid='owner-B';const bHand=api.handovers(await lifecycle.observe(uid));check((await bHand.snapshot('sentinel')).entries.length===0,'B handover leak');await refuse(()=>hand.snapshot('sentinel'));await refuse(()=>hand.append('sentinel',th.id,[{...note,id:'late-A'}]));
+  uid='owner-A';const restoredHand=api.handovers(await lifecycle.observe(uid));check((await restoredHand.snapshot('sentinel')).entries.length===4,'A handover lost');
   lifecycle.dispose();await refuse(()=>lifecycle.capture());check(errors.length===0,'unexpected lifecycle error');
   // Mismatched provider event and a render failure must both leave the view locked.
   const broken=api.createLifecycle({idb,currentUid:()=>uid,onClear:()=>view.replaceChildren(),onReady:()=>{view.textContent='partial';throw Error('synthetic render failure')},onError:e=>errors.push(String(e))});

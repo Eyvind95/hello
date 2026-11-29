@@ -180,5 +180,42 @@ function create({idb,currentUid,onClear}){
   }
   return Object.freeze({uid:lease.uid,guard,snapshot,operation,comparePut,updateCycle,importBatch});
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical});
+
+ // Handover adapter: all changes derive counts from the current transaction, not a stale UI thread.
+ function handovers(lease){
+  const zone='handovers',guard=()=>lease.guard(),all=store=>({store,type:'all'}),get=(store,key)=>({store,type:'get',key}),put=(store,value)=>({store,type:'put',value}),add=(store,value)=>({store,type:'add',value});
+  const kinds=Object.freeze({file:'fileCount',note:'noteCount',review:'reviewCount','self-review':'selfReviewCount'});
+  function validId(id){check(typeof id==='string'&&id.length>0&&id.length<=512,'交接稿身分不符')}
+  function worldId(w){validId(w);return w}
+  function shared(w){return '__gal-handover-shared-reviews__:'+encodeURIComponent(worldId(w))}
+  function counts(t,rows){const next={...t};for(const [kind,key] of Object.entries(kinds))next[key]=rows.filter(x=>x.threadId===t.id&&x.kind===kind).length;check(next.selfReviewCount<=1,'交接對話自評重複');return next}
+  function validEntry(e,threadId){
+   check(e&&e.threadId===threadId&&Object.hasOwn(kinds,e.kind),'交接附件歸屬或類型不符');validId(e.id);
+   if(e.kind==='file')check(e.blob instanceof Blob&&e.blob.size===e.size&&e.size<=50*1024*1024&&typeof e.name==='string'&&e.name.length>0,'交接附件大小或內容不符');
+   else check(typeof e.text==='string'&&e.text.trim()&&e.text.length<=2000000,'交接文字不符');
+  }
+  function stamp(t){return new Date(Math.max(Date.now(),(Date.parse(t.updatedAt)||0)+1)).toISOString()}
+  async function snapshot(w){guard();worldId(w);const [threads,entries,deletes]=await lease.execute(zone,[all('threads'),all('entries'),all('deletes')]);guard();const scoped=threads.filter(t=>t.worldId===w),ids=new Set(scoped.map(t=>t.id));ids.add(shared(w));return {threads:scoped,entries:entries.filter(e=>ids.has(e.threadId)),deletes:deletes.filter(e=>e.worldId===w)}}
+  async function createThread(thread){
+   guard();const t=structuredClone(thread);validId(t.id);worldId(t.worldId);check(!t.id.startsWith('__gal-handover-shared-reviews__:')&&typeof t.title==='string'&&t.title.trim()&&t.title.length<=180,'交接對話名稱不符');
+   const out=await lease.atomicUpdate(zone,[get('threads',t.id),get('deletes','thread:'+t.id)],([old,deleted])=>{check(!old&&!deleted,'交接對話身分已使用');return {writes:[add('threads',counts(t,[]))],result:t.id}});guard();return out.result
+  }
+  async function append(w,threadId,entries){
+   guard();worldId(w);validId(threadId);const incoming=structuredClone(entries);
+   check(Array.isArray(incoming)&&incoming.length>0&&incoming.length<=100&&new Set(incoming.map(e=>e.id)).size===incoming.length,'附件清冊空白或重複');
+   for(const e of incoming)validEntry(e,threadId);
+   const out=await lease.atomicUpdate(zone,[get('threads',threadId),all('entries'),all('deletes')],([t,existing,deletes])=>{
+    check(t&&t.worldId===w,'交接對話不存在或世界觀不符');check(!deletes.some(x=>x.id==='thread:'+threadId),'交接對話已刪除');
+    const ids=new Set(existing.map(e=>e.id)),dead=new Set(deletes.map(e=>e.id));
+    check(incoming.every(e=>!ids.has(e.id)&&!dead.has('entry:'+e.id)),'交接附件身分已使用');
+    const next=counts({...t,updatedAt:stamp(t)},[...existing,...incoming]);return {writes:[...incoming.map(e=>add('entries',e)),put('threads',next)],result:next}
+   });guard();return out.result
+  }
+  async function addSharedReview(w,entry){
+   guard();const id=shared(w),e=structuredClone(entry);validEntry(e,id);check(e.kind==='review','共同評語僅允許評語');
+   const out=await lease.atomicUpdate(zone,[get('entries',e.id),get('deletes','entry:'+e.id)],([old,deleted])=>{check(!old&&!deleted,'共同評語身分已使用');return {writes:[add('entries',e)],result:e.id}});guard();return out.result
+  }
+  return Object.freeze({uid:lease.uid,guard,snapshot,createThread,append,addSharedReview,sharedReviewId:shared});
+ }
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers});
 });
