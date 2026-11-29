@@ -37,10 +37,10 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
   a.match(await page.title(),/V6\.0\.5/);a.match(await page.locator('h1').innerText(),/V6\.0\.5/);
   a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
-  a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/雲端同步與離線館藏尚未開放/);
+  a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/離線館藏尚未開放/);
   // Actual click navigation, not just visible anchors. Auth must persist across galleries.
   for(const [href,dest] of [['../gal-archive-v6/people.html','/apps/gal-archive-v6/people.html'],['../gal-archive-v6/index.html','/apps/gal-archive-v6/index.html'],['../gal-archive-v6/acknowledgements.html','/apps/gal-archive-v6/acknowledgements.html']]){
-   const link=page.locator('a[data-v6-nav][href="'+href+'"]');a.equal(await link.isVisible(),true);
+   const link=page.locator('nav[aria-label="三大館區"] a[data-v6-nav][href="'+href+'"]');a.equal(await link.isVisible(),true);
    await Promise.all([page.waitForURL(base+dest),link.click()]);
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
@@ -68,6 +68,9 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.deepEqual(copiedBinding,await page.evaluate(()=>({format:'gal-archive-binding',worldName:WORLDS.find(w=>w.id===current().world)?.name||'',worldKey:current().world,cycleId:current().id,cycleTitle:current().title,cycleNumber:cycleOrdinal(current())})));
   a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]),copyBefore);
   await page.evaluate(()=>{delete navigator.clipboard;delete window.__copiedBinding});
+  a.equal(await page.locator('#scopedCloudAuto').isDisabled(),true);
+  await page.locator('#archiveHealthOpen').click();await page.locator('#archiveObservatoryModal').waitFor({state:'visible'});await page.keyboard.press('Escape');await page.locator('#archiveObservatoryModal').waitFor({state:'hidden'});
+  await page.locator('#archiveReplayOpen').click();await page.locator('#archiveReplayModal').waitFor({state:'visible'});await page.locator('#archiveReplayClose').click();await page.locator('#archiveReplayModal').waitFor({state:'hidden'});
   const auditOriginal=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
   await page.evaluate(async()=>{
    const api=archiveScopedGuard(),text='Synthetic audit fixture. '.repeat(45);
