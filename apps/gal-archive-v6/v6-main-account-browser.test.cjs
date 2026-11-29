@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{chromium}=require('playwright');
-test('actual main HTML: auth-first scoped read-only, fresh account empty, legacy DB untouched',async()=>{
+test('actual main HTML: auth-first scoped text editing, fresh account empty, legacy DB untouched',async()=>{
  const root=path.resolve(__dirname,'../..'),server=http.createServer((req,res)=>{
   const name=new URL(req.url,'http://localhost').pathname;
   if(name==='/seed'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>seed</title>')}
@@ -38,8 +38,19 @@ test('actual main HTML: auth-first scoped read-only, fresh account empty, legacy
   a.match(await page.locator('#cycles').innerText(),/A_PRIVATE_TITLE/);
   a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);
   await page.locator('button[data-tab="opening"]').click();a.equal(await page.locator('#docEditor').inputValue(),'A_PRIVATE_OPENING');
-  a.equal(await page.locator('#saveDoc').isVisible(),false);a.equal(await page.locator('#cloudBtn').isVisible(),false);
+  a.equal(await page.locator('#saveDoc').isVisible(),true);a.equal(await page.locator('#cloudBtn').isVisible(),false);
   const rejected=await page.evaluate(async()=>{try{await operation('readwrite',{type:'delete',id:'same'});return false}catch(e){return /唯讀/.test(e.message)}});a.equal(rejected,true);
+  const before=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  await page.locator('#docEditor').fill('A_UPDATED_OPENING');await page.locator('#saveDoc').click();
+  await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('內容已儲存'));
+  const saved=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  a.equal(saved.opening,'A_UPDATED_OPENING');a.deepEqual({...saved,opening:before.opening,updatedAt:before.updatedAt},before);
+  // Concurrent change after the editor opened: actual separate IDB connection.
+  await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-v6-account:owner-A:cycles',1);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+   await new Promise((r,j)=>{const tx=db.transaction('cycles','readwrite'),st=tx.objectStore('cycles'),q=st.get('same');q.onsuccess=()=>st.put({...q.result,personality:'A_CONCURRENT_CHANGE'});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});db.close()});
+  await page.locator('#docEditor').fill('A_STALE_EDIT');await page.locator('#saveDoc').click();await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('儲存停止'));
+  const latest=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  a.equal(latest.opening,'A_UPDATED_OPENING');a.equal(latest.personality,'A_CONCURRENT_CHANGE');a.equal(await page.locator('#docEditor').inputValue(),'A_STALE_EDIT');
   a.ok((await page.evaluate(()=>__opens)).every(x=>x==='gal-archive-v6-account:owner-A:cycles'));
   // Change account in the same document, synchronous clear before reload.
   const nav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
