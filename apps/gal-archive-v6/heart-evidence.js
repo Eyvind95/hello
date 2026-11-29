@@ -178,7 +178,7 @@ async function verifyLinkedSet(files,approval,source){
   check(Array.isArray(p.questionChains)&&Array.isArray(p.annotations)&&Array.isArray(p.sleepCandidates)&&Array.isArray(p.sleepBoundaries)&&p.counts,'關聯群組格式不符');
   let records=0;
   for(const g of p.questionChains){
-   unique(g);check(['gpt-to-user','user-to-gpt','mixed'].includes(g.direction)&&['candidate','boundary-or-open','context-only'].includes(g.classification)&&Array.isArray(g.originalCandidateRecords)&&g.originalCandidateRecords.length>0,'問答鏈格式不符');
+   unique(g);check(['gpt-to-user','user-to-gpt','mixed'].includes(g.direction)&&['candidate','boundary-or-open','context-only','unsolicited-question-user-corrected','aborted-replaced-question'].includes(g.classification)&&Array.isArray(g.originalCandidateRecords)&&g.originalCandidateRecords.length>0,'問答鏈格式不符');
    const refs=pick(g.sourceIndexes);for(const r of g.originalCandidateRecords){pick(r.sourceIndexes);check(r.sourceIndexes.every(j=>g.sourceIndexes.includes(j)),'原候選引用超出問答鏈');records++}
    add(a,g.direction==='gpt-to-user'?NAMES[3]:g.direction==='user-to-gpt'?NAMES[4]:NAMES[1],g.id,refs,g,'候選問答鏈／'+g.classification+'；非正式題數，保留原狀態');
   }
