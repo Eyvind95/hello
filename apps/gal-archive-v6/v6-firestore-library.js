@@ -6,13 +6,13 @@ async function identity(zone,store,key){check(Object.hasOwn(local.schemas,zone)&
 async function validate(p,id){check(p&&Object.keys(p).length===10&&p.format===FORMAT&&p.version===1&&p.id===id&&sha(id)&&await identity(p.zone,p.store,p.key)===id&&uuid(p.generation)&&sha(p.hash)&&Number.isSafeInteger(p.bytes)&&p.bytes>0&&p.bytes<=MAX&&p.parts===Math.ceil(p.bytes/PART),'雲端館藏索引不符');return p}
 const b64=a=>{let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)};
 const un64=s=>{check(typeof s==='string'&&s.length<=Math.ceil(PART/3)*4,'雲端片段大小不符');const a=Uint8Array.from(atob(s),x=>x.charCodeAt(0));check(b64(a)===s,'雲端片段編碼不符');return a};
-function createAdapter({db,lease,currentUid}){
+function createAdapter({db,lease,currentUid,documentId='__name__'}){
  const guard=()=>{lease.guard();check(currentUid()===lease.uid,'雲端帳號已變更');return true};
  guard();check(db&&typeof db.runTransaction==='function'&&/^[a-zA-Z0-9_-]{1,128}$/.test(lease.uid),'缺少可信 Firestore 工作階段');
  const rows=db.collection('galArchive').doc(lease.uid).collection('v6Sync').doc('library').collection('rows');
  const ref=id=>{guard();check(sha(id),'雲端主鍵不符');return rows.doc(id)};
  const collection=(id,g)=>{check(uuid(g),'版本 ID 不符');return ref(id).collection('generations').doc(g).collection('parts')};
- async function list(){let cursor=null;const map=new Map();do{guard();let q=rows.orderBy('__name__').limit(100);if(cursor)q=q.startAfter(cursor);const s=await q.get({source:'server'});guard();for(const d of s.docs){check(!map.has(d.id)&&(!cursor||d.id>cursor),'索引重複或錯序');map.set(d.id,await validate(d.data(),d.id));cursor=d.id}if(s.size<100)break;check(map.size<=100000,'雲端清冊超限')}while(true);return map}
+ async function list(){let cursor=null;const map=new Map();do{guard();let q=rows.orderBy(documentId).limit(100);if(cursor)q=q.startAfter(cursor);const s=await q.get({source:'server'});guard();for(const d of s.docs){check(!map.has(d.id)&&(!cursor||d.id>cursor),'索引重複或錯序');map.set(d.id,await validate(d.data(),d.id));cursor=d.id}if(s.size<100)break;check(map.size<=100000,'雲端清冊超限')}while(true);return map}
  async function pointer(id){const s=await ref(id).get({source:'server'});guard();return s.exists?validate(s.data(),id):null}
  async function read(p){await validate(p,p.id);guard();const col=collection(p.id,p.generation);let cursor=-1,parts=[];
   while(parts.length<p.parts){const s=await col.orderBy('index').startAfter(cursor).limit(Math.min(16,p.parts-parts.length)).get({source:'server'});guard();check(s.size>0,'雲端片段缺漏');
