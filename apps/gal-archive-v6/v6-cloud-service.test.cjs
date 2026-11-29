@@ -41,6 +41,8 @@ test('strict cloud JSON and multi-page large transfer',async()=>{
  a.ok(p.pointer.bytes>4*1024*1024);a.equal(f.writes,0);a.equal((await c.publish(p.token,{confirmed:true})).verified,true);
  a.deepEqual((await c.read('cycle')).record,large);
  await a.rejects(f.invoke('a',{op:'readParts',cycleId:'cycle',generation:p.pointer.generation,start:-1}),/游標/);
+ const staged=await core.build(row(2,'x'.repeat(140000)));const before=f.writes;
+ await a.rejects(f.invoke('a',{op:'createParts',cycleId:'cycle',generation:staged.pointer.generation,parts:[staged.parts[0],staged.parts[0]]}),/重複/);a.equal(f.writes,before);
 });
 
 test('callable auth token acquired after account switch cannot address the new UID',async()=>{

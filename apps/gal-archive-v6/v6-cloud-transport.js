@@ -24,6 +24,7 @@ function create({lease,call,currentUid}){
    }while(start!==null);
    return rows
   },
+  createParts:async(cycleId,generation,parts)=>{const r=await request({op:'createParts',cycleId,generation,parts});check(r.staged===true&&r.count===parts.length,'上傳分頁未確認')},
   createPart:async(cycleId,generation,part)=>{const r=await request({op:'createPart',cycleId,generation,part});check(r.staged===true,'片段保存未確認')},
   comparePublish:async(cycleId,prior,next)=>{const r=await request({op:'comparePublish',cycleId,prior,next});check(typeof r.committed==='boolean','發布結果不明');return r.committed}
  })

@@ -62,6 +62,11 @@ test('Admin SDK callable service on actual Firestore emulator, owner isolation a
   a.deepEqual(await core.hydrate(first.pointer,await trusted.readParts('cycle',first.pointer.generation),'cycle'),first.record);
   // >4 MiB previous AND next: full-byte verification outside the pointer transaction.
   const big=(n,letter)=>({...row(n,letter.repeat(5*1024*1024)),id:'large-cycle'});
+  const retry=await core.build({...row(1,'retry batch'),id:'retry-cycle'});
+  await trusted.createParts('retry-cycle',retry.pointer.generation,retry.parts);await trusted.createParts('retry-cycle',retry.pointer.generation,retry.parts);
+  const altered=await core.build({...row(1,'changed data'),id:'retry-cycle'}),badPart={...altered.parts[0],generation:retry.pointer.generation};
+  await a.rejects(trusted.createParts('retry-cycle',retry.pointer.generation,[badPart]),/內容不同/);
+  a.equal(await trusted.comparePublish('retry-cycle',null,retry.pointer),true);await a.rejects(trusted.createParts('retry-cycle',retry.pointer.generation,retry.parts),/封存/);
   const bigOne=big(1,'x'),bigTwo=big(2,'y'),q=await c.prepare(bigOne);a.ok(q.pointer.bytes>4*1024*1024);
   a.equal((await c.publish(q.token,{confirmed:true})).verified,true);
   const q2=await c.prepare(bigTwo);a.equal((await c.publish(q2.token,{confirmed:true})).verified,true);

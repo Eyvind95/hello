@@ -26,13 +26,17 @@ function createService({adapterForUid}){
   const uid=auth.uid,c=d.cycleId;
   check(d.expectedUid===uid,'請求帳號與已驗證 Google UID 不一致');
   // Exact request shape prevents accidental UID / path injection.
-  const shapes={listPointers:['op','cursor'],readPointer:['op','cycleId'],readParts:['op','cycleId','generation','start'],createPart:['op','cycleId','generation','part'],comparePublish:['op','cycleId','prior','next']};
+  const shapes={listPointers:['op','cursor'],readPointer:['op','cycleId'],readParts:['op','cycleId','generation','start'],createPart:['op','cycleId','generation','part'],createParts:['op','cycleId','generation','parts'],comparePublish:['op','cycleId','prior','next']};
   check(Object.hasOwn(shapes,d.op)&&fields(d,[...shapes[d.op],'expectedUid']),'不支援的雲端操作或額外欄位');
   if(d.op==='listPointers')check(d.cursor===null||safeId(d.cursor),'雲端清冊游標不符');
-  if(d.op==='readParts'||d.op==='createPart')check(uuid(d.generation),'版本識別不符');
+  if(['readParts','createPart','createParts'].includes(d.op))check(uuid(d.generation),'版本識別不符');
   if(d.op==='readParts')check(Number.isInteger(d.start)&&d.start>=0&&d.start<=MAX_PARTS,'雲端片段游標不符');
-  let p,old,part;
+  let p,old,part,batch;
   if(d.op==='createPart')part=await verifyPart(d.part,d.generation);
+  if(d.op==='createParts'){
+   check(Array.isArray(d.parts)&&d.parts.length>=1&&d.parts.length<=PAGE_PARTS,'上傳分頁片段數不符');batch=[];
+   for(const v of d.parts){const verified=await verifyPart(v,d.generation);check(!batch.length||verified.index===batch.at(-1).index+1,'上傳分頁片段缺漏或重複');batch.push(verified)}
+  }
   if(d.op==='comparePublish'){p=pointer(d.next,c);old=d.prior===null?null:pointer(d.prior,c);if(old)check(p.world===old.world&&Date.parse(p.updatedAt)>Date.parse(old.updatedAt)&&p.generation!==old.generation,'版本前進規則不符')}
   const a=await adapterForUid(uid);
   if(d.op==='listPointers'){
@@ -49,6 +53,11 @@ function createService({adapterForUid}){
    const page=rows.slice(0,PAGE_PARTS);return {parts:page,nextStart:rows.length>PAGE_PARTS?d.start+page.length:null}
   }
   if(d.op==='createPart'){await a.createPart(c,d.generation,part);return {staged:true}}
+  if(d.op==='createParts'){
+   if(typeof a.createParts==='function')await a.createParts(c,d.generation,batch);
+   else for(const part of batch)await a.createPart(c,d.generation,part); // synthetic adapters only
+   return {staged:true,count:batch.length}
+  }
   // Adapter MUST repeat the full generation verification, preservation fence,
   // and prior-pointer CAS inside a trusted server transaction.
   const committed=await a.comparePublish(c,old,p);check(typeof committed==='boolean','發布交易回應不明');return {committed}

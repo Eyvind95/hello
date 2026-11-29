@@ -27,6 +27,20 @@ function createAdminAdapter({db,uid}){
    check(!frozen.exists,'版本已封存，不允許新增片段');check(!existing.exists,'immutable staged part already exists');tx.create(part,value)
   })
  };
+ const createParts=async(c,g,batch)=>{
+  check(Array.isArray(batch)&&batch.length>=1&&batch.length<=service.PAGE_PARTS,'上傳分頁大小不符');
+  const values=[];for(const p of batch){const v=await service.verifyPart(p,g);check(!values.length||v.index===values.at(-1).index+1,'上傳分頁索引不符');values.push(v)}
+  const fenceRef=seal(c,g),refs=values.map(p=>parts(c,g).doc(String(p.index)));
+  return db.runTransaction(async tx=>{
+   const [frozen,...existing]=await tx.getAll(fenceRef,...refs);
+   check(!frozen.exists,'版本已封存，不允許新增片段');
+   for(let i=0;i<values.length;i++){
+    const p=values[i],s=existing[i];
+    if(s.exists){const old=await service.verifyPart(s.data(),g);check(['generation','index','bytes','sha256','data'].every(k=>old[k]===p[k]),'重送片段內容不同，禁止覆寫')}
+    else tx.create(refs[i],p)
+   }
+  })
+ };
  const comparePublish=async(c,prior,next)=>{
   const p=service.pointer(next,c),old=prior===null?null:service.pointer(prior,c);
   const pointerRef=ref(c),sealRef=seal(c,p.generation);
@@ -67,6 +81,6 @@ function createAdminAdapter({db,uid}){
   })
  };
 
- return Object.freeze({listPointers,readPointer,readParts,readPartPage,createPart,comparePublish})
+ return Object.freeze({listPointers,readPointer,readParts,readPartPage,createPart,createParts,comparePublish})
 }
 module.exports=Object.freeze({createAdminAdapter});

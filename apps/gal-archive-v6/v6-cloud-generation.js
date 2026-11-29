@@ -69,7 +69,9 @@ function connect(adapter,{assertPreserves}={}){
   const {prior,generation:g,unchanged}=x,p=g.pointer;
   const current=await adapter.readPointer(p.cycleId);check(eq(current,prior),'雲端版本已變更，須重新核對');
   if(unchanged)return {status:'no-change',pointer:prior};
-  for(const part of g.parts)await adapter.createPart(p.cycleId,p.generation,structuredClone(part));
+  if(typeof adapter.createParts==='function'){
+   for(let i=0;i<g.parts.length;i+=16)await adapter.createParts(p.cycleId,p.generation,structuredClone(g.parts.slice(i,i+16)))
+  }else for(const part of g.parts)await adapter.createPart(p.cycleId,p.generation,structuredClone(part));
   // Check staged bytes before publication, not merely the write response.
   await hydrate(p,await adapter.readParts(p.cycleId,p.generation),p.cycleId);
   let committed;
