@@ -87,3 +87,5 @@ pre{line-height:1.8}
 #continuationPanel{margin-top:24px}#continuationPanel[hidden]{display:none!important}#reader img,#continuationReader img{display:block;max-width:100%;max-height:65vh;object-fit:contain;border-radius:10px;margin:8px 0}#reader pre,#continuationReader pre{white-space:pre-wrap;overflow-wrap:anywhere}#routing select,#plan select{max-width:100%}#plan .catalog-entry{display:block;margin:10px 0}#plan .catalog-entry label{display:block}#plan .catalog-entry p{overflow-wrap:anywhere}
 
 #selection label{display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere}#selection input[type=checkbox]{flex:none;width:auto;margin:5px 0 0;padding:0;accent-color:#897af1}#liveBack{font-weight:600}
+
+#heartContinuation{margin-top:24px}#heartContinuation[hidden]{display:none!important}#heartLiveReader img{display:block;max-width:100%;max-height:65vh;object-fit:contain;margin:8px 0}#heartLiveReader pre{white-space:pre-wrap;overflow-wrap:anywhere}

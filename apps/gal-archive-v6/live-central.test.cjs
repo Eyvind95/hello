@@ -32,11 +32,11 @@ test('one mixed unordered intake routes people and tea, preserves exact WHIF and
  saved=await core.read(lease);a.equal(saved.chain.turns.get(g.generationId).length,3);a.equal((await core.cycleEvidence(lease,'cy')).length,3);a.deepEqual(cycles.get('cy'),before);
  const child=gen('custom-junior',null,{generationId:junior.generationId,turnHash:jt.hash}),ct=turn(child);const childPlan=await core.plan(lease,await parse(ct,child));a.equal(childPlan.unresolved.length,0);a.equal(childPlan.routes.get(child.generationId).personId,'p2');a.equal(childPlan.routes.get(child.generationId).scope,'original');
 });
-test('reject missing chains, cross-person claims, heart sources, mismatched attachments and stale plans without writing',async()=>{
+test('reject missing chains, cross-person claims, cross-zone heart claims, mismatched attachments and stale plans without writing',async()=>{
  const {lease,rows}=fixtureLease(),g=gen('p1','original-p1'),t=turn(g),originalSize=rows.size;
  await a.rejects(core.plan(lease,await parse(t)),/缺少世代/);
  const wrong=gen('p1','original-p2');await a.rejects(core.plan(lease,await parse(wrong)),/人物|身分/);
- const privateChat=gen('p1','heart-0');await a.rejects(core.plan(lease,await parse(privateChat)),/聊心裡/);
+ const privateChat=gen('p1','heart-0');await a.rejects(core.plan(lease,await parse(privateChat)),/人物|身分/);
  const duplicateTurn=JSON.parse(t.bytes);duplicateTurn.request.playerText='changed';await a.rejects(core.plan(lease,await parse(g,t,{bytes:buf(duplicateTurn)})),/UUID 重複/);
  const image=await core.parseFiles([file(PNG,'unknown.png')]);await a.rejects(core.plan(lease,image),/圖片未對應/);
  const plan=await core.plan(lease,await parse(g,t));a.equal(rows.size,originalSize);
@@ -57,4 +57,16 @@ test('skip selected generation and exclusive images without deleting saved histo
  const incoming=await core.parseFiles([file(g.bytes,'g.json'),file(t.bytes,'t.json'),file(skip.bytes,'s.json'),file(st.bytes,'st.json'),file(PNG,'test.png')]);const p=await core.plan(lease,incoming,{skipGenerationIds:[skip.generationId]});a.equal(p.unresolved.length,0);a.equal(p.skippedFiles,2);a.equal(p.skippedImages,1);a.deepEqual(await core.commit(lease,p),{added:2,images:0,routes:1});a.equal(rows.has(skip.hash),false);a.equal(rows.has(st.hash),false);
  const replay=await core.plan(lease,incoming,{skipGenerationIds:[g.generationId,skip.generationId]});a.equal(replay.chain.generations.size,1);a.deepEqual(await core.commit(lease,replay),{added:0,images:0,routes:0});a.ok(rows.has(g.hash));
  const child=gen('test-only',null,{generationId:skip.generationId,turnHash:st.hash});await a.rejects(core.plan(lease,await parse(skip,st,child),{skipGenerationIds:[skip.generationId]}),/父世代|世代/);
+});
+
+test('all three heart slots route separately, auto-classify new aliases, preserve heart records and exclude them from cycle evidence',async()=>{
+ const {lease,rows,cycles}=fixtureLease(),before=structuredClone(cycles.get('cy')),gens=base.SLOTS.map((id,i)=>gen(i===1?'heart-alias':id,i===1?null:'heart-'+i)),turns=gens.map((g,i)=>turn(g,1,null,'heart player '+i,'heart reply '+i)),p1=gen('p1','tea-p1'),pt=turn(p1);
+ const incoming=await parse(...gens,...turns,p1,pt),p=await core.plan(lease,incoming,{owners:{'heart-alias':base.SLOTS[1]}});
+ a.equal(p.unresolved.length,0);for(let i=0;i<3;i++){const r=p.routes.get(gens[i].generationId);a.equal(r.personId,base.SLOTS[i]);a.equal(r.scope,'heart');a.equal(r.cycleId,null)}
+ await a.rejects(core.plan(lease,incoming,{owners:{'heart-alias':base.SLOTS[1]},generations:{[gens[0].generationId]:{cycleId:'cy'}}}),/聊心裡/);
+ await a.rejects(core.plan(lease,incoming,{owners:{'heart-alias':base.SLOTS[1]},generations:{[gens[0].generationId]:{scope:'tea'}}}),/不得改寫/);
+ a.deepEqual(await core.commit(lease,p),{added:8,images:0,routes:4});
+ const saved=await core.read(lease);a.equal(saved.routes.get(p1.generationId).scope,'tea');a.equal(saved.chain.turns.get(gens[2].generationId)[0].data.request.assistantText,'heart reply 2');a.deepEqual(await core.cycleEvidence(lease,'cy'),[]);a.deepEqual(cycles.get('cy'),before);
+ const next=turn(gens[1],2,turns[1],'continued','reply'),again=await core.plan(lease,await parse(next));a.equal(again.unresolved.length,0);a.equal(again.routes.get(gens[1].generationId).personId,base.SLOTS[1]);a.deepEqual(await core.commit(lease,again),{added:1,images:0,routes:0});
+ await a.rejects(core.plan(lease,await parse(gen('heart-alias','original-p1'))),/人物|身分/);
 });
