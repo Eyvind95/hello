@@ -310,3 +310,26 @@ return {zones,legacyPreserved:true,clears,uniqueNames:new Set(opened).size};
  });a.equal(result.zones,9);a.equal(result.legacyPreserved,true);a.ok(result.clears>=7);a.ok(result.uniqueNames>=18);a.deepEqual(errors,[]);await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
+
+test('legacy capacity probe detects unsupported and oversized synthetic rows without creating backups or destinations',async()=>{
+ const server=http.createServer((req,res)=>{if(req.url==='/account.js'){res.setHeader('Content-Type','application/javascript');return res.end(fs.readFileSync(path.join(__dirname,'v6-account-local.js')))}res.setHeader('Content-Type','text/html');res.end('<!doctype html><script src="/account.js"></script>')});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+ try{
+  browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext(),p=await ctx.newPage();await p.goto('http://127.0.0.1:'+server.address().port);
+  const result=await p.evaluate(async()=>{
+   const api=GalArchiveV6AccountLocal,uid='test-only-capacity-owner',lease={uid,guard:()=>true},args={idb:indexedDB,lease,expectedOwnerUid:uid,confirm:'READ-ONLY-LEGACY-CAPACITY'};
+   const empty=await api.probeLegacyCapacity(args);
+   const legacy=await new Promise((r,j)=>{const q=indexedDB.open('gal-reincarnation-archive',2);q.onupgradeneeded=()=>{q.result.createObjectStore('cycles',{keyPath:'id'});q.result.createObjectStore('worlds',{keyPath:'id'})};q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+   await new Promise((r,j)=>{const tx=legacy.transaction('cycles','readwrite'),s=tx.objectStore('cycles');s.add({id:'a',text:'small'});s.add({id:'b',text:'x'.repeat(17*1024*1024)});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});legacy.close();
+   const unknown=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-time-machine',2);q.onupgradeneeded=()=>q.result.createObjectStore('snapshots',{keyPath:'id'});q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});unknown.close();
+   const before=await indexedDB.databases(),probe=await api.probeLegacyCapacity(args),after=await indexedDB.databases();
+   const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-reincarnation-archive');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+   const length=await new Promise((r,j)=>{const q=db.transaction('cycles').objectStore('cycles').get('b');q.onsuccess=()=>r(q.result.text.length);q.onerror=()=>j(q.error)});db.close();
+   return {empty,probe,before,after,length}
+  });
+  a.equal(result.empty.readyForPreservation,false);a.equal(result.empty.sourceDatabases,0);
+  a.equal(result.probe.rows,2);a.equal(result.probe.blockedRows,1);a.equal(result.probe.unsupportedDatabases,1);a.equal(result.probe.estimateComplete,false);a.equal(result.probe.readyForPreservation,false);
+  a.equal(result.probe.tables.find(t=>t.store==='cycles').firstBlockedOrdinal,2);a.equal(result.probe.backupCreated,false);a.equal(result.probe.migrationAllowed,false);
+  a.deepEqual(result.before,result.after);a.equal(result.length,17*1024*1024);await ctx.close()
+ }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
+});
