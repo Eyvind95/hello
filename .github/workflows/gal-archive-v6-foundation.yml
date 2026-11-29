@@ -39,7 +39,7 @@ jobs:
           node-version: '22'
       - run: npm install --no-save --package-lock=false playwright@1.55.0
       - run: npx playwright install --with-deps chromium
-      - run: node --test apps/gal-archive-v6/v6-main-account-browser.test.cjs apps/gal-archive-v6/v6-account-local-browser.test.cjs apps/gal-archive/archive-sync-fence-browser.test.cjs apps/gal-archive-v6/v6-cycle-transaction-browser.test.cjs apps/gal-archive-v6/v6-browser.test.cjs apps/gal-archive-v6/candidate-browser.test.cjs apps/gal-archive-v6/heart-evidence-browser.test.cjs apps/gal-archive-v6/tributes-browser.test.cjs apps/gal-archive-v6/people-browser.test.cjs apps/gal-archive-v6/handover-browser.test.cjs apps/gal-archive-v6/tea-browser.test.cjs
+      - run: node --test apps/gal-archive-v6/v6-aux-account-browser.test.cjs apps/gal-archive-v6/v6-main-account-browser.test.cjs apps/gal-archive-v6/v6-account-local-browser.test.cjs apps/gal-archive/archive-sync-fence-browser.test.cjs apps/gal-archive-v6/v6-cycle-transaction-browser.test.cjs apps/gal-archive-v6/v6-browser.test.cjs apps/gal-archive-v6/candidate-browser.test.cjs apps/gal-archive-v6/heart-evidence-browser.test.cjs apps/gal-archive-v6/tributes-browser.test.cjs apps/gal-archive-v6/people-browser.test.cjs apps/gal-archive-v6/handover-browser.test.cjs apps/gal-archive-v6/tea-browser.test.cjs
       - run: node apps/gal-archive/archive-pilot-revision-browser-runner.cjs
   firestore-emulator:
     runs-on: ubuntu-24.04

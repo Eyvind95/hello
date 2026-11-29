@@ -1,0 +1,33 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{chromium}=require('playwright'),authTest=require('./gallery-auth-test.cjs'),scanner=require('../gal-archive/chrome-extension/predecessor-chat-core');
+const root=path.resolve(__dirname,'../..'),aux=['heart-cross','heart-limits','heart-images','heart-ending'];
+const allowed=new Set([...aux.flatMap(x=>[x+'.html',x+'.js',x+'-ui.js']), 'v6.css','v6-core.js','gallery-auth.js','v6-account-local.js'].map(x=>'/apps/gal-archive-v6/'+x).concat(['/apps/gal-archive/predecessor-chats.html','/apps/gal-archive/predecessor-chats.js','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']));
+async function harness(fn){const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(p==='/seed'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>seed</title>')}if(!allowed.has(p)){res.statusCode=404;return res.end('not found')}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)))});await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+ try{browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext({acceptDownloads:true}),page=await ctx.newPage(),origin='http://127.0.0.1:'+server.address().port,errors=[],requests=[];page.on('pageerror',e=>errors.push(String(e)));page.on('request',r=>requests.push(r.url()));await authTest.install(page,origin);await fn(page,origin);a.deepEqual(errors,[]);a.ok(requests.every(x=>authTest.allowed(x,origin)||x.startsWith('blob:'+origin+'/')));await ctx.close()}finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}}
+test('actual four auxiliary HTML readers require auth, discard selected files and keep zero archive databases',async()=>harness(async(page,origin)=>{
+ for(const n of aux){await page.goto(origin+'/apps/gal-archive-v6/'+n+'.html');if(n===aux[0])await authTest.login(page);else await authTest.ready(page,'test-A');
+  await page.locator('#manifest').setInputFiles({name:'private-synthetic.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+  a.notEqual(await page.locator('#manifest').inputValue(),'');await authTest.switchTo(page,'test-B');a.equal(await page.locator('#manifest').inputValue(),'');
+  a.deepEqual(await page.evaluate(()=>indexedDB.databases()),[]);await authTest.switchTo(page,'test-A')
+ }
+ const nav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.locator('#galleryLogout').click();await nav;await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('未登入不開啟'));a.equal(await page.locator('main').isVisible(),false)
+}));
+test('actual predecessor library scoped raw and classification, exact bytes, legacy untouched',async()=>harness(async(page,origin)=>{
+ const rows=[{id:'r0',index:0,role:'user',text:'A_PRIVATE_RAW',identityBasis:'turn-key',sourceCreatedAt:null,structure:[],attachments:[]},{id:'r1',index:1,role:'assistant',text:'A_REPLY',identityBasis:'turn-key',sourceCreatedAt:null,structure:[],attachments:[]}];
+ const raw={format:scanner.FORMAT,version:1,canonical:false,fidelity:'rendered-dom',status:'completed',runId:'run-fixture',title:'A_RAW_TITLE',chatId:'fixture',sourceUrl:'https://chatgpt.com/c/fixture',startedAt:'2026-01-01T00:00:00Z',finishedAt:'2026-01-01T00:01:00Z',count:rows.length,rows,warnings:[],error:null,evidence:{bottomReached:true,topReached:true,bottomStableMs:3100,topStableMs:8400,continuity:true,firstId:'r0',lastId:'r1'}};
+ scanner.validateRaw(raw);const bytes=Buffer.from(JSON.stringify(raw)),sha=crypto.createHash('sha256').update(bytes).digest('hex');
+ const cls={format:scanner.CLASS,version:1,chatId:raw.chatId,sourceSha256:sha,items:[{id:'item-1',category:'茶話會',title:'A_CLASS',messageIds:['r0']}]};scanner.validateClassification(raw,cls,sha);
+ await page.goto(origin+'/seed');
+ await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-predecessor-chat-library-v1',1);q.onupgradeneeded=()=>{q.result.createObjectStore('raw',{keyPath:'hash'});q.result.createObjectStore('classes',{keyPath:'hash'})};q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});await new Promise((r,j)=>{const t=db.transaction('raw','readwrite');t.objectStore('raw').add({hash:'legacy',title:'LEGACY_PRIVATE_KEEP'});t.oncomplete=r;t.onabort=()=>j(t.error)});db.close()});
+ await page.goto(origin+'/apps/gal-archive/predecessor-chats.html');await authTest.login(page,['gal-predecessor-chat-library-v1']);
+ a.equal(await page.locator('#chats option').count(),0);a.doesNotMatch(await page.locator('main').textContent(),/LEGACY_PRIVATE_KEEP/);
+ const upload=(id,b)=>page.locator('#'+id).setInputFiles({name:id+'.json',mimeType:'application/json',buffer:b});
+ const wait=t=>page.waitForFunction(t=>document.querySelector('#status')?.textContent.includes(t),t);
+ await upload('raw',bytes);await page.locator('#importRaw').click();await wait('已保存新版本');a.match(await page.locator('#messages').textContent(),/A_PRIVATE_RAW/);
+ await upload('raw',bytes);await page.locator('#importRaw').click();await wait('未重複寫入');a.equal(await page.locator('#versions option').count(),1);
+ await upload('classification',Buffer.from(JSON.stringify(cls)));await page.locator('#importClass').click();await wait('分類已保存');a.match(await page.locator('#classes').textContent(),/A_CLASS/);
+ const pending=page.waitForEvent('download');await page.locator('#downloadRaw').click();a.deepEqual(fs.readFileSync(await (await pending).path()),bytes);
+ await authTest.switchTo(page,'test-B');a.equal(await page.locator('#chats option').count(),0);a.equal(await page.locator('#messages').textContent(),'');a.equal(await page.locator('#classes').textContent(),'');
+ await authTest.switchTo(page,'test-A');a.match(await page.locator('#messages').textContent(),/A_PRIVATE_RAW/);a.match(await page.locator('#classes').textContent(),/A_CLASS/);
+ const legacy=await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-predecessor-chat-library-v1',1);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});const value=await new Promise((r,j)=>{const q=db.transaction('raw').objectStore('raw').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});db.close();return value});a.deepEqual(legacy,[{hash:'legacy',title:'LEGACY_PRIVATE_KEEP'}])
+}));
