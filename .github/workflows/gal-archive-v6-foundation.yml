@@ -22,6 +22,7 @@ jobs:
           node --check apps/gal-archive-v6/candidate-ui.js
           node --check apps/gal-archive-v6/candidate-catalog.js
           node --check apps/gal-archive-v6/heart-evidence-ui.js
+          node --check apps/gal-archive-v6/heart-evidence-library.js
           node --check apps/gal-archive-v6/tributes-ui.js
           node --check apps/gal-archive-v6/tributes-store.js
           node --check apps/gal-archive-v6/people-ui.js
