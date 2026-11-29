@@ -498,7 +498,7 @@ function create({idb,currentUid,onClear}){
   const {data:receipt,sha256}=await readSavedJson(directory,entry.receiptFile,guard,FILE_RECEIPT_LIMIT);guard();check(sha256===entry.receiptSha256,'收據檔案雜湊不符');
   const handle=await directory.getFileHandle(entry.dataFile);guard();const blob=await handle.getFile();guard();return {blob,receipt}
  }
- async function readLegacyCollection(args){
+ async function openSavedCollection(args){
   const {lease,directory,manifestSha256}=args,guard=()=>lease.guard();guard();
   check(args.confirm==='READ-ONLY-LEGACY-PRESERVE'&&lease.uid===args.expectedOwnerUid&&uidOk(args.expectedOwnerUid)&&directory?.kind==='directory'&&/^[a-f0-9]{64}$/.test(manifestSha256),'總清冊回讀授權或外部雜湊不符');
   const {data:m,sha256}=await readSavedJson(directory,finalName,guard,COLLECTION_LIMIT);guard();
@@ -509,6 +509,46 @@ function create({idb,currentUid,onClear}){
   }
   const actual=new Set();for await(const [name,handle] of directory.entries()){guard();check(handle.kind==='file'&&names.has(name),'保全資料夾含未核對內容');actual.add(name)}
   check(actual.size===names.size,'保全資料夾缺檔');
+  return m
+ }
+ // Offline verification uses only saved files and the independently retained manifest SHA.
+ // No assertion about the current legacy database, historical ownership, or migration.
+ async function verifySavedLegacyCollection(args){
+  const {lease,directory,manifestSha256}=args,guard=()=>lease.guard();guard();
+  const m=await openSavedCollection(args);guard();
+  const previous=m.audit,inventory=previous?.inventory;
+  check(previous?.format==='gal-archive-legacy-collection-audit'&&previous.version===1&&previous.coverageVerified===true&&previous.reReadMatched===true&&previous.pointInTimeProven===false&&previous.ownershipProven===false&&previous.migrationAllowed===false&&inventory?.format==='gal-archive-v6-legacy-inventory'&&inventory.version===1&&Array.isArray(inventory.databases)&&Array.isArray(previous.stores),'保存清冊格式不符');
+  const expected=Object.entries(legacySchemas),required=[];
+  check(inventory.databases.length===expected.length,'舊庫清冊數量不符');
+  for(let i=0;i<expected.length;i++){
+   const [name,rule]=expected[i],db=inventory.databases[i];check(db.name===name&&db.zone===rule.zone&&Array.isArray(db.stores),'舊庫清冊身分不符');
+   if(db.state==='absent'){check(db.stores.length===0,'不存在的資料庫含資料表');continue}
+   check(db.state==='inventoried'&&rule.versions.includes(db.version)&&db.stores.length>0,'舊庫清冊版本不符');
+   const seen=new Set();for(const st of db.stores){check(Object.hasOwn(schemas[rule.zone],st.name)&&!seen.has(st.name)&&st.keyPath===schemas[rule.zone][st.name]&&Number.isSafeInteger(st.count)&&st.count>=0,'舊庫資料表清冊不符');seen.add(st.name);required.push({dbName:name,dbVersion:db.version,store:st.name,rows:st.count})}
+   check(JSON.stringify(db.missingStores)===JSON.stringify(Object.keys(schemas[rule.zone]).filter(n=>!seen.has(n))),'缺少資料表清冊不符')
+  }
+  check(required.length===m.plan.length&&required.length===previous.stores.length,'保存清冊涵蓋不符');
+  let rowTotal=0,pageTotal=0;
+  for(let table=0;table<required.length;table++){
+   guard();const r=required[table],p=m.plan[table],prior=previous.stores[table];
+   check(p.dbName===r.dbName&&p.store===r.store&&prior.dbName===r.dbName&&prior.dbVersion===r.dbVersion&&prior.store===r.store&&prior.rows===r.rows&&prior.pages===p.pageCount&&Array.isArray(prior.fingerprints)&&prior.fingerprints.length===p.pageCount,'保存資料表涵蓋不符');
+   let after=null,rows=0;
+   for(let i=0;i<p.pageCount;i++){
+    const pack=await readCollectionPage(directory,m.plan,r.dbName,r.store,i,guard),{manifest}=await verifyLegacyPack({...pack,lease});guard();
+    const page=manifest.partition;
+    check(manifest.dbName===r.dbName&&manifest.dbVersion===r.dbVersion&&page?.store===r.store&&page.after===after&&page.totalRows===r.rows&&page.hasMore===(i<p.pageCount-1),'保存分批順序或涵蓋不符');
+    const {createdAt,...stable}=manifest;check(await digestBytes(enc.encode(JSON.stringify(stable)))===prior.fingerprints[i],'保存分批指紋不符');guard();
+    // Validate graph semantics as well as raw checksums; discard decoded values per page.
+    await decodeLegacyPack({...pack,lease});guard();rows+=manifest.stores[0].rows.length;after=page.nextAfter;pageTotal++
+   }
+   check(rows===r.rows,'保存分批總筆數不符');rowTotal+=rows
+  }
+  check(rowTotal===previous.rows,'保存總筆數不符');guard();
+  return {manifest:m,manifestSha256,rows:rowTotal,pages:pageTotal,fileReadbackVerified:true,coverageVerified:true,currentSourceMatched:false,pointInTimeProven:false,ownershipProven:false,migrationAllowed:false}
+ }
+ async function readLegacyCollection(args){
+  const {lease,directory,manifestSha256}=args,guard=()=>lease.guard();
+  const {manifest:m}=await verifySavedLegacyCollection(args);guard();
   const audit=await auditLegacyCollection({...args,plan:m.plan,readPage:(db,store,i)=>readCollectionPage(directory,m.plan,db,store,i,guard)});guard();
   check(JSON.stringify(audit)===JSON.stringify(m.audit),'總清冊與現存原庫核對結果不符');
   return {audit,manifestSha256,fileReadbackVerified:true,pointInTimeProven:false,ownershipProven:false,migrationAllowed:false}
@@ -575,5 +615,5 @@ function create({idb,currentUid,onClear}){
   }
   guard();check(names.size>0&&used.size===parts.length,'存在未使用的二進位資料');return {dbName:m.dbName,dbVersion:m.dbVersion,zone:m.zone,stores,...(m.partition?{partition:structuredClone(m.partition),completeDatabase:false}:{}),decoded:true,ownershipProven:false,migrationAllowed:false}
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection});
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection});
 });

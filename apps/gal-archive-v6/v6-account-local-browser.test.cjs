@@ -174,7 +174,11 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   const extra=await folder.getFileHandle('extra.txt',{create:true});await refuse(()=>api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256}));await folder.removeEntry(extra.name);
   const handle=await folder.getFileHandle('table-001-page-000001.galpreserve'),original=await (await handle.getFile()).arrayBuffer(),w=await handle.createWritable();await w.write(new Blob(['corrupt']));await w.close();
   await refuse(()=>api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256}));
-  const restore=await handle.createWritable();await restore.write(original);await restore.close();;await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});await opfs.removeEntry(parent.name,{recursive:true});
+  const restore=await handle.createWritable();await restore.write(original);await restore.close();;await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});const offlineArgs={...diskArgs,idb:{databases:()=>{throw Error('offline must not access legacy DB')},open:()=>{throw Error('offline must not open legacy DB')}},directory:folder,manifestSha256:disk.manifestSha256};
+  const offline=await api.verifySavedLegacyCollection(offlineArgs);check(offline.fileReadbackVerified&&offline.coverageVerified&&offline.rows===disk.rows&&!offline.currentSourceMatched&&!offline.migrationAllowed,'offline verification');
+  await refuse(()=>api.verifySavedLegacyCollection({...offlineArgs,manifestSha256:'f'.repeat(64)}));
+  await folder.removeEntry('table-001-page-000001.galpreserve');await refuse(()=>api.verifySavedLegacyCollection(offlineArgs));
+  await opfs.removeEntry(parent.name,{recursive:true});
   const editDb=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-handovers-v1',3);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
   await new Promise((r,j)=>{const tx=editDb.transaction('entries','readwrite');tx.objectStore('entries').put({id:'page-2',threadId:'old-thread',blob:new Blob(['changed'])});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});editDb.close();
   await refuse(()=>api.auditLegacyPages(auditArgs));await refuse(()=>api.auditLegacyCollection(collectionArgs));
