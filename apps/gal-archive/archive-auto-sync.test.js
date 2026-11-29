@@ -112,9 +112,9 @@ test('no automatic sync is performed without account authentication, and only se
  assert.match(html,/window\.ArchiveAutoSyncBridge=/);
  assert.match(html,/archiveManualBusy=true/);
  assert.match(html,/!window\.__archiveAutoApplyingCloud/);
- const version=html.match(/<h1>輪迴檔案館 V(\d+)\.(\d+)<\/h1>/);
- assert.ok(version&&(Number(version[1])>5||(Number(version[1])===5&&Number(version[2])>=67)),'auto sync website version must be V5.67 or newer');
- assert.ok(html.includes(`downloadText('輪迴檔案館_V${version[1]}.${version[2]}_網站.html'`),'standalone HTML filename must match website version');
+ const version=html.match(/<h1>輪迴檔案館 V((\d+)\.(\d+)(?:\.\d+)?)<\/h1>/);
+ assert.ok(version&&(Number(version[2])>5||(Number(version[2])===5&&Number(version[3])>=67)),'auto sync website version must be V5.67 or newer');
+ assert.ok(html.includes(`downloadText('輪迴檔案館_V${version[1]}_網站.html'`),'standalone HTML filename must match website version');
 });
 test('V6 PWA transition does not replay cached sync code; legacy standalone includes its original assets',()=>{
  const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
