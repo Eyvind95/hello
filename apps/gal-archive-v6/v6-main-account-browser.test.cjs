@@ -320,6 +320,16 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   page.once('dialog',d=>d.dismiss());await page.locator('#scopedImportApply').click();a.deepEqual(await page.evaluate(()=>archiveScopedGuard().snapshot()),canonicalBefore);
   page.once('dialog',d=>d.accept());await page.locator('#scopedImportApply').click();await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedImportModal').classList.contains('hidden'));
   const afterCanonical=await page.evaluate(()=>archiveScopedGuard().snapshot());a.deepEqual(afterCanonical.cycles.find(x=>x.id==='imported-exact'),newRecord);a.deepEqual(afterCanonical.cycles.find(x=>x.id===canonicalBefore.cycles[0].id),canonicalBefore.cycles[0]);
+  // Actual GAB download and selected-file verification, no write route.
+  const gabDownload=page.waitForEvent('download');await page.locator('#exportBtn').click();const gabFile=await (await gabDownload).path();
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedBackupStatus')?.textContent.includes('完整備份下載'));
+  const receiptDownload=page.waitForEvent('download');await page.locator('#scopedBackupReceiptDownload').click();
+  const gabReceipt=JSON.parse(fs.readFileSync(await (await receiptDownload).path(),'utf8'));a.equal(gabReceipt.rows,2);a.equal(gabReceipt.externalFileSaved,false);
+  await page.locator('#importBtn').click();await page.locator('#scopedImportFile').setInputFiles({name:'actual.gab',mimeType:'application/octet-stream',buffer:fs.readFileSync(gabFile)});
+  await page.waitForFunction(()=>!archiveScopedDocBusy);await page.locator('#scopedBackupHash').fill(gabReceipt.manifestSha256);
+  await page.locator('#scopedImportCheck').click();await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedImportStatus')?.textContent.includes('完整 .gab 核驗通過'));
+  a.match(await page.locator('#scopedImportStatus').textContent(),/外部 SHA-256 一致/);a.equal(await page.locator('#scopedImportApply').isDisabled(),true);
+  a.deepEqual(await page.evaluate(()=>archiveScopedGuard().snapshot()),afterCanonical);await page.locator('#scopedImportClose').click();
   const afterMigrationNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-B'));await afterMigrationNav;
   await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
   a.equal(await page.locator('button[data-cycle]').count(),0);a.doesNotMatch(await page.locator('body').innerText(),/MIGRATED_NEW_EDIT|LEGACY_DO_NOT_READ/);
