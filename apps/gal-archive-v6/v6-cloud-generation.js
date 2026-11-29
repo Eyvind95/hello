@@ -41,7 +41,7 @@ async function hydrate(pointer,parts,cycleId){
   check(b.length===length&&x.bytes===length&&await digest(b)===x.sha256,'片段雜湊或長度不符');bytes.set(b,x.index*PART_BYTES)
  }
  check(await digest(bytes)===p.sha256,'完整版本雜湊不符');const r=JSON.parse(dec.decode(bytes));
- check(r.id===p.cycleId&&r.world===p.world&&r.updatedAt===p.updatedAt,'正文與索引身分不符');return r;
+ check(r.id===p.cycleId&&r.world===p.world&&r.updatedAt===p.updatedAt,'正文與索引身分不符');check(await recordDigest(r)===p.sha256,'正文不是無損標準 JSON 版本');return r;
 }
 // Adapter contract: reads must be authoritative, immutable writes create-only,
 // comparePublish must atomically compare the COMPLETE previous pointer and set
@@ -56,7 +56,7 @@ function connect(adapter,{assertPreserves}={}){
   return {pointer:structuredClone(p),record};
  }
  async function prepare(record){
-  const next=structuredClone(record),prior=await read(next.id);
+  exactJson(record);const next=structuredClone(record),prior=await read(next.id);
   if(prior){assertPreserves(prior.record,next);check(next.world===prior.record.world,'禁止跨世界觀替換');}
   const generation=await build(next);check(!adapter.maxBytes||generation.pointer.bytes<=adapter.maxBytes,'此雲端服務的單輪容量超限，未上傳任何片段');
   const unchanged=!!prior&&prior.pointer.sha256===generation.pointer.sha256;
