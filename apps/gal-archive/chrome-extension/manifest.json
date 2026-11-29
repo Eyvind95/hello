@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "輪迴檔案館｜ChatGPT＋Gal AI 雙掃描助手",
-  "version": "0.10.108",
-  "version_name": "V0.10.108 原生應用程式失敗卡片核對",
-  "description": "輪迴檔案館：原生回答辨識及程式碼框正文完整性檢查。",
+  "version": "1.0",
+  "version_name": "V1.0 正式雙掃描助手",
+  "description": "ChatGPT 完整聊天與 Gal AI 原生正史獨立掃描、驗收、保全及 JSON 匯出。",
   "permissions": [
     "storage",
     "activeTab",
@@ -15,7 +15,6 @@
   ],
   "host_permissions": [
     "https://chatgpt.com/*",
-    "https://asia-east1-eyvind95-182f0.cloudfunctions.net/*",
     "https://whif.io/*",
     "https://www.whif.io/*"
   ],
