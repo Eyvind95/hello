@@ -165,6 +165,7 @@ async function verifyLinkedSet(files,approval,source){
  const parts=inputs.filter(x=>x.p.version==='V3-linked-evidence-compact').sort((x,y)=>x.p.range?.[0]-y.p.range?.[0]),timeline=inputs.find(x=>x.p.version==='V3');
  check(parts.length===2&&timeline,'關聯證據組件不齊');
  const all=new Map(),out=[],ids=new Set();
+  const unique=g=>{check(str(g.id)&&!ids.has(g.id),'關聯群組ID重複或缺失');ids.add(g.id)};
  const eq=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((x,i)=>x===b[i]);
  const add=(a,section,title,refs,meta,qualifier)=>out.push(unit(a,section,title,refs,meta,qualifier));
  for(const [i,{a,p}] of parts.entries()){
@@ -174,7 +175,7 @@ async function verifyLinkedSet(files,approval,source){
   const ext=p.externalReferences??[];check(Array.isArray(ext)&&ext.length===i,'跨分片宣告不符');
   if(i===1){const e=ext[0];check(e.index===345&&e.evidenceFile==='GPT-Python-Output/'+parts[0].a.filename&&all.has(345),'跨分片證據未核定');local.set(345,all.get(345))}
   const pick=xs=>{check(Array.isArray(xs)&&xs.length>0&&xs.every(j=>int(j)&&local.has(j))&&new Set(xs).size===xs.length,'關聯引用不在已核對清冊');return xs.map(j=>local.get(j))};
-  const unique=g=>{check(str(g.id)&&!ids.has(g.id),'關聯群組ID重複或缺失');ids.add(g.id)};
+
   check(Array.isArray(p.questionChains)&&Array.isArray(p.annotations)&&Array.isArray(p.sleepCandidates)&&Array.isArray(p.sleepBoundaries)&&p.counts,'關聯群組格式不符');
   let records=0;
   for(const g of p.questionChains){
