@@ -13,7 +13,7 @@ function controls(){
  const migrationReady=ok&&!busy&&picker()&&/^[a-f0-9]{64}$/.test($('manifestHash').value.trim())&&['migrationOwner','migrationFreeze','migrationBackup'].every(id=>$(id).checked);
  $('migrationPreflight').disabled=!migrationReady;$('migrationApply').disabled=!migrationReady||migrationPlan?.hash!==$('manifestHash').value.trim()
 }
-async function run(fn){if(busy||!active())return;const handle=lease;busy=true;receipt=null;$('result').textContent='';controls();
+async function run(fn){if(busy||!active())return;const handle=lease;busy=true;receipt=null;$('result').textContent='';status('正在處理本次操作…');controls();
  try{await fn(handle);handle.guard()}catch(e){if(active())status('停止：'+String(e.message||e))}finally{busy=false;controls()}}
 async function checkOperator(){
  operator=false;$('freeze').checked=$('privateFolder').checked=false;
@@ -46,7 +46,7 @@ async function migration(handle,dryRun){
  const manifestSha256=$('manifestHash').value.trim();
  if(!/^[a-f0-9]{64}$/.test(manifestSha256)||!['migrationOwner','migrationFreeze','migrationBackup'].every(id=>$(id).checked)||!picker())throw Error('遷移前置條件未完成');
  if(!dryRun&&migrationPlan?.hash!==manifestSha256)throw Error('請先對同一份備份完成預檢');
- if(!dryRun&&!window.confirm('確認將此備份新增至目前 Google 帳號？原庫保留；中途停止時需續行同一備份。'))return;
+ if(!dryRun&&!window.confirm('確認將此備份新增至目前 Google 帳號？原庫保留；中途停止時需續行同一備份。')){status('已取消本次遷移，未寫入資料。');return}
  migrationPlan=null;
  const directory=await window.showDirectoryPicker({mode:'read'});handle.guard();
  const authorize=()=>auth.requireLegacyMigration(handle,manifestSha256);
