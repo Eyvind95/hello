@@ -6,6 +6,9 @@ async function identity(zone,store,key){check(Object.hasOwn(local.schemas,zone)&
 async function validate(p,id){check(p&&Object.keys(p).length===10&&p.format===FORMAT&&p.version===1&&p.id===id&&sha(id)&&await identity(p.zone,p.store,p.key)===id&&uuid(p.generation)&&sha(p.hash)&&Number.isSafeInteger(p.bytes)&&p.bytes>0&&p.bytes<=MAX&&p.parts===Math.ceil(p.bytes/PART),'雲端館藏索引不符');return p}
 const b64=a=>{let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)};
 const un64=s=>{check(typeof s==='string'&&s.length<=Math.ceil(PART/3)*4,'雲端片段大小不符');const a=Uint8Array.from(atob(s),x=>x.charCodeAt(0));check(b64(a)===s,'雲端片段編碼不符');return a};
+// Stable attempt identity: retrying the same exact bytes from the same prior pointer
+// reuses immutable staged parts. Different prior pointers or hashes never reuse them.
+async function attemptGeneration(id,hash,prior){const h=await digest(new TextEncoder().encode(JSON.stringify(['gal-archive-v6-direct-attempt-v1',id,hash,prior?.generation??null])));return h.slice(0,8)+'-'+h.slice(8,12)+'-8'+h.slice(13,16)+'-'+(8+(parseInt(h[16],16)&3)).toString(16)+h.slice(17,20)+'-'+h.slice(20,32)}
 function createAdapter({db,lease,currentUid,documentId='__name__'}){
  const guard=()=>{lease.guard();check(currentUid()===lease.uid,'雲端帳號已變更');return true};
  guard();check(db&&typeof db.runTransaction==='function'&&/^[a-zA-Z0-9_-]{1,128}$/.test(lease.uid),'缺少可信 Firestore 工作階段');
@@ -25,9 +28,9 @@ function createAdapter({db,lease,currentUid,documentId='__name__'}){
   const runGuard=()=>{guard();check(canContinue(),'同步已暫停')};
   runGuard();check(await identity(zone,store,key)===id&&encoded.blob.size>0&&encoded.blob.size<=MAX&&sha(encoded.hash),'待上傳資料不符');
   check(eq(await pointer(id),prior),'雲端版本已改變');
-  const p={format:FORMAT,version:1,zone,store,key,id,generation:crypto.randomUUID(),hash:encoded.hash,bytes:encoded.blob.size,parts:Math.ceil(encoded.blob.size/PART)};
+  const p={format:FORMAT,version:1,zone,store,key,id,generation:await attemptGeneration(id,encoded.hash,prior),hash:encoded.hash,bytes:encoded.blob.size,parts:Math.ceil(encoded.blob.size/PART)};
   const col=collection(id,p.generation);
-  for(let start=0;start<p.parts;start+=4){runGuard();progress({phase:'upload-parts',part:start,parts:p.parts});const values=[];for(let i=start;i<Math.min(p.parts,start+4);i++){const a=new Uint8Array(await encoded.blob.slice(i*PART,(i+1)*PART).arrayBuffer());values.push({generation:p.generation,index:i,bytes:a.length,sha256:await digest(a),data:b64(a)})}
+  for(let start=0;start<p.parts;start+=8){runGuard();progress({phase:'upload-parts',part:start,parts:p.parts});const values=[];for(let i=start;i<Math.min(p.parts,start+8);i++){const a=new Uint8Array(await encoded.blob.slice(i*PART,(i+1)*PART).arrayBuffer());values.push({generation:p.generation,index:i,bytes:a.length,sha256:await digest(a),data:b64(a)})}
    runGuard();await db.runTransaction(async tx=>{runGuard();const refs=values.map(v=>col.doc(String(v.index).padStart(6,'0'))),snaps=await Promise.all(refs.map(r=>tx.get(r)));runGuard();for(let j=0;j<values.length;j++){const v=values[j],s=snaps[j];if(s.exists){const old=s.data();check(Object.keys(v).every(k=>old[k]===v[k]),'暫存片段衝突')}else tx.set(refs[j],v)}});runGuard()
   }
   await read(p,{canContinue,progress});runGuard();progress({phase:'publish-row',part:p.parts,parts:p.parts});
@@ -87,5 +90,5 @@ function formatProgress(x){
  const label={'upload-parts':'上傳片段','read-parts':'讀回片段','verify-row':'完整雜湊核對','publish-row':'確認雲端版本'}[x.phase];
  return row+(label?'｜'+label+' '+x.part+'/'+x.parts:'');
 }
-return Object.freeze({identity,validate,createAdapter,baseline,inspect,apply,formatProgress,PART,MAX});
+return Object.freeze({identity,validate,createAdapter,baseline,inspect,apply,formatProgress,attemptGeneration,PART,MAX});
 });
