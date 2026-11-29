@@ -256,5 +256,74 @@ function create({idb,currentUid,onClear}){
   }
   return {format:'gal-archive-v6-legacy-inventory',version:1,readOnly:true,ownershipProven:false,backupCreated:false,migrationAllowed:false,databases:result}
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy});
+
+ // A preservation pack is deliberately not an import grant. One old DB per pack.
+ const PRESERVE_MAGIC='GAL-ARCHIVE-LEGACY-PRESERVE-V1\n',PRESERVE_LIMIT=256*1024*1024,PART_LIMIT=16*1024*1024,MANIFEST_LIMIT=32*1024*1024;
+ const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+ async function digestBytes(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+ async function preserveLegacy({idb,lease,expectedOwnerUid,confirm,dbName}){
+  check(lease&&uidOk(expectedOwnerUid)&&lease.uid===expectedOwnerUid&&confirm==='READ-ONLY-LEGACY-PRESERVE','缺少明示舊庫保全授權');
+  const guard=()=>lease.guard();guard();const rule=legacySchemas[dbName];check(rule&&typeof idb.databases==='function','未知舊庫或無法安全列舉');
+  const found=(await idb.databases()).find(x=>x.name===dbName);guard();check(found&&rule.versions.includes(found.version),'舊庫不存在或版本不支援');
+  const source=await new Promise((resolve,reject)=>{
+   let stopped=false,reason;const q=idb.open(dbName);
+   q.onupgradeneeded=()=>{reason=Error('舊庫消失或版本變動，拒絕建立');q.transaction.abort()};
+   q.onblocked=()=>{stopped=true;reject(Error('舊庫讀取受阻'))};q.onerror=()=>reject(reason||q.error||Error('舊庫讀取失敗'));
+   q.onsuccess=()=>{const db=q.result;let tx;try{
+    guard();check(!stopped&&db.version===found.version&&db.name===dbName,'舊庫版本不符');
+    const names=Array.from(db.objectStoreNames),schema=schemas[rule.zone];check(names.length&&names.every(n=>Object.hasOwn(schema,n)),'舊庫資料表不符');
+    tx=db.transaction(names,'readonly');const stores=[];let total=0;
+    for(const n of names){
+     const st=tx.objectStore(n);check(st.keyPath===schema[n]&&!st.autoIncrement,'舊庫鍵不符');
+     const info={name:n,keyPath:st.keyPath,indexes:Array.from(st.indexNames).map(k=>{const i=st.index(k);return {name:k,keyPath:i.keyPath,unique:i.unique,multiEntry:i.multiEntry}}),rows:[]};stores.push(info);
+     const request=st.openCursor();request.onsuccess=()=>{try{guard();const cursor=request.result;if(!cursor)return;check(++total<=100000,'舊庫筆數超過單包限制，必須另行分批保全');check(typeof cursor.primaryKey==='string'&&cursor.value?.[st.keyPath]===cursor.primaryKey,'舊庫紀錄鍵不符');info.rows.push({key:cursor.primaryKey,value:cursor.value});cursor.continue()}catch(e){reason=e;try{tx.abort()}catch(_){}}}
+    }
+    tx.oncomplete=()=>{db.close();try{guard();resolve(stores)}catch(e){reject(e)}};tx.onabort=()=>{db.close();reject(reason||tx.error||Error('舊庫讀取交易中止'))};tx.onerror=()=>{};
+   }catch(e){try{tx?.abort()}catch(_){}db.close();reject(e)}}
+  });guard();
+  const parts=[],partMeta=[];let binaryBytes=0,nodeCount=0;
+  async function binary(blob){
+   guard();check(binaryBytes+blob.size<=PRESERVE_LIMIT,'單包二進位內容超限，必須分批，未產生截斷備份');
+   const indexes=[];for(let offset=0;offset<blob.size;offset+=PART_LIMIT){guard();const slice=blob.slice(offset,offset+PART_LIMIT),bytes=await slice.arrayBuffer();guard();const sha256=await digestBytes(bytes);guard();indexes.push(parts.length);parts.push(slice);partMeta.push({bytes:slice.size,sha256})}
+   binaryBytes+=blob.size;return indexes
+  }
+  async function graph(value){
+   const nodes=[],seen=new Map();
+   async function visit(v,depth=0){
+    guard();check(depth<=256&&++nodeCount<=2000000,'舊庫資料結構超限，拒絕截斷');
+    if(v===null)return ['null'];if(v===undefined)return ['undefined'];const type=typeof v;
+    if(type==='string'||type==='boolean')return [type,v];
+    if(type==='number')return ['number',Object.is(v,-0)?'-0':Number.isNaN(v)?'NaN':String(v)];
+    if(type==='bigint')return ['bigint',String(v)];check(type==='object','舊庫含不支援型別');
+    if(seen.has(v))return ['ref',seen.get(v)];const id=nodes.length;seen.set(v,id);nodes.push(null);let node;
+    if(v instanceof Blob){node=['blob',v.type,v.size,typeof File!=='undefined'&&v instanceof File?{name:v.name,lastModified:v.lastModified}:null,await binary(v)]}
+    else if(v instanceof ArrayBuffer){node=['buffer',v.byteLength,await binary(new Blob([v]))]}
+    else if(ArrayBuffer.isView(v)){node=['view',v.constructor.name,v.byteOffset,v.byteLength,await visit(v.buffer,depth+1)]}
+    else if(v instanceof Date)node=['date',String(v.getTime())];
+    else if(v instanceof RegExp)node=['regexp',v.source,v.flags,v.lastIndex];
+    else if(v instanceof Map){const entries=[];for(const [k,val] of v)entries.push([await visit(k,depth+1),await visit(val,depth+1)]);node=['map',entries]}
+    else if(v instanceof Set){const items=[];for(const val of v)items.push(await visit(val,depth+1));node=['set',items]}
+    else{const array=Array.isArray(v);check(array||Object.getPrototypeOf(v)===Object.prototype||Object.getPrototypeOf(v)===null,'舊庫含未支援物件型別，拒絕遺漏');const fields=[];for(const key of Object.keys(v))fields.push([key,await visit(v[key],depth+1)]);node=[array?'array':'object',array?v.length:null,fields]}
+    nodes[id]=node;return ['ref',id]
+   }
+   const root=await visit(value);return {root,nodes}
+  }
+  const stores=[];for(const st of source){const rows=[];for(const row of st.rows){guard();rows.push({key:row.key,graph:await graph(row.value)})}stores.push({...st,rows})}
+  const manifest={format:'gal-archive-legacy-preservation',version:1,dbName,dbVersion:found.version,zone:rule.zone,createdAt:new Date().toISOString(),readOnly:true,ownershipProven:false,migrationAllowed:false,stores,parts:partMeta};
+  const metadata=enc.encode(JSON.stringify(manifest));check(metadata.length<=MANIFEST_LIMIT&&metadata.length+binaryBytes<=PRESERVE_LIMIT,'單包容量超限，必須另行分批');
+  const manifestSha256=await digestBytes(metadata);guard();const header=enc.encode(PRESERVE_MAGIC+String(metadata.length).padStart(12,'0')+'\n'),blob=new Blob([header,metadata,...parts],{type:'application/octet-stream'});
+  const receipt={format:'gal-archive-legacy-preservation-receipt',version:1,dbName,dbVersion:found.version,bytes:blob.size,manifestSha256,counts:stores.map(s=>({name:s.name,count:s.rows.length})),ownershipProven:false,migrationAllowed:false};
+  await verifyLegacyPack({blob,receipt,lease});guard();return {blob,receipt}
+ }
+ async function verifyLegacyPack({blob,receipt,lease}){
+  const guard=()=>lease.guard();guard();check(blob instanceof Blob&&receipt?.format==='gal-archive-legacy-preservation-receipt'&&receipt.version===1&&blob.size===receipt.bytes&&blob.size<=PRESERVE_LIMIT+PRESERVE_MAGIC.length+13,'備份收據或大小不符');
+  const headLen=enc.encode(PRESERVE_MAGIC).length+13,head=dec.decode(await blob.slice(0,headLen).arrayBuffer());guard();check(head.startsWith(PRESERVE_MAGIC)&&/^\d{12}\n$/.test(head.slice(PRESERVE_MAGIC.length)),'備份檔頭不符');
+  const len=Number(head.slice(PRESERVE_MAGIC.length));check(len>0&&len<=MANIFEST_LIMIT&&headLen+len<=blob.size,'備份清冊長度不符');
+  const bytes=await blob.slice(headLen,headLen+len).arrayBuffer();guard();check(await digestBytes(bytes)===receipt.manifestSha256,'備份清冊雜湊不符');guard();
+  const m=JSON.parse(dec.decode(bytes)),rule=legacySchemas[m.dbName];check(m.format==='gal-archive-legacy-preservation'&&m.version===1&&m.dbName===receipt.dbName&&m.dbVersion===receipt.dbVersion&&rule?.zone===m.zone&&rule.versions.includes(m.dbVersion)&&m.readOnly===true&&m.ownershipProven===false&&m.migrationAllowed===false&&Array.isArray(m.stores)&&Array.isArray(m.parts),'備份清冊規格不符');
+  check(JSON.stringify(m.stores.map(s=>({name:s.name,count:s.rows.length})))===JSON.stringify(receipt.counts),'備份筆數不符');
+  let offset=headLen+len;for(const p of m.parts){guard();check(Number.isInteger(p.bytes)&&p.bytes>0&&p.bytes<=PART_LIMIT&&/^[a-f0-9]{64}$/.test(p.sha256)&&offset+p.bytes<=blob.size,'備份二進位索引不符');const b=await blob.slice(offset,offset+p.bytes).arrayBuffer();guard();check(await digestBytes(b)===p.sha256,'備份二進位雜湊不符');offset+=p.bytes}
+  guard();check(offset===blob.size,'備份有未核對尾端');return {manifest:m,verified:true,ownershipProven:false,migrationAllowed:false}
+ }
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack});
 });

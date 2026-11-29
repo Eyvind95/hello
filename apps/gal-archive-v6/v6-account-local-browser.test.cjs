@@ -103,6 +103,18 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   check(eq((await indexedDB.databases()).sort((a,b)=>a.name.localeCompare(b.name)),beforeInventory.sort((a,b)=>a.name.localeCompare(b.name))),'inventory created or upgraded DB');
   uid='owner-B';await lifecycle.observe(uid);await refuse(()=>api.inventoryLegacy(invArgs));
   uid='owner-A';await lifecycle.observe(uid);
+  // Seed a separate synthetic legacy handover with binary and structured-clone values.
+  const oldHand=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-handovers-v1',3);q.onupgradeneeded=()=>{q.result.createObjectStore('threads',{keyPath:'id'});const st=q.result.createObjectStore('entries',{keyPath:'id'});st.createIndex('threadId','threadId');q.result.createObjectStore('deletes',{keyPath:'id'})};q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+  const graph={id:'old-file',threadId:'old-thread',kind:'file',blob:new File(['raw bytes'],'a.pdf',{type:'application/pdf',lastModified:123}),date:new Date(12345),missing:undefined,view:new Uint16Array([1,65535]),map:new Map([['x',3]]),sparse:[,null]};graph.self=graph;
+  await new Promise((r,j)=>{const tx=oldHand.transaction(['threads','entries'],'readwrite');tx.objectStore('threads').add({id:'old-thread'});tx.objectStore('entries').add(graph);tx.oncomplete=r;tx.onabort=()=>j(tx.error)});oldHand.close();
+  const preserveArgs={idb:{...idb,databases:()=>indexedDB.databases()},lease:lifecycle.capture(),expectedOwnerUid:'owner-A',confirm:'READ-ONLY-LEGACY-PRESERVE',dbName:'gal-archive-handovers-v1'};
+  const pack=await api.preserveLegacy(preserveArgs),verified=await api.verifyLegacyPack({blob:pack.blob,receipt:pack.receipt,lease:preserveArgs.lease});
+  check(verified.verified&&!verified.migrationAllowed&&pack.receipt.counts.some(s=>s.name==='entries'&&s.count===1),'preservation receipt');
+  const st=verified.manifest.stores.find(s=>s.name==='entries'),nodes=st.rows[0].graph.nodes;
+  check(st.indexes[0].name==='threadId'&&nodes.some(n=>n[0]==='blob'&&n[3]?.name==='a.pdf'&&n[3].lastModified===123)&&nodes.some(n=>n[0]==='view'&&n[1]==='Uint16Array')&&nodes.some(n=>n[0]==='map')&&nodes.some(n=>n[0]==='date'),'typed preservation');
+  const bytes=await pack.blob.arrayBuffer(),bad=new Uint8Array(bytes);bad[bad.length-1]^=1;await refuse(()=>api.verifyLegacyPack({blob:new Blob([bad]),receipt:pack.receipt,lease:preserveArgs.lease}));
+  await refuse(()=>api.preserveLegacy({...preserveArgs,expectedOwnerUid:'owner-B'}));await refuse(()=>api.preserveLegacy({...preserveArgs,dbName:'missing-legacy'}));
+  uid='owner-B';await lifecycle.observe(uid);await refuse(()=>api.preserveLegacy(preserveArgs));uid='owner-A';await lifecycle.observe(uid);
   lifecycle.dispose();await refuse(()=>lifecycle.capture());check(errors.length===0,'unexpected lifecycle error');
   // Mismatched provider event and a render failure must both leave the view locked.
   const broken=api.createLifecycle({idb,currentUid:()=>uid,onClear:()=>view.replaceChildren(),onReady:()=>{view.textContent='partial';throw Error('synthetic render failure')},onError:e=>errors.push(String(e))});
