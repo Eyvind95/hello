@@ -5119,7 +5119,8 @@ async function pullCloud(){
       const w=d.data(),local=worldDocs[w.id];
       if(!w.id)continue;
       if(!local||String(w.updatedAt||'')>String(local.updatedAt||'')){
-        await operation('readwrite',{type:'put',item:w},WORLDSTORE);
+        await window.ArchiveSyncFence.comparePut(db,WORLDSTORE,w,local);
+        if(!window.__archiveAutoApplyingCloud)window.dispatchEvent(new Event('archive:local-changed'));
         worldDocs[w.id]=w;
         worldsAdded++;
       }
@@ -5135,7 +5136,8 @@ async function pullCloud(){
       window.ArchiveSyncFence.assertPreserves(existing,item);
       if(existing?.specialReviews||item.specialReviews){const merged=archiveSpecialMerge(existing?.specialReviews,item.specialReviews);if(JSON.stringify(merged)!==JSON.stringify(archiveSpecialMerge(item.specialReviews)))item.updatedAt=new Date().toISOString();item.specialReviews=merged;}
       if(archiveMergeExtras(item,existing))item.updatedAt=new Date(Math.max(Date.now(),(Date.parse(item.updatedAt||'')||0)+1)).toISOString();
-      await operation('readwrite',{type:'put',item});
+      await window.ArchiveSyncFence.comparePut(db,STORE,item,existing);
+      if(!window.__archiveAutoApplyingCloud)window.dispatchEvent(new Event('archive:local-changed'));
       cycleMap.set(item.id,item);
       cyclesAdded++;
       cloudStatus('已下載 '+cyclesAdded+' 個輪迴，繼續讀取…');

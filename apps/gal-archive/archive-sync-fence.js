@@ -40,5 +40,14 @@ function assertPreserves(before,after){
  const old=blocks(before.easterEggs),next=blocks(after.easterEggs);
  for(const b of old){const found=next.filter(x=>x.id===b.id);check(found.length===1&&found[0].text===b.text,'同步可能遺失或改寫 V6 彩蛋證據，須獨立核對：'+b.id)}
 }
-return Object.freeze({NAME,run,assertPreserves});
+// Compare the same stored snapshot inside the IDB write transaction.
+function comparePut(db,store,item,expected){
+ return new Promise((resolve,reject)=>{
+  let tx,error;try{tx=db.transaction(store,'readwrite',{durability:'strict'})}catch(e){reject(e);return}
+  const os=tx.objectStore(store),q=os.get(item.id);
+  q.onsuccess=()=>{try{check(eq(q.result,expected??undefined),'同步期間本機資料已變更，請重新核對');os.put(item)}catch(e){error=e;tx.abort()}};
+  tx.oncomplete=()=>resolve();tx.onabort=()=>reject(error||tx.error||Error('同步寫入中止'));tx.onerror=()=>{};
+ });
+}
+return Object.freeze({NAME,run,assertPreserves,comparePut});
 });
