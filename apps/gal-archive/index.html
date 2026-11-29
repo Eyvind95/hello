@@ -125,8 +125,8 @@ input[type="datetime-local"]{display:block;max-width:320px;width:100%;color-sche
 <style>
 html:not([data-archive-account="ready"]) body > :not(#archiveAccountGate):not(script){display:none!important}
 #archiveAccountGate{max-width:1400px;margin:12px auto;padding:12px 18px;border:1px solid #526184;border-radius:12px;background:#151d32;color:#eef2ff}
-html[data-archive-account="ready"] .app button:not([data-world]):not([data-cycle]):not([data-tab]):not(#saveDoc):not(#timeMachineOpen):not(#newHandover):not(#handoverSharedReviews):not(#handoverExport):not(#handoverImport):not(#handoverStorage):not([data-handover-id]):not([data-ha-action="back"]):not([data-ha-action="switch-view"]):not([data-ha-action="upload"]):not([data-ha-action="note"]):not([data-ha-action="add-review"]):not([data-ha-action="save-self"]):not([data-ha-action="download"]):not([data-ha-action="download-review"]):not([data-ha-action="download-reviews"]):not([data-ha-action="download-self"]):not([data-ha-action="edit-review"]):not([data-ha-action="cancel-review-edit"]):not([data-ha-action="rename"]):not([data-ha-action="edit-author"]):not([data-ha-action="backup-thread"]):not([data-ha-action="preview"]):not([data-ha-action="delete-entry"]):not([data-ha-action="delete-self"]):not([data-ha-action="delete-thread"]):not(#newCycle):not(#editCycle):not(#newWorld):not(#editWorld):not(#saveWorld):not(#renameWorld):not(#backFromWorld):not(#addMessage):not(#addPilotMessage):not(#addLog):not(#addEvent):not([data-speaker]):not([data-pilotspeaker]):not([data-logspeaker]):not([data-event-status]):not(#addNoteSection):not(#saveAllNotes):not([data-note-save]):not([data-note-move]):not([data-edit]):not([data-time]):not([data-pilotedit]):not([data-pilottime]):not([data-logedit]):not([data-eventedit]):not([data-eventtime]):not([data-scoped-inline-save]):not([data-scoped-inline-cancel]):not([data-scoped-image-remove]):not([data-scoped-image-toggle]):not([data-archive-image-open]):not(#archiveImageClose):not(#archiveImageDownload),html[data-archive-account="ready"] .app a,html[data-archive-account="ready"] .app input:not(#cycleSearch):not(#handoverFiles):not(#handoverReviewer):not(#handoverReviewSubject):not(#handoverReviewTitle):not(#handoverSelfAuthor):not(#messageSourceTime):not(#pilotSourceTime):not(#eventSourceTime):not(#eventTitle):not(#pilotManager):not(#logManager):not([data-note-title]):not([data-scoped-inline-field]):not([data-scoped-image-file]),html[data-archive-account="ready"] .app select:not(#cycleSort):not(#eventInitialStatus){display:none!important}
-html[data-archive-account="ready"] .composer #bulkBox,html[data-archive-account="ready"] .composer #logBulkBox{display:none!important}
+html[data-archive-account="ready"] .app button:not([data-world]):not([data-cycle]):not([data-tab]):not(#saveDoc):not(#timeMachineOpen):not(#newHandover):not(#handoverSharedReviews):not(#handoverExport):not(#handoverImport):not(#handoverStorage):not([data-handover-id]):not([data-ha-action="back"]):not([data-ha-action="switch-view"]):not([data-ha-action="upload"]):not([data-ha-action="note"]):not([data-ha-action="add-review"]):not([data-ha-action="save-self"]):not([data-ha-action="download"]):not([data-ha-action="download-review"]):not([data-ha-action="download-reviews"]):not([data-ha-action="download-self"]):not([data-ha-action="edit-review"]):not([data-ha-action="cancel-review-edit"]):not([data-ha-action="rename"]):not([data-ha-action="edit-author"]):not([data-ha-action="backup-thread"]):not([data-ha-action="preview"]):not([data-ha-action="delete-entry"]):not([data-ha-action="delete-self"]):not([data-ha-action="delete-thread"]):not(#newCycle):not(#editCycle):not(#newWorld):not(#editWorld):not(#saveWorld):not(#renameWorld):not(#backFromWorld):not(#addMessage):not(#addPilotMessage):not(#addLog):not(#addEvent):not([data-speaker]):not([data-pilotspeaker]):not([data-logspeaker]):not([data-event-status]):not(#addNoteSection):not(#saveAllNotes):not([data-note-save]):not([data-note-move]):not([data-edit]):not([data-time]):not([data-pilotedit]):not([data-pilottime]):not([data-logedit]):not([data-eventedit]):not([data-eventtime]):not([data-scoped-inline-save]):not([data-scoped-inline-cancel]):not([data-scoped-image-remove]):not([data-scoped-image-toggle]):not([data-archive-image-open]):not([data-scoped-bulk-action]):not(#toggleBulk):not(#previewBulk):not(#appendBulk):not(#toggleLogBulk):not(#previewLogBulk):not(#appendLogBulk):not(#archiveImageClose):not(#archiveImageDownload),html[data-archive-account="ready"] .app a,html[data-archive-account="ready"] .app input:not(#cycleSearch):not(#handoverFiles):not(#handoverReviewer):not(#handoverReviewSubject):not(#handoverReviewTitle):not(#handoverSelfAuthor):not(#messageSourceTime):not(#pilotSourceTime):not(#eventSourceTime):not(#eventTitle):not(#pilotManager):not(#logManager):not([data-note-title]):not([data-scoped-inline-field]):not([data-scoped-image-file]):not([data-scoped-bulk-field]),html[data-archive-account="ready"] .app select:not(#cycleSort):not(#eventInitialStatus):not([data-scoped-bulk-field]){display:none!important}
+html[data-archive-account="ready"] .composer #bulkBox.hidden,html[data-archive-account="ready"] .composer #logBulkBox.hidden{display:none!important}
 html[data-archive-account="ready"] .modalback:not(#modal):not(#tmModal):not(#handoverModal):not(#handoverPreview):not(#archiveImageModal),html[data-archive-account="ready"] dialog{display:none!important}
 </style>
 <script>window.ArchiveScopedReadOnly=true;</script>
@@ -2944,11 +2944,93 @@ async function archiveScopedAddImages(d,files){
  finally{if(archiveScopedCanonical===api){archiveScopedDocBusy=false;d.imageFile.disabled=false}}
 }
 
+// Scoped bulk draft belongs to the rendered record, never the legacy global smartDraft.
+function archiveScopedBulkConfig(d){
+ if(d?.section==='chat')return {box:'bulkBox',input:'bulkInput',preview:'bulkPreview',host:'bulkItems',key:'messages'};
+ if(['quiz','changes'].includes(d?.section))return {box:'logBulkBox',input:'logBulkInput',preview:'logBulkPreview',host:'scopedLogBulkItems',key:archiveScopedSections[d.section].key};
+ return null
+}
+function archiveScopedBulkHost(c){
+ let host=$(c.host);if(!host){host=document.createElement('div');host.id=c.host;host.className='smartpreview';$(c.box).append(host)}return host
+}
+function archiveScopedBulkRender(d,c){
+ const host=archiveScopedBulkHost(c);host.replaceChildren();const rows=d.bulk?.rows||[];
+ $(c.preview).textContent='已預覽 '+rows.length+' 則。請逐則核對說話者、分界及內容；原文中的冒號也可能被辨識為說話者。修改原始輸入後須重新預覽。';
+ rows.forEach((m,i)=>{
+  const card=document.createElement('div');card.className='smartitem '+m.role;
+  const label=document.createElement('strong');label.textContent='#'+(i+1)+' '+(m.why||'請人工確認');
+  const field=(name,kind,value)=>{const el=document.createElement(kind==='role'?'select':kind==='text'?'textarea':'input');if(kind==='role')for(const [v,n] of [['me','皮卡（右）'],['ai','AI／負責人（左）']]){const o=document.createElement('option');o.value=v;o.textContent=n;el.append(o)}else if(kind==='time')el.type='datetime-local';el.value=value||'';el.dataset.scopedBulkField=name;el.dataset.bulkIndex=String(i);el.setAttribute('aria-label','第 '+(i+1)+' 則 '+name);card.append(el);return el};
+  card.append(label);field('role','role',m.role);field('text','text',m.text);
+  if(c.key==='messages')field('manualTime','time',m.manualTime);else field('manager','manager',m.manager);
+  const controls=document.createElement('div');controls.className='actions topsp';
+  for(const [action,caption] of [['split','拆分'],['merge','併入上一則'],['up','↑'],['down','↓'],['delete','移除']]){
+   const b=document.createElement('button');b.type='button';b.className='btn small';b.dataset.scopedBulkAction=action;b.dataset.bulkIndex=String(i);b.textContent=caption;b.disabled=(['merge','up'].includes(action)&&i===0)||(action==='down'&&i===rows.length-1);controls.append(b)
+  }card.append(controls);host.append(card)
+ })
+}
+function archiveScopedBulkSync(d,c){
+ const host=archiveScopedBulkHost(c);
+ for(const el of host.querySelectorAll('[data-scoped-bulk-field]')){
+  const i=Number(el.dataset.bulkIndex),field=el.dataset.scopedBulkField;
+  if(d.bulk?.rows[i]&&['role','text','manualTime','manager'].includes(field))d.bulk.rows[i][field]=el.value
+ }
+}
+async function archiveScopedBulkAction(button){
+ const d=archiveScopedSectionDraft,c=archiveScopedBulkConfig(d);
+ if(!c||!archiveScopedReadable()||archiveScopedDocBusy||archiveScopedInline||archiveScopedCycleDraft||d.record.id!==selected||d.section!==tab||!$(c.box))return;
+ const id=button.id;
+ try{
+  d.api.guard();
+  if(['toggleBulk','toggleLogBulk'].includes(id)){$(c.box).classList.toggle('hidden');return}
+  if(['previewBulk','previewLogBulk'].includes(id)){
+   const source=$(c.input).value,manager=c.key==='messages'?'':$('logManager').value.trim();
+   if(source.length>4*1024*1024)throw Error('單批文字超過 4 MiB 字元限制，請分批');
+   const rows=c.key==='messages'?smartParse(source):parseLogBulk(source,manager);
+   if(rows.length>2000)throw Error('單批超過 2000 則，請分批');
+   d.bulk={source,manager,rows};archiveScopedBulkRender(d,c);return
+  }
+  if(!d.bulk||d.bulk.source!==$(c.input).value||(c.key!=='messages'&&d.bulk.manager!==$('logManager').value.trim()))throw Error('請先對目前輸入重新預覽');
+  const rows=d.bulk.rows;archiveScopedBulkSync(d,c);
+  if(button.dataset.scopedBulkAction){
+   if(!archiveScopedBulkHost(c).contains(button))return;
+   const i=Number(button.dataset.bulkIndex),action=button.dataset.scopedBulkAction;
+   if(!Number.isInteger(i)||!rows[i])return;
+   if(action==='delete')rows.splice(i,1);
+   else if(action==='up'&&i>0)[rows[i-1],rows[i]]=[rows[i],rows[i-1]];
+   else if(action==='down'&&i<rows.length-1)[rows[i+1],rows[i]]=[rows[i],rows[i+1]];
+   else if(action==='merge'&&i>0){rows[i-1].text+='\n'+rows[i].text;rows.splice(i,1)}
+   else if(action==='split'){
+    if(rows.length>=2000)throw Error('單批超過 2000 則');
+    const el=archiveScopedBulkHost(c).querySelector('textarea[data-bulk-index="'+i+'"]'),pos=el?.selectionStart??0;
+    if(pos<=0||pos>=rows[i].text.length)throw Error('請先在文字中指定拆分位置');
+    const before=rows[i].text.slice(0,pos),after=rows[i].text.slice(pos);
+    if(!before.trim()||!after.trim())throw Error('拆分兩側皆須有文字');
+    const other={...rows[i],id:uid(),text:after,confidence:'low',why:'人工拆分，請核對角色'};rows[i].text=before;rows.splice(i+1,0,other)
+   }
+   archiveScopedBulkRender(d,c);return
+  }
+  if(!['appendBulk','appendLogBulk'].includes(id))return;
+  if(!rows.length||rows.some(m=>!['me','ai'].includes(m.role)||!m.text.trim()||(c.key!=='messages'&&m.role==='ai'&&!m.manager.trim())))throw Error('預覽含空白訊息或未指定負責人，請修正');
+  if(rows.length>2000||rows.reduce((n,m)=>n+m.text.length,0)>4*1024*1024)throw Error('批次超限，請分批');
+  if(d.images.length||$(archiveScopedSections[d.section].input).value.trim())throw Error('單則輸入或圖片尚未送出，請先儲存或清除');
+  const next=structuredClone(d.record),stamp=new Date(Math.max(Date.now(),(Date.parse(d.record.updatedAt)||0)+1)).toISOString();
+  if(next[c.key]!==undefined&&!Array.isArray(next[c.key]))throw Error('原紀錄格式不符，拒絕覆寫');
+  const appended=rows.map(m=>({id:uid(),role:m.role,text:m.text,capturedAt:stamp,...(c.key==='messages'?archiveManualTimeProps(m.manualTime||''):{manager:m.role==='ai'?m.manager.trim():''})}));
+  (next[c.key]??=[]).push(...appended);
+  if(c.key==='messages'&&appended.some(m=>m.sourceCreatedAt||archiveParseGalAIClock(m)))archiveSortTimedSection(next,c.key);
+  if(c.key!=='messages')next.managers={...next.managers,[d.section]:d.bulk.manager};
+  next.updatedAt=stamp;
+  if(!confirm('確認新增 '+appended.length+' 則？不覆寫既有紀錄。'))return;
+  if(d!==archiveScopedSectionDraft||!archiveScopedReadable())return;
+  await archiveScopedMutation(d.api,()=>d.api.comparePut('cycles',next,d.record));
+ }catch(e){if(archiveScopedReadable()&&d===archiveScopedSectionDraft){$(c.preview).textContent='批次停止：'+String(e.message||e);notify($(c.preview).textContent)}}
+}
 function archiveScopedInputAllowed(node){
  if(archiveScopedReadable()&&!window.ArchiveHandover?.isBusy()&&((!$('handoverModal')?.classList.contains('hidden')&&node.closest('#handoverModal')&&['handoverTitle','handoverAuthor','handoverDescription'].includes(node.id))||(window.ArchiveHandover?.isActive(world)&&node.closest('#content')&&['handoverFiles','handoverNote','handoverReviewer','handoverReviewSubject','handoverReviewTitle','handoverReviewText','handoverSelfAuthor','handoverSelfText'].includes(node.id))))return true;
  if(!archiveScopedReadable()||archiveScopedDocBusy||!archiveScopedSectionDraft||archiveScopedSectionDraft.section!==tab)return false;
  if(archiveScopedInline)return archiveScopedInline.fields.includes(node)||node===archiveScopedInline.imageFile;
  if(node===archiveScopedSectionDraft.imageFile)return true;
+ const bulk=archiveScopedBulkConfig(archiveScopedSectionDraft);if(bulk&&$(bulk.box)?.contains(node)&&(node.id===bulk.input||node.matches('[data-scoped-bulk-field]')))return true;
  const cfg=archiveScopedSections[tab];
  if(tab==='notes')return !!node.closest('#noteSections')&&node.matches('[data-note-title],[data-note-body]');
  return !!cfg&&[cfg.input,cfg.time,...(tab==='events'?['eventTitle','eventInitialStatus']:tab==='pilotChat'?['pilotManager']:['quiz','changes'].includes(tab)?['logManager']:[])].includes(node.id);
@@ -3094,6 +3176,8 @@ document.addEventListener('click',e=>{
  const inline=e.target.closest('[data-edit],[data-time],[data-pilotedit],[data-pilottime],[data-logedit],[data-eventedit],[data-eventtime],[data-scoped-inline-save],[data-scoped-inline-cancel]');
  if(inline){e.preventDefault();e.stopImmediatePropagation();if(!archiveScopedReadable()||archiveScopedDocBusy||archiveScopedCycleDraft)return;if(inline===archiveScopedInline?.save)void archiveScopedSaveInline();else if(inline===archiveScopedInline?.cancel)archiveScopedCloseInline();else if(!archiveScopedInline)archiveScopedOpenInline(inline);return}
  if(archiveScopedInline){if(archiveScopedInputAllowed(e.target))return;e.preventDefault();e.stopImmediatePropagation();return}
+ const bulkButton=e.target.closest('#toggleBulk,#previewBulk,#appendBulk,#toggleLogBulk,#previewLogBulk,#appendLogBulk,[data-scoped-bulk-action]');
+ if(bulkButton){e.preventDefault();e.stopImmediatePropagation();void archiveScopedBulkAction(bulkButton);return}
  const sectionAction=e.target.closest('#addMessage,#addPilotMessage,#addLog,#addEvent,#addNoteSection,#saveAllNotes,[data-note-save],[data-note-move],[data-event-status],[data-speaker],[data-pilotspeaker],[data-logspeaker]');
  if(sectionAction){e.preventDefault();e.stopImmediatePropagation();if(archiveScopedReadable()&&!archiveScopedDocBusy&&!archiveScopedCycleDraft){if(sectionAction.dataset.speaker||sectionAction.dataset.pilotspeaker||sectionAction.dataset.logspeaker)archiveScopedRole(sectionAction);else void archiveScopedSectionAction(sectionAction)}return}
  if(archiveScopedInputAllowed(e.target))return;

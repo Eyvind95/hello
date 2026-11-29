@@ -154,6 +154,27 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const expectedRemoval=structuredClone(imageRemovalBefore);expectedRemoval.messages.find(x=>x.id==='m1').images.splice(2,1);expectedRemoval.updatedAt=imageRemovalAfter.updatedAt;
   a.deepEqual(imageRemovalAfter,expectedRemoval);
 
+  // Scoped bulk import: editable preview, source change refusal, explicit confirmation, atomic append.
+  await page.locator('#toggleBulk').click();await page.locator('#bulkInput').fill('我：批次玩家\n第二行\n他：批次 AI');
+  await page.locator('#previewBulk').click();a.equal(await page.locator('#bulkItems .smartitem').count(),2);
+  const bulkBefore=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  await page.locator('#bulkInput').fill('我：變更原始輸入');await page.locator('#appendBulk').click();a.match(await page.locator('#bulkPreview').textContent(),/重新預覽/);
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),bulkBefore);
+  await page.locator('#bulkInput').fill('我：批次玩家\n第二行\n他：批次 AI');await page.locator('#previewBulk').click();
+  await page.locator('[data-scoped-bulk-field="text"][data-bulk-index="1"]').fill('確認後的 AI\n保留換行');
+  page.once('dialog',d=>d.dismiss());await page.locator('#appendBulk').click();a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),bulkBefore);
+  page.once('dialog',d=>d.accept());await page.locator('#appendBulk').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const bulkAfter=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  a.deepEqual(bulkAfter.messages.slice(0,-2),bulkBefore.messages);a.deepEqual(bulkAfter.messages.slice(-2).map(x=>[x.role,x.text]),[['me','批次玩家\n第二行'],['ai','確認後的 AI\n保留換行']]);
+  for(const [section,key] of [['quiz','quizLogs'],['changes','changeLogs']]){
+   await page.locator('button[data-tab="'+section+'"]').click();await page.locator('#logManager').fill('A_BULK_MANAGER');
+   await page.locator('#toggleLogBulk').click();await page.locator('#logBulkInput').fill('我：問題\n他：回答');await page.locator('#previewLogBulk').click();
+   await page.locator('[data-scoped-bulk-field="manager"][data-bulk-index="1"]').fill('A_REVIEWED_MANAGER');
+   page.once('dialog',d=>d.accept());await page.locator('#appendLogBulk').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const r=await page.evaluate(async key=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')[key],key);
+   a.deepEqual(r.slice(-2).map(x=>[x.role,x.manager,x.text]),[['me','','問題'],['ai','A_REVIEWED_MANAGER','回答']])
+  }
+  await page.locator('button[data-tab="chat"]').click();
   // Time machine uses a separate scoped snapshot zone, never the old fixed database.
   await page.locator('button[data-world="sentinel"]').click();await page.locator('#timeMachineOpen').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('0 份'));
   await page.locator('#tmSave').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('1 份'));
