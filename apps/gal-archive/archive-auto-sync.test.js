@@ -116,15 +116,14 @@ test('no automatic sync is performed without account authentication, and only se
  assert.ok(version&&(Number(version[1])>5||(Number(version[1])===5&&Number(version[2])>=67)),'auto sync website version must be V5.67 or newer');
  assert.ok(html.includes(`downloadText('輪迴檔案館_V${version[1]}.${version[2]}_網站.html'`),'standalone HTML filename must match website version');
 });
-test('PWA and self contained HTML download both include automatic sync code',()=>{
+test('V6 PWA transition does not replay cached sync code; legacy standalone includes its original assets',()=>{
  const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
- const cache=sw.match(/^const CACHE='gal-archive-pwa-v([1-9]\d*)';$/m);
- assert.ok(cache&&Number(cache[1])>=100,'auto sync cache generation must be v100 or newer');
- assert.match(sw,/archive-auto-sync-core\.js/);
- assert.match(sw,/archive-auto-sync\.js/);
- assert.match(sw,/archive-sync-fence\.js\?v=1/);
- assert.match(sw,/archive-auto-sync\.js\?v=3/);
+ const sync=fs.readFileSync(path.join(root,'archive-auto-sync.js'),'utf8');
+ assert.match(sw,/gal-archive-v6-online-transition-1/);
+ assert.match(sw,/cache:'no-store'/);
+ assert.doesNotMatch(sw,/caches\.match|cache\.put|\.addAll\(/);
+ assert.match(sync,/window\.ArchiveScopedReadOnly\)return/);
  assert.match(html,/for\(const asset of \[.*'archive-auto-sync-core\.js\?v=1','archive-sync-fence\.js\?v=1','archive-auto-sync\.js\?v=3'/);
 });
 
