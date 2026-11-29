@@ -285,10 +285,37 @@ function create({idb,currentUid,onClear}){
  const PRESERVE_MAGIC='GAL-ARCHIVE-LEGACY-PRESERVE-V1\n',PRESERVE_LIMIT=256*1024*1024,PART_LIMIT=16*1024*1024,MANIFEST_LIMIT=32*1024*1024;
  const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
  async function digestBytes(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('')}
- async function preserveLegacy({idb,lease,expectedOwnerUid,confirm,dbName}){
+ async function preserveLegacy(args){return preserveLegacyInternal(args,null)}
+ async function preserveLegacyPage(args){
+  const {store,after=null,limit=32}=args;
+  check(typeof store==='string'&&(after===null||typeof after==='string')&&Number.isInteger(limit)&&limit>=1&&limit<=128,'分批保全範圍不符');
+  return preserveLegacyInternal(args,{store,after,limit})
+ }
+ const PAGE_ESTIMATE_LIMIT=96*1024*1024;
+ function estimateLegacyRow(root){
+  const seen=new Set(),stack=[root];let bytes=0,nodes=0;
+  while(stack.length){
+   const v=stack.pop();bytes+=64;check(++nodes<=2000000,'單筆資料結構超限');
+   if(typeof v==='string')bytes+=v.length*6;
+   else if(typeof v==='bigint')bytes+=String(v).length*2;
+   else if(v&&typeof v==='object'&&!seen.has(v)){
+    seen.add(v);
+    if(v instanceof Blob)bytes+=v.size;
+    else if(v instanceof ArrayBuffer)bytes+=v.byteLength;
+    else if(ArrayBuffer.isView(v))stack.push(v.buffer);
+    else if(v instanceof Map){for(const [k,x] of v)stack.push(k,x)}
+    else if(v instanceof Set){for(const x of v)stack.push(x)}
+    else if(v instanceof Date||v instanceof RegExp){bytes+=String(v).length*6}
+    else for(const k of Object.keys(v)){bytes+=k.length*6;stack.push(v[k])}
+   }
+   if(bytes>PAGE_ESTIMATE_LIMIT)return bytes;
+  }return bytes
+ }
+ async function preserveLegacyInternal({idb,lease,expectedOwnerUid,confirm,dbName},page){
   check(lease&&uidOk(expectedOwnerUid)&&lease.uid===expectedOwnerUid&&confirm==='READ-ONLY-LEGACY-PRESERVE','缺少明示舊庫保全授權');
   const guard=()=>lease.guard();guard();const rule=legacySchemas[dbName];check(rule&&typeof idb.databases==='function','未知舊庫或無法安全列舉');
   const found=(await idb.databases()).find(x=>x.name===dbName);guard();check(found&&rule.versions.includes(found.version),'舊庫不存在或版本不支援');
+  const partition=page?{...page,hasMore:false,nextAfter:null,totalRows:null}:null;
   const source=await new Promise((resolve,reject)=>{
    let stopped=false,reason;const q=idb.open(dbName);
    q.onupgradeneeded=()=>{reason=Error('舊庫消失或版本變動，拒絕建立');q.transaction.abort()};
@@ -296,11 +323,22 @@ function create({idb,currentUid,onClear}){
    q.onsuccess=()=>{const db=q.result;let tx;try{
     guard();check(!stopped&&db.version===found.version&&db.name===dbName,'舊庫版本不符');
     const names=Array.from(db.objectStoreNames),schema=schemas[rule.zone];check(names.length&&names.every(n=>Object.hasOwn(schema,n)),'舊庫資料表不符');
-    tx=db.transaction(names,'readonly');const stores=[];let total=0;
-    for(const n of names){
+    if(page)check(names.includes(page.store),'分批資料表不存在');const selected=page?[page.store]:names;
+    tx=db.transaction(selected,'readonly');const stores=[];let total=0,estimated=0;
+    for(const n of selected){
      const st=tx.objectStore(n);check(st.keyPath===schema[n]&&!st.autoIncrement,'舊庫鍵不符');
      const info={name:n,keyPath:st.keyPath,indexes:Array.from(st.indexNames).map(k=>{const i=st.index(k);return {name:k,keyPath:i.keyPath,unique:i.unique,multiEntry:i.multiEntry}}),rows:[]};stores.push(info);
-     const request=st.openCursor();request.onsuccess=()=>{try{guard();const cursor=request.result;if(!cursor)return;check(++total<=100000,'舊庫筆數超過單包限制，必須另行分批保全');check(typeof cursor.primaryKey==='string'&&cursor.value?.[st.keyPath]===cursor.primaryKey,'舊庫紀錄鍵不符');info.rows.push({key:cursor.primaryKey,value:cursor.value});cursor.continue()}catch(e){reason=e;try{tx.abort()}catch(_){}}}
+     if(page){const count=st.count();count.onsuccess=()=>{try{guard();partition.totalRows=count.result}catch(e){reason=e;try{tx.abort()}catch(_){}}}}
+     const request=page&&page.after!==null?st.openCursor(IDBKeyRange.lowerBound(page.after,true)):st.openCursor();
+     request.onsuccess=()=>{try{
+      guard();const cursor=request.result;if(!cursor)return;
+      if(page&&info.rows.length>=page.limit){partition.hasMore=true;return}
+      const value=cursor.value;check(typeof cursor.primaryKey==='string'&&value?.[st.keyPath]===cursor.primaryKey,'舊庫紀錄鍵不符');
+      if(page){const size=estimateLegacyRow(value);check(size<=PAGE_ESTIMATE_LIMIT,'單筆資料超過分批記憶體估算上限，需專用保全；未跳過');
+       if(info.rows.length&&estimated+size>PAGE_ESTIMATE_LIMIT){partition.hasMore=true;return}estimated+=size}
+      check(++total<=100000,'舊庫筆數超過單包限制，必須另行分批保全');
+      info.rows.push({key:cursor.primaryKey,value});if(page)partition.nextAfter=cursor.primaryKey;cursor.continue()
+     }catch(e){reason=e;try{tx.abort()}catch(_){}}}
     }
     tx.oncomplete=()=>{db.close();try{guard();resolve(stores)}catch(e){reject(e)}};tx.onabort=()=>{db.close();reject(reason||tx.error||Error('舊庫讀取交易中止'))};tx.onerror=()=>{};
    }catch(e){try{tx?.abort()}catch(_){}db.close();reject(e)}}
@@ -333,10 +371,10 @@ function create({idb,currentUid,onClear}){
    const root=await visit(value);return {root,nodes}
   }
   const stores=[];for(const st of source){const rows=[];for(const row of st.rows){guard();rows.push({key:row.key,graph:await graph(row.value)})}stores.push({...st,rows})}
-  const manifest={format:'gal-archive-legacy-preservation',version:1,dbName,dbVersion:found.version,zone:rule.zone,createdAt:new Date().toISOString(),readOnly:true,ownershipProven:false,migrationAllowed:false,stores,parts:partMeta};
+  const manifest={format:'gal-archive-legacy-preservation',version:1,dbName,dbVersion:found.version,zone:rule.zone,createdAt:new Date().toISOString(),readOnly:true,ownershipProven:false,migrationAllowed:false,...(partition?{partition}:{}),stores,parts:partMeta};
   const metadata=enc.encode(JSON.stringify(manifest));check(metadata.length<=MANIFEST_LIMIT&&metadata.length+binaryBytes<=PRESERVE_LIMIT,'單包容量超限，必須另行分批');
   const manifestSha256=await digestBytes(metadata);guard();const header=enc.encode(PRESERVE_MAGIC+String(metadata.length).padStart(12,'0')+'\n'),blob=new Blob([header,metadata,...parts],{type:'application/octet-stream'});
-  const receipt={format:'gal-archive-legacy-preservation-receipt',version:1,dbName,dbVersion:found.version,bytes:blob.size,manifestSha256,counts:stores.map(s=>({name:s.name,count:s.rows.length})),ownershipProven:false,migrationAllowed:false};
+  const receipt={format:'gal-archive-legacy-preservation-receipt',version:1,dbName,dbVersion:found.version,bytes:blob.size,manifestSha256,counts:stores.map(s=>({name:s.name,count:s.rows.length})),...(partition?{partition,completeDatabase:false}:{}),ownershipProven:false,migrationAllowed:false};
   await verifyLegacyPack({blob,receipt,lease});guard();return {blob,receipt}
  }
  async function verifyLegacyPack({blob,receipt,lease}){
@@ -346,8 +384,37 @@ function create({idb,currentUid,onClear}){
   const bytes=await blob.slice(headLen,headLen+len).arrayBuffer();guard();check(await digestBytes(bytes)===receipt.manifestSha256,'備份清冊雜湊不符');guard();
   const m=JSON.parse(dec.decode(bytes)),rule=legacySchemas[m.dbName];check(m.format==='gal-archive-legacy-preservation'&&m.version===1&&m.dbName===receipt.dbName&&m.dbVersion===receipt.dbVersion&&rule?.zone===m.zone&&rule.versions.includes(m.dbVersion)&&m.readOnly===true&&m.ownershipProven===false&&m.migrationAllowed===false&&Array.isArray(m.stores)&&Array.isArray(m.parts),'備份清冊規格不符');
   check(JSON.stringify(m.stores.map(s=>({name:s.name,count:s.rows.length})))===JSON.stringify(receipt.counts),'備份筆數不符');
+  validatePartition(m,receipt);
   let offset=headLen+len;for(const p of m.parts){guard();check(Number.isInteger(p.bytes)&&p.bytes>0&&p.bytes<=PART_LIMIT&&/^[a-f0-9]{64}$/.test(p.sha256)&&offset+p.bytes<=blob.size,'備份二進位索引不符');const b=await blob.slice(offset,offset+p.bytes).arrayBuffer();guard();check(await digestBytes(b)===p.sha256,'備份二進位雜湊不符');offset+=p.bytes}
   guard();check(offset===blob.size,'備份有未核對尾端');return {manifest:m,verified:true,ownershipProven:false,migrationAllowed:false}
+ }
+
+
+ function validatePartition(m,receipt){
+  if(!Object.hasOwn(m,'partition')){check(!Object.hasOwn(receipt,'partition')&&!Object.hasOwn(receipt,'completeDatabase'),'完整封包不得偽裝分批');return}
+  const p=m.partition;check(p&&receipt.completeDatabase===false&&JSON.stringify(p)===JSON.stringify(receipt.partition),'分批收據不符');
+  check(typeof p.store==='string'&&(p.after===null||typeof p.after==='string')&&Number.isInteger(p.limit)&&p.limit>=1&&p.limit<=128&&typeof p.hasMore==='boolean'&&Number.isSafeInteger(p.totalRows)&&p.totalRows>=0,'分批清冊不符');
+  check(m.stores.length===1&&m.stores[0].name===p.store&&Object.hasOwn(schemas[m.zone],p.store),'分批資料表不符');
+  const rows=m.stores[0].rows;check(Array.isArray(rows)&&rows.length<=p.limit&&rows.length<=p.totalRows,'分批筆數不符');
+  let previous=p.after;for(const r of rows){check(typeof r.key==='string'&&(previous===null||r.key>previous),'分批鍵重疊或順序錯誤');previous=r.key}
+  check(p.nextAfter===(rows.length?rows.at(-1).key:null)&&(!p.hasMore||rows.length>0),'分批續讀鍵不符')
+ }
+ async function auditLegacyPages(args){
+  const {lease,dbName,store,pageCount,readPage}=args,guard=()=>lease.guard();
+  guard();check(args.confirm==='READ-ONLY-LEGACY-PRESERVE'&&lease.uid===args.expectedOwnerUid&&Number.isInteger(pageCount)&&pageCount>=1&&pageCount<=100000&&typeof readPage==='function','分批核對授權或清冊不符');
+  let after=null,total=null,version=null,seen=0,ended=false;const fingerprints=[];
+  const fingerprint=async m=>{const {createdAt,...stable}=m;const sha=await digestBytes(enc.encode(JSON.stringify(stable)));guard();return sha};
+  for(let i=0;i<pageCount;i++){
+   guard();check(!ended,'終止頁後仍有額外資料');const pack=await readPage(i);guard();
+   const {manifest:m}=await verifyLegacyPack({...pack,lease});guard();const p=m.partition;
+   check(m.dbName===dbName&&p?.store===store&&p.after===after,'分批缺頁、重疊或資料庫不符');
+   if(i===0){total=p.totalRows;version=m.dbVersion}check(p.totalRows===total&&m.dbVersion===version,'分批期間舊庫筆數或版本改變');
+   const hash=await fingerprint(m),fresh=await preserveLegacyPage({...args,after,limit:p.limit}),freshResult=await verifyLegacyPack({...fresh,lease});
+   check(await fingerprint(freshResult.manifest)===hash,'分批來源已變更，停止核對，不允許遷移');
+   seen+=m.stores[0].rows.length;after=p.nextAfter;ended=!p.hasMore;fingerprints.push(hash)
+  }
+  guard();check(ended&&seen===total,'分批清冊未覆蓋完整資料表');
+  return {format:'gal-archive-legacy-page-audit',version:1,dbName,dbVersion:version,store,pages:pageCount,rows:seen,fingerprints,coverageVerified:true,reReadMatched:true,pointInTimeProven:false,ownershipProven:false,migrationAllowed:false}
  }
 
  // Reconstruct verified data in memory only; no database handle or write route.
@@ -409,7 +476,7 @@ function create({idb,currentUid,onClear}){
    for(const row of st.rows){check(row&&typeof row.key==='string'&&!keys.has(row.key),'紀錄鍵重複');keys.add(row.key);const v=await graph(row.graph);check(v&&Object.hasOwn(v,st.keyPath)&&v[st.keyPath]===row.key,'還原主鍵不符');rows.push(v)}
    stores.push({name:st.name,keyPath:st.keyPath,indexes:structuredClone(st.indexes),rows})
   }
-  guard();check(names.size>0&&used.size===parts.length,'存在未使用的二進位資料');return {dbName:m.dbName,dbVersion:m.dbVersion,zone:m.zone,stores,decoded:true,ownershipProven:false,migrationAllowed:false}
+  guard();check(names.size>0&&used.size===parts.length,'存在未使用的二進位資料');return {dbName:m.dbName,dbVersion:m.dbVersion,zone:m.zone,stores,...(m.partition?{partition:structuredClone(m.partition),completeDatabase:false}:{}),decoded:true,ownershipProven:false,migrationAllowed:false}
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack});
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages});
 });

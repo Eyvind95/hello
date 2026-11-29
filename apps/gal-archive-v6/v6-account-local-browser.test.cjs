@@ -140,6 +140,22 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   await refuse(()=>api.decodeLegacyPack({blob:forgedBlob,receipt:{...pack.receipt,bytes:forgedBlob.size,manifestSha256:sha},lease:preserveArgs.lease}));
   const bytes=await pack.blob.arrayBuffer(),bad=new Uint8Array(bytes);bad[bad.length-1]^=1;await refuse(()=>api.verifyLegacyPack({blob:new Blob([bad]),receipt:pack.receipt,lease:preserveArgs.lease}));
   await refuse(()=>api.preserveLegacy({...preserveArgs,expectedOwnerUid:'owner-B'}));await refuse(()=>api.preserveLegacy({...preserveArgs,dbName:'missing-legacy'}));
+  {
+  const oldDb=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-handovers-v1',3);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+  await new Promise((r,j)=>{const tx=oldDb.transaction('entries','readwrite');for(const id of ['page-1','page-2','page-3'])tx.objectStore('entries').add({id,threadId:'old-thread',blob:new Blob([id])});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});oldDb.close();
+  const pageArgs={...preserveArgs,store:'entries',limit:2},first=await api.preserveLegacyPage(pageArgs),second=await api.preserveLegacyPage({...pageArgs,after:first.receipt.partition.nextAfter});
+  check(first.receipt.completeDatabase===false&&first.receipt.partition.hasMore&&second.receipt.partition.hasMore===false&&first.receipt.partition.totalRows===4,'page boundaries');
+  const p1=await api.decodeLegacyPack({...first,lease:preserveArgs.lease}),p2=await api.decodeLegacyPack({...second,lease:preserveArgs.lease});
+  check(eq([...p1.stores[0].rows,...p2.stores[0].rows].map(x=>x.id),['old-file','page-1','page-2','page-3']),'exclusive page order');
+  const auditArgs={...pageArgs,pageCount:2,readPage:async i=>[first,second][i]},audit=await api.auditLegacyPages(auditArgs);
+  check(audit.coverageVerified&&audit.reReadMatched&&audit.rows===4&&!audit.pointInTimeProven&&!audit.migrationAllowed,'page audit');
+  await refuse(()=>api.auditLegacyPages({...auditArgs,pageCount:1}));await refuse(()=>api.auditLegacyPages({...auditArgs,readPage:async i=>[second,first][i]}));
+  const empty=await api.preserveLegacyPage({...pageArgs,store:'deletes'});check(empty.receipt.partition.totalRows===0&&!empty.receipt.partition.hasMore,'empty page');
+  const emptyAudit=await api.auditLegacyPages({...pageArgs,store:'deletes',pageCount:1,readPage:async()=>empty});check(emptyAudit.rows===0&&emptyAudit.coverageVerified,'empty coverage');
+  const editDb=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-handovers-v1',3);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+  await new Promise((r,j)=>{const tx=editDb.transaction('entries','readwrite');tx.objectStore('entries').put({id:'page-2',threadId:'old-thread',blob:new Blob(['changed'])});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});editDb.close();
+  await refuse(()=>api.auditLegacyPages(auditArgs));
+  }
   uid='owner-B';await lifecycle.observe(uid);await refuse(()=>api.preserveLegacy(preserveArgs));uid='owner-A';await lifecycle.observe(uid);
   lifecycle.dispose();await refuse(()=>lifecycle.capture());check(errors.length===0,'unexpected lifecycle error');
   // Mismatched provider event and a render failure must both leave the view locked.
