@@ -1,20 +1,20 @@
 (()=>{
 'use strict';
-const c=globalThis.GalPredecessorChat,$=id=>document.getElementById(id),DB='gal-predecessor-chat-library-v1';
-let db,all=[],selected=null,classification=null,page=0,busy=false,renderTicket=0;
-const status=t=>$('status').textContent=t;
+const c=globalThis.GalPredecessorChat,root=document.querySelector('main'),auth=GalArchiveV6GalleryAuth,$=id=>root.querySelector('#'+id);
+let lease=null,all=[],selected=null,classification=null,page=0,busy=false,renderTicket=0;
+const status=t=>{if(auth.isActive(lease))$('status').textContent=t};
 const decode=b=>new TextDecoder('utf-8',{fatal:true}).decode(b);
 const hash=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
-const open=()=>new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>{r.result.createObjectStore('raw',{keyPath:'hash'});r.result.createObjectStore('classes',{keyPath:'hash'})};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
-const read=(store,key)=>new Promise((resolve,reject)=>{const t=db.transaction(store,'readonly'),r=key===undefined?t.objectStore(store).getAll():t.objectStore(store).get(key);t.oncomplete=()=>resolve(r.result);t.onerror=()=>reject(t.error)});
-const add=(store,row)=>new Promise((resolve,reject)=>{const t=db.transaction(store,'readwrite'),s=t.objectStore(store),r=s.get(row.hash);let exists=false;r.onsuccess=()=>{exists=!!r.result;if(!exists)s.add(row)};t.oncomplete=()=>resolve(!exists);t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error)});
+const zone='predecessor-raw';
+async function read(store,key){lease.guard();const [result]=await lease.execute(zone,[key===undefined?{store,type:'all'}:{store,type:'get',key}]);lease.guard();return result}
+async function add(store,row){lease.guard();const out=await lease.atomicUpdate(zone,[{store,type:'get',key:row.hash}],([old])=>{if(old){if(store==='raw'&&['chatId','title','status','finishedAt','count'].some(k=>old[k]!==row[k])||store==='classes'&&(old.sourceSha256!==row.sourceSha256||JSON.stringify(old.data)!==JSON.stringify(row.data)))throw Error('相同雜湊的館藏索引衝突，禁止覆寫');return {writes:[],result:false}};return {writes:[{store,type:'add',value:row}],result:true}});lease.guard();return out.result}
 function option(value,label){const el=document.createElement('option');el.value=value;el.textContent=label;return el}
-function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+function download(blob,name){if(!auth.isActive(lease))return;auth.download(lease,blob,name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,'_'))}
 async function fileData(id){const file=$(id).files[0];if(!file)throw Error('請選擇 JSON');if(file.size>256*1024*1024)throw Error('單檔超過256 MiB，請保留原檔');const bytes=await file.arrayBuffer(),text=decode(bytes);return {file,bytes,text,data:JSON.parse(text),hash:await hash(bytes)}}
-async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){status('⛔ '+String(e.message||e))}finally{busy=false}}
+async function run(fn){if(busy||!auth.isActive(lease))return;busy=true;try{await fn()}catch(e){status('⛔ '+String(e.message||e))}finally{busy=false}}
 function clear(){selected=null;classification=null;$('detail').textContent='尚未選擇聊天';$('messages').replaceChildren();$('classes').replaceChildren();$('page').textContent='';for(const k of ['downloadRaw','task','downloadClass','importClass','prev','next'])$(k).disabled=true}
 async function refresh(preferred){
- all=await read('raw');const groups=new Map();
+ all=await read('raw');lease.guard();const groups=new Map();
  for(const r of all){const list=groups.get(r.chatId)||[];list.push(r);groups.set(r.chatId,list)}
  const choice=preferred||$('chats').value;$('chats').replaceChildren();
  for(const [id,list] of groups){list.sort((a,b)=>Date.parse(b.finishedAt)-Date.parse(a.finishedAt));$('chats').append(option(id,list[0].title+'｜'+id))}
@@ -27,8 +27,11 @@ async function versions(){
  await select();
 }
 async function select(){
- const ticket=++renderTicket;clear();const r=all.find(x=>x.hash===$('versions').value);if(!r)return;
- const data=JSON.parse(decode(await r.blob.arrayBuffer()));c.validateRaw(data);const classes=(await read('classes')).filter(x=>x.sourceSha256===r.hash).sort((a,b)=>b.savedAt.localeCompare(a.savedAt));if(ticket!==renderTicket)return;
+ const ticket=++renderTicket;clear();const key=$('versions').value;if(!key)return;const r=await read('raw',key);lease.guard();if(!r)throw Error('原始聊天版本已不存在');if(r.hash!==key||r.chatId!==$('chats').value)throw Error('原始聊天索引不符');
+ const bytes=await r.blob.arrayBuffer();lease.guard();if(await hash(bytes)!==r.hash)throw Error('原始聊天回讀雜湊不符');lease.guard();const data=JSON.parse(decode(bytes));c.validateRaw(data);
+ const classes=(await read('classes')).filter(x=>x.sourceSha256===r.hash).sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
+ for(const entry of classes){lease.guard();const b=await entry.blob.arrayBuffer();lease.guard();if(await hash(b)!==entry.hash)throw Error('分類回讀雜湊不符');lease.guard();const verified=JSON.parse(decode(b));c.validateClassification(data,verified,r.hash);if(JSON.stringify(verified)!==JSON.stringify(entry.data))throw Error('分類索引與原件不符')}
+ if(ticket!==renderTicket||!auth.isActive(lease))return;
  selected={...r,data};classification=classes[0]||null;page=0;
  $('detail').textContent=data.title+'｜'+data.status+'｜'+data.count+' 則｜'+data.sourceUrl+'｜SHA-256 '+r.hash+(data.error?'｜'+data.error:'');
  $('downloadRaw').disabled=false;$('task').disabled=$('importClass').disabled=data.status!=='completed';$('downloadClass').disabled=!classification;
@@ -37,7 +40,7 @@ async function select(){
  renderPage();
 }
 function renderPage(){
- if(!selected)return;const rows=selected.data.rows,total=Math.max(1,Math.ceil(rows.length/20));page=Math.max(0,Math.min(page,total-1));
+ if(!selected||!auth.isActive(lease))return;const rows=selected.data.rows,total=Math.max(1,Math.ceil(rows.length/20));page=Math.max(0,Math.min(page,total-1));
  $('messages').replaceChildren();for(const row of rows.slice(page*20,(page+1)*20)){const h=document.createElement('strong'),pre=document.createElement('pre');h.textContent='#'+row.index+'｜'+row.role+'｜'+row.id;pre.textContent=row.text+(row.attachments.length?'\n\n附件參照：'+JSON.stringify(row.attachments,null,2):'');$('messages').append(h,pre)}
  $('page').textContent=(page+1)+' / '+total;$('prev').disabled=page===0;$('next').disabled=page>=total-1;
 }
@@ -57,5 +60,5 @@ $('task').onclick=()=>{if(!selected||selected.status!=='completed')return;const 
  const data={format:'gal-predecessor-classification-task',version:1,title:s.title,chatId:s.chatId,sourceSha256:s.hash,categories:c.categories,instructions:['請同時讀取此任務與原始聊天JSON，根據原文分類，禁止猜測前輩身分、世界觀或輪迴。','分類結果只列訊息ID、標題、分類及必要簡短說明；Gal AI正史引用只標記，不再複製原文。','輸出下列結果格式；不能確定者標待確認，不刪除原始訊息。'],resultTemplate:{format:c.CLASS,version:1,chatId:s.chatId,sourceSha256:s.hash,items:[{id:'item-1',category:'待確認',title:'標題',messageIds:[],note:''}]},messageIndex:s.data.rows.map(r=>({id:r.id,index:r.index,role:r.role}))};
  download(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'前輩分類任務_'+s.chatId+'.json')};
 $('chats').onchange=()=>run(versions);$('versions').onchange=()=>run(select);$('prev').onclick=()=>{page--;renderPage()};$('next').onclick=()=>{page++;renderPage()};
-clear();open().then(async x=>{db=x;await refresh()}).catch(e=>status('資料庫開啟失敗：'+e.message));
+clear();auth.start(root,async handle=>{lease=handle;await refresh()},()=>{renderTicket++;all=[];clear();$('chats').replaceChildren();$('versions').replaceChildren()});
 })();

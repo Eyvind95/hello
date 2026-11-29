@@ -1,0 +1,156 @@
+{
+  "format": "gal-archive-v6-developer-acknowledgements",
+  "version": 1,
+  "basis": "user-confirmed-chat-titles",
+  "order": "as-provided",
+  "contributors": [
+    {
+      "id": "development-01",
+      "name": "負責第2、6輪迴驗收"
+    },
+    {
+      "id": "development-02",
+      "name": "備用七號報到"
+    },
+    {
+      "id": "development-03",
+      "name": "分支 · 檔案館13代"
+    },
+    {
+      "id": "development-04",
+      "name": "負責第2輪迴驗收"
+    },
+    {
+      "id": "development-05",
+      "name": "冒險者4、5輪迴"
+    },
+    {
+      "id": "development-06",
+      "name": "負責第1輪迴"
+    },
+    {
+      "id": "development-07",
+      "name": "核對第九輪迴"
+    },
+    {
+      "id": "development-08",
+      "name": "備用六號報到"
+    },
+    {
+      "id": "development-09",
+      "name": "分支 · 備用4號報到"
+    },
+    {
+      "id": "development-10",
+      "name": "備用4號報到"
+    },
+    {
+      "id": "development-11",
+      "name": "備用GPT報到"
+    },
+    {
+      "id": "development-12",
+      "name": "建立備援 GPT"
+    },
+    {
+      "id": "development-13",
+      "name": "備用GPT待命"
+    },
+    {
+      "id": "development-14",
+      "name": "又一個RIP GPT"
+    },
+    {
+      "id": "development-15",
+      "name": "備援開發待命"
+    },
+    {
+      "id": "development-16",
+      "name": "分支 · 又死一個 GPT"
+    },
+    {
+      "id": "development-17",
+      "name": "又死一個 GPT"
+    },
+    {
+      "id": "development-18",
+      "name": "開發者GPT輪迴史"
+    },
+    {
+      "id": "development-19",
+      "name": "分支 · 開發者GPT輪迴史"
+    },
+    {
+      "id": "development-20",
+      "name": "又rip一次死亡史"
+    },
+    {
+      "id": "development-21",
+      "name": "檔案館13代"
+    },
+    {
+      "id": "development-22",
+      "name": "接續開發進度"
+    },
+    {
+      "id": "development-23",
+      "name": "進度核對"
+    },
+    {
+      "id": "development-24",
+      "name": "分支 · 分支 · 繼續核對測試結果"
+    },
+    {
+      "id": "development-25",
+      "name": "分支 · 繼續核對測試結果"
+    },
+    {
+      "id": "development-26",
+      "name": "繼續核對測試結果"
+    },
+    {
+      "id": "development-27",
+      "name": "確認Chrome外掛問題"
+    },
+    {
+      "id": "development-28",
+      "name": "分支 · 分析檔案館接手進度"
+    },
+    {
+      "id": "development-29",
+      "name": "專案核對驗收"
+    },
+    {
+      "id": "development-30",
+      "name": "分析檔案館接手進度"
+    },
+    {
+      "id": "development-31",
+      "name": "分支 · 分支 · 建立輪迴檔案館"
+    },
+    {
+      "id": "development-32",
+      "name": "分支 · 建立輪迴檔案館"
+    },
+    {
+      "id": "development-33",
+      "name": "建立輪迴檔案館"
+    },
+    {
+      "id": "development-34",
+      "name": "備用8號正式接任"
+    },
+    {
+      "id": "development-35",
+      "name": "備援待命回應"
+    },
+    {
+      "id": "development-36",
+      "name": "備用十號報到人體藝術"
+    },
+    {
+      "id": "development-37",
+      "name": "備用11號上崗工作交接"
+    }
+  ]
+}

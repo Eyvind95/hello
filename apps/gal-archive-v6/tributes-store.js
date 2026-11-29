@@ -1,0 +1,34 @@
+(function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./tributes-core'):root.GalArchiveV6Tributes);if(typeof module==='object'&&module.exports)module.exports=api;else root.GalArchiveV6TributeStore=api})(globalThis,function(c){
+'use strict';
+const DB=Object.freeze({general:'gal-archive-v6-tributes',heart:'gal-archive-v6-heart-tributes'});
+function name(z){if(!Object.hasOwn(DB,z))throw Error('未知文章館區');return DB[z]}
+function guard(db,z){if(db.name!==name(z)||db.version!==1||db.objectStoreNames.length!==3||!['articles','catalog','heads'].every(k=>db.objectStoreNames.contains(k)))throw Error('文章資料庫不符')}
+function open(idb,z){return new Promise((resolve,reject)=>{const q=idb.open(name(z),1);q.onupgradeneeded=()=>{q.result.createObjectStore('articles',{keyPath:'hash'});q.result.createObjectStore('catalog',{keyPath:'hash'});q.result.createObjectStore('heads',{keyPath:'assignmentId'})};q.onsuccess=()=>{try{guard(q.result,z);q.result.onversionchange=()=>q.result.close();resolve(q.result)}catch(e){q.result.close();reject(e)}};q.onerror=()=>reject(q.error);q.onblocked=()=>reject(Error('文章資料庫開啟受阻'))})}
+function transact(db,z,mode,work){guard(db,z);return new Promise((resolve,reject)=>{const t=db.transaction(['articles','catalog','heads'],mode);let val,err;const ok=v=>{val=v},safe=fn=>()=>{try{fn()}catch(e){err=e;t.abort()}};t.oncomplete=()=>resolve(val);t.onabort=()=>reject(err||t.error||Error('交易中止'));t.onerror=()=>{};try{work(t.objectStore('articles'),t.objectStore('catalog'),t.objectStore('heads'),ok,safe)}catch(e){err=e;t.abort()}})}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+async function save(db,z,bytes){const v=await c.verify(bytes,z);return transact(db,z,'readwrite',(a,m,h,ok,safe)=>{const old=a.get(v.hash),meta=m.get(v.hash),head=h.get(v.summary.assignmentId);let pending=3;const done=safe(()=>{if(--pending)return;
+ if(old.result||meta.result){if(!old.result||!meta.result||!same(meta.result,v.summary)||!same(old.result.summary,v.summary))throw Error('文章索引衝突');const x=new Uint8Array(old.result.bytes);if(x.length!==v.bytes.length||!x.every((b,i)=>b===v.bytes[i]))throw Error('既有文章位元組衝突');ok({added:false,hash:v.hash});return}
+ c.next(head.result,v);a.add({hash:v.hash,bytes:v.bytes,summary:v.summary});m.add(v.summary);h.put(v.summary);ok({added:true,hash:v.hash});
+ });old.onsuccess=done;meta.onsuccess=done;head.onsuccess=done})}
+function list(db,z){return transact(db,z,'readonly',(a,m,h,ok,safe)=>{const q=m.getAll();q.onsuccess=safe(()=>ok(q.result))})}
+async function load(db,z,hash){const r=await transact(db,z,'readonly',(a,m,h,ok,safe)=>{const q=a.get(hash),p=m.get(hash);let left=2;const done=safe(()=>{if(--left)return;if(!q.result||!p.result||!same(q.result.summary,p.result))throw Error('文章或索引缺失');ok(q.result)});q.onsuccess=done;p.onsuccess=done});const v=await c.verify(r.bytes,z);if(v.hash!==hash||!same(r.summary,v.summary))throw Error('文章回讀雜湊不符');return v}
+
+function scoped(lease,z){
+ name(z);const zone=z==='heart'?'heart-tributes':'tributes',guard=()=>lease.guard();
+ const read=(store,key)=>({store,type:'get',key});
+ async function list(){guard();const [rows]=await lease.execute(zone,[{store:'catalog',type:'all'}]);guard();return rows}
+ async function save(bytes){
+  guard();const v=await c.verify(bytes,z);guard();
+  const out=await lease.atomicUpdate(zone,[read('articles',v.hash),read('catalog',v.hash),read('heads',v.summary.assignmentId)],([old,meta,head])=>{
+   if(old||meta){if(!old||!meta||!same(meta,v.summary)||!same(old.summary,v.summary))throw Error('文章索引衝突');const x=new Uint8Array(old.bytes);if(x.length!==v.bytes.length||!x.every((b,i)=>b===v.bytes[i]))throw Error('既有文章位元組衝突');return {writes:[],result:{added:false,hash:v.hash}}}
+   c.next(head,v);return {writes:[{store:'articles',type:'add',value:{hash:v.hash,bytes:v.bytes,summary:v.summary}},{store:'catalog',type:'add',value:v.summary},{store:'heads',type:'put',value:v.summary}],result:{added:true,hash:v.hash}}
+  });guard();return out.result
+ }
+ async function load(hash){
+  guard();const [r,p]=await lease.execute(zone,[read('articles',hash),read('catalog',hash)]);guard();if(!r||!p||!same(r.summary,p))throw Error('文章或索引缺失');
+  const v=await c.verify(r.bytes,z);guard();if(v.hash!==hash||!same(r.summary,v.summary))throw Error('文章回讀雜湊不符');return v
+ }
+ return Object.freeze({list,save,load});
+}
+return Object.freeze({DB,open,save,list,load,scoped});
+});

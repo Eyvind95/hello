@@ -1,0 +1,366 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{chromium}=require('playwright');
+test('actual main HTML: auth-first scoped text editing, fresh account empty, legacy DB untouched',async()=>{
+ const root=path.resolve(__dirname,'../..'),server=http.createServer((req,res)=>{
+  const name=new URL(req.url,'http://localhost').pathname;
+  if(name==='/seed'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>seed</title>')}
+  const target=path.resolve(root,'.'+name);
+  if(!target.startsWith(root+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile()){res.statusCode=404;return res.end('not found')}
+  res.setHeader('Content-Type',target.endsWith('.js')?'application/javascript; charset=utf-8':target.endsWith('.html')?'text/html; charset=utf-8':target.endsWith('.css')?'text/css; charset=utf-8':'application/octet-stream');res.end(fs.readFileSync(target))
+ });
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+ try{
+  browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext(),page=await ctx.newPage(),errors=[],external=[];
+  const base='http://127.0.0.1:'+server.address().port;
+  await ctx.route('**/*',r=>{const u=r.request().url();if(u.startsWith(base+'/'))return r.continue();if(u.startsWith('https://www.gstatic.com/firebasejs/'))return r.fulfill({contentType:'application/javascript',body:''});external.push(u);return r.abort()});
+  page.on('pageerror',e=>errors.push(String(e)));
+  await page.goto(base+'/seed');
+  await page.evaluate(async()=>{
+   const dbName='gal-archive-v6-account:owner-A:cycles';
+   async function seed(name,version,record){const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(name,version);req.onupgradeneeded=()=>{req.result.createObjectStore('cycles',{keyPath:'id'});req.result.createObjectStore('worlds',{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+    await new Promise((resolve,reject)=>{const tx=db.transaction('cycles','readwrite');tx.objectStore('cycles').put(record);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)});db.close()}
+   const r={id:'same',world:'sentinel',title:'A_PRIVATE_TITLE',hero:'A_PRIVATE_HERO',opening:'A_PRIVATE_OPENING',messages:[{id:'m1',role:'me',text:'A_PRIVATE_MESSAGE'}],events:[],pilotMessages:[],createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'};
+   await seed(dbName,1,r);await seed('gal-reincarnation-archive',2,{...r,title:'LEGACY_DO_NOT_READ'});
+  });
+  await page.addInitScript(()=>{
+   const opened=[],original=indexedDB.open.bind(indexedDB);indexedDB.open=(...args)=>{opened.push(args[0]);return original(...args)};window.__opens=opened;
+   let listener=null,user=null;const fromUid=uid=>uid?{uid,email:uid+'@example.invalid'}:null;
+   const stored=sessionStorage.getItem('test-auth');if(stored)user=fromUid(stored);
+   const auth={get currentUser(){return user},setPersistence:async()=>{},onAuthStateChanged(fn){listener=fn;queueMicrotask(()=>fn(user));return ()=>{listener=null}},signInWithPopup:async()=>{},signOut:async()=>window.__emit(null)};
+   window.__emit=uid=>{user=fromUid(uid);if(uid)sessionStorage.setItem('test-auth',uid);else sessionStorage.removeItem('test-auth');listener?.(user)};
+   const fn=()=>auth;fn.Auth={Persistence:{LOCAL:'LOCAL'}};fn.GoogleAuthProvider=class{setCustomParameters(){}};
+   window.firebase={apps:[{auth:fn}],auth:fn,initializeApp:()=>({auth:fn})};
+  });
+  const url=base+'/apps/gal-archive/index.html';await page.goto(url);
+  await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
+  a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
+  await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
+  a.match(await page.title(),/V6\.0\.0/);a.match(await page.locator('h1').innerText(),/V6\.0\.0/);
+  a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
+  a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/雲端同步與離線館藏尚未開放/);
+  a.match(await page.locator('#cycles').innerText(),/A_PRIVATE_TITLE/);
+  a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);
+  await page.locator('button[data-tab="opening"]').click();a.equal(await page.locator('#docEditor').inputValue(),'A_PRIVATE_OPENING');
+  a.equal(await page.locator('#saveDoc').isVisible(),true);a.equal(await page.locator('#cloudBtn').isVisible(),false);
+  const rejected=await page.evaluate(async()=>{try{await operation('readwrite',{type:'delete',id:'same'});return false}catch(e){return /唯讀/.test(e.message)}});a.equal(rejected,true);
+  const before=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  await page.locator('#docEditor').click();a.equal(await page.locator('#docEditor').evaluate(el=>document.activeElement===el),true);
+  await page.locator('#docEditor').fill('A_UPDATED_OPENING');await page.locator('#saveDoc').click();
+  await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('內容已儲存'));
+  const saved=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  a.equal(saved.opening,'A_UPDATED_OPENING');a.deepEqual({...saved,opening:before.opening,updatedAt:before.updatedAt},before);
+  // Concurrent change after the editor opened: actual separate IDB connection.
+  await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-v6-account:owner-A:cycles',1);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+   await new Promise((r,j)=>{const tx=db.transaction('cycles','readwrite'),st=tx.objectStore('cycles'),q=st.get('same');q.onsuccess=()=>st.put({...q.result,personality:'A_CONCURRENT_CHANGE'});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});db.close()});
+  await page.locator('#docEditor').fill('A_STALE_EDIT');await page.locator('#saveDoc').click();await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('儲存停止'));
+  const latest=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  a.equal(latest.opening,'A_UPDATED_OPENING');a.equal(latest.personality,'A_CONCURRENT_CHANGE');a.equal(await page.locator('#docEditor').inputValue(),'A_STALE_EDIT');
+  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-A:cycles','gal-archive-v6-account:owner-A:snapshots','gal-archive-v6-account:owner-A:handovers'].includes(x)));
+  // Other text sections use the identical protected route, but each must actually render and save.
+  for(const [section,value] of [['personality','A_UPDATED_PERSONALITY'],['easterEggs','A_UPDATED_EASTER']]){
+   await page.locator('button[data-tab="'+section+'"]').click();await page.evaluate(()=>refresh());
+   const old=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+   await page.locator('#docEditor').fill(value);await page.locator('#saveDoc').click();
+   await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const row=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+   a.equal(row[section],value);const normalized={...row,updatedAt:old.updatedAt};if(Object.hasOwn(old,section))normalized[section]=old[section];else delete normalized[section];a.deepEqual(normalized,old);
+  }
+  await page.locator('#editCycle').click();await page.locator('#fieldHero').fill('A_EDITED_HERO');await page.locator('#saveCycle').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0])).hero,'A_EDITED_HERO');
+  await page.locator('#editWorld').click();await page.locator('#worldEditor').fill('A_WORLD_TEXT');await page.locator('#saveWorld').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).worlds.find(w=>w.id==='sentinel'))).text,'A_WORLD_TEXT');
+  page.once('dialog',dialog=>dialog.accept('A_NEW_WORLD'));await page.locator('#newWorld').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  await page.locator('#newCycle').click();await page.locator('#fieldTitle').fill('A_NEW_CYCLE');await page.locator('#saveCycle').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const created=await page.evaluate(async()=>await archiveScopedGuard().snapshot());const w=created.worlds.find(x=>x.name==='A_NEW_WORLD'),cycle=created.cycles.find(x=>x.title==='A_NEW_CYCLE');
+  a.ok(w&&cycle&&cycle.world===w.id);a.equal(created.cycles.length,2);
+  // Exercise all scoped append sections plus note creation and saving.
+  await page.locator('button[data-world="sentinel"]').click();
+  for(const [section,input,add,key,value] of [['chat','messageInput','addMessage','messages','A_NEW_MESSAGE'],['pilotChat','pilotInput','addPilotMessage','pilotMessages','A_NEW_PILOT'],['quiz','logInput','addLog','quizLogs','A_NEW_QUIZ'],['changes','logInput','addLog','changeLogs','A_NEW_CHANGE'],['events','eventInput','addEvent','events','A_NEW_EVENT']]){
+   await page.locator('button[data-tab="'+section+'"]').click();
+   await page.locator('#'+input).fill(value);await page.locator('#'+add).click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const row=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+   a.ok(row[key]?.some(x=>x.text===value),section);
+  }
+  await page.locator('[data-event-status="accepted"]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).events[0].status,'accepted');
+  await page.locator('button[data-tab="notes"]').click();await page.locator('#addNoteSection').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  await page.locator('[data-note-title]').fill('A_NOTE_TITLE');await page.locator('[data-note-body]').fill('A_NOTE_BODY');await page.locator('[data-note-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).noteSections[0].text,'A_NOTE_BODY');
+  // Original note metadata and coexisting legacy text must survive a subsequent save.
+  await page.evaluate(async()=>{const api=archiveScopedGuard(),r=(await api.snapshot()).cycles.find(x=>x.id==='same');await api.comparePut('cycles',{...r,notes:'LEGACY_NOTE_KEEP',noteSections:[{...r.noteSections[0],origin:{source:'original'}}]},r);await refresh()});
+  await page.locator('[data-note-body]').fill('A_NOTE_EDITED');await page.locator('[data-note-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const nr=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  a.equal(nr.notes,'LEGACY_NOTE_KEEP');a.deepEqual(nr.noteSections[0].origin,{source:'original'});a.equal(nr.noteSections[0].text,'A_NOTE_EDITED');
+  await page.locator('button[data-tab="chat"]').click();a.equal(await page.locator('#archiveComposeImages').count(),1);
+  // Existing message editing must preserve identity, exact unmodified fields and other rows.
+  for(const [section,key,selector,value] of [['chat','messages','[data-edit="0"]','A_EDITED_MESSAGE'],['pilotChat','pilotMessages','[data-pilotedit="0"]','A_EDITED_PILOT'],['quiz','quizLogs','[data-logedit="0"]','A_EDITED_QUIZ'],['changes','changeLogs','[data-logedit="0"]','A_EDITED_CHANGE'],['events','events','[data-eventedit="0"]','A_EDITED_EVENT']]){
+   await page.locator('button[data-tab="'+section+'"]').click();
+   const before=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+   await page.locator(selector).click();await page.locator('.inline-message-editor textarea').fill(value);
+   await page.locator('[data-scoped-inline-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const after=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+   a.equal(after[key][0].text,value,section);a.deepEqual({...after[key][0],text:before[key][0].text},before[key][0]);
+   a.deepEqual({...after,[key]:before[key],updatedAt:before.updatedAt},before);
+  }
+  await page.locator('button[data-tab="chat"]').click();await page.locator('[data-edit="0"]').click();await page.locator('.inline-message-editor textarea').fill('UNSAVED');await page.locator('[data-scoped-inline-cancel]').click();
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).messages[0].text,'A_EDITED_MESSAGE');
+  // Actual scoped composer + inline append. Existing image data is never rewritten.
+  const mainPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoSBEBAAJgAPmwrjrNAAAAAElFTkSuQmCC','base64');
+  for(const [section,key,input,add] of [['chat','messages','messageInput','addMessage'],['pilotChat','pilotMessages','pilotInput','addPilotMessage'],['quiz','quizLogs','logInput','addLog'],['changes','changeLogs','logInput','addLog'],['events','events','eventInput','addEvent']]){
+   await page.locator('button[data-tab="'+section+'"]').click();await page.locator('#archiveComposeImages input').setInputFiles({name:'main.png',mimeType:'image/png',buffer:mainPng});await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveComposeImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
+   await page.locator('#'+input).fill('A_IMAGE_'+section);await page.locator('#'+add).click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const saved=await page.evaluate(async({key,section})=>(await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')[key].find(x=>x.text==='A_IMAGE_'+section),{key,section});
+   a.equal(saved.images.length,1);a.match(saved.images[0].data,/^data:image\/(webp|jpeg);base64,/);
+  }
+  await page.locator('button[data-tab="chat"]').click();await page.locator('[data-edit="0"]').click();await page.locator('#archiveScopedInlineImages input').setInputFiles({name:'inline.png',mimeType:'image/png',buffer:mainPng});await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveScopedInlineImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
+  await page.locator('[data-scoped-inline-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const inlineSaved=await page.evaluate(async()=>(await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same').messages[0]);a.equal(inlineSaved.text,'A_EDITED_MESSAGE');a.equal(inlineSaved.images.length,1);
+  await page.locator('[data-edit="0"]').click();await page.locator('#archiveScopedInlineImages input').setInputFiles({name:'cancel.png',mimeType:'image/png',buffer:mainPng});await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveScopedInlineImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
+  await page.locator('[data-scoped-image-remove]').click();await page.locator('[data-scoped-inline-cancel]').click();a.deepEqual(await page.evaluate(async()=>(await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same').messages[0]),inlineSaved);
+  const thumb=page.locator('[data-archive-image-open="m1"]');await thumb.click();await page.waitForFunction(()=>document.querySelector('#archiveImageFull')?.naturalWidth===1&&!document.querySelector('#archiveImageModal').classList.contains('hidden'));
+  const downloadImage=page.waitForEvent('download');await page.locator('#archiveImageDownload').click();const downloadedImage=fs.readFileSync(await (await downloadImage).path());a.deepEqual(downloadedImage,Buffer.from(inlineSaved.images[0].data.split(',')[1],'base64'));
+  await page.locator('#archiveImageClose').click();a.equal(await page.locator('#archiveImageFull').getAttribute('src'),null);
+  // Exercise capture-phase clipboard and drop routes using real File/DataTransfer objects.
+  const emitImageFiles=async(kind,count,size=0)=>page.evaluate(({kind,count,size,bytes})=>{
+   const dt=new DataTransfer();for(let i=0;i<count;i++)dt.items.add(new File([size?new Uint8Array(size):Uint8Array.from(bytes)],kind+'-'+i+'.png',{type:'image/png'}));
+   const event=kind==='paste'?new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}):new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true});
+   return !document.querySelector('#messageInput').dispatchEvent(event);
+  },{kind,count,size,bytes:[...mainPng]});
+  await page.locator('#messageInput').fill('A_PASTE_DROP');
+  a.equal(await emitImageFiles('paste',1),true);
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveComposeImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
+  a.equal(await emitImageFiles('drop',1),true);
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveComposeImages [data-scoped-image-count]')?.textContent.includes('新增圖片 2 張'));
+  const draftBeforeReject=await page.evaluate(()=>structuredClone(archiveScopedSectionDraft.images));
+  const dbBeforeReject=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  a.equal(await emitImageFiles('drop',7),true);await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.deepEqual(await page.evaluate(()=>archiveScopedSectionDraft.images),draftBeforeReject);
+  a.equal(await emitImageFiles('paste',1,25*1024*1024+1),true);await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.deepEqual(await page.evaluate(()=>archiveScopedSectionDraft.images),draftBeforeReject);
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),dbBeforeReject);
+  await page.locator('#addMessage').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const pasted=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same').messages.find(x=>x.text==='A_PASTE_DROP'));
+  a.deepEqual(pasted.images,draftBeforeReject);
+  // Remove only the selected raw array index, preserving opaque original records and other fields.
+  await page.evaluate(async()=>{const api=archiveScopedGuard(),r=(await api.snapshot()).cycles.find(x=>x.id==='same'),next=structuredClone(r),m=next.messages.find(x=>x.id==='m1');m.images=[{...m.images[0],sourceMetadata:{keep:true}},{opaqueLegacy:'not-renderable'}, {...m.images[0],id:'remove-image',name:'remove-me.png'}];await api.comparePut('cycles',next,r);await refresh()});
+  const imageRemovalBefore=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  await page.locator('[data-edit="0"]').click();
+  a.equal(await page.locator('[data-scoped-image-toggle]').count(),2);
+  await page.locator('[data-scoped-image-toggle="2"]').click();
+  a.match(await page.locator('#archiveScopedInlineImages [data-scoped-image-count]').textContent(),/待移除 1 張/);
+  await page.locator('[data-scoped-inline-cancel]').click();
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),imageRemovalBefore);
+  await page.locator('[data-edit="0"]').click();await page.locator('[data-scoped-image-toggle="2"]').click();await page.locator('[data-scoped-image-toggle="2"]').click();
+  a.doesNotMatch(await page.locator('#archiveScopedInlineImages [data-scoped-image-count]').textContent(),/待移除/);
+  await page.locator('[data-scoped-image-toggle="2"]').click();await page.locator('[data-scoped-inline-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy&&!archiveScopedInline);
+  const imageRemovalAfter=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  const expectedRemoval=structuredClone(imageRemovalBefore);expectedRemoval.messages.find(x=>x.id==='m1').images.splice(2,1);expectedRemoval.updatedAt=imageRemovalAfter.updatedAt;
+  a.deepEqual(imageRemovalAfter,expectedRemoval);
+
+  // Scoped bulk import: editable preview, source change refusal, explicit confirmation, atomic append.
+  await page.locator('#toggleBulk').click();await page.locator('#bulkInput').fill('我：批次玩家\n第二行\n他：批次 AI');
+  await page.locator('#previewBulk').click();a.equal(await page.locator('#bulkItems .smartitem').count(),2);
+  const bulkBefore=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  await page.locator('#bulkInput').fill('我：變更原始輸入');await page.locator('#appendBulk').click();a.match(await page.locator('#bulkPreview').textContent(),/重新預覽/);
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),bulkBefore);
+  await page.locator('#bulkInput').fill('我：批次玩家\n第二行\n他：批次 AI');await page.locator('#previewBulk').click();
+  await page.locator('[data-scoped-bulk-field="text"][data-bulk-index="1"]').fill('確認後的 AI\n保留換行');
+  page.once('dialog',d=>d.dismiss());await page.locator('#appendBulk').click();a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),bulkBefore);
+  page.once('dialog',d=>d.accept());await page.locator('#appendBulk').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const bulkAfter=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  a.deepEqual(bulkAfter.messages.slice(0,-2),bulkBefore.messages);a.deepEqual(bulkAfter.messages.slice(-2).map(x=>[x.role,x.text]),[['me','批次玩家\n第二行'],['ai','確認後的 AI\n保留換行']]);
+  for(const [section,key] of [['quiz','quizLogs'],['changes','changeLogs']]){
+   await page.locator('button[data-tab="'+section+'"]').click();await page.locator('#logManager').fill('A_BULK_MANAGER');
+   await page.locator('#toggleLogBulk').click();await page.locator('#logBulkInput').fill('我：問題\n他：回答');await page.locator('#previewLogBulk').click();
+   await page.locator('[data-scoped-bulk-field="manager"][data-bulk-index="1"]').fill('A_REVIEWED_MANAGER');
+   page.once('dialog',d=>d.accept());await page.locator('#appendLogBulk').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const r=await page.evaluate(async key=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')[key],key);
+   a.deepEqual(r.slice(-2).map(x=>[x.role,x.manager,x.text]),[['me','','問題'],['ai','A_REVIEWED_MANAGER','回答']])
+  }
+  await page.locator('button[data-tab="chat"]').click();
+  // Time machine uses a separate scoped snapshot zone, never the old fixed database.
+  await page.locator('button[data-world="sentinel"]').click();await page.locator('#timeMachineOpen').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('0 份'));
+  await page.locator('#tmSave').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('1 份'));
+  const [snaps]=await page.evaluate(()=>archiveScopedLease.execute('snapshots',[{store:'snapshots',type:'all'}]));a.equal(snaps.length,1);a.equal(snaps[0].cycle.id,'same');
+  await page.locator('#tmOld').selectOption(snaps[0].id);await page.locator('#tmCompare').click();await page.waitForFunction(()=>document.querySelector('#tmStatus')?.textContent.includes('比較完成'));
+  a.match(await page.locator('#tmStatus').textContent(),/0 項變更/);
+  // Simulate another cooperating tab updating the live record while the modal stays open.
+  const tmOriginal=snaps[0].cycle;
+  await page.evaluate(async()=>{const api=archiveScopedGuard(),r=(await api.snapshot()).cycles.find(x=>x.id==='same'),next=structuredClone(r);next.casinoLogs=[{id:'casino-tm',role:'me',text:'CASINO_TM'}];next.realChatLogs=[{id:'real-tm',role:'me',text:'REAL_TM'}];next.rejectedEvents=[{id:'rejected-tm',role:'me',text:'REJECTED_TM'}];next.customEvidence={changed:true};const image=next.messages.find(m=>m.images?.some(im=>typeof im.data==='string'));if(!image)throw Error('missing image fixture');const im=image.images.find(im=>typeof im.data==='string');im.data=im.data.slice(0,-5)+(im.data.at(-5)==='A'?'B':'A')+im.data.slice(-4);await api.comparePut('cycles',next,r)});
+  await page.locator('#tmCompare').click();await page.waitForFunction(()=>!ArchiveTimeMachine.isBusy()&&document.querySelector('#tmStatus')?.textContent.includes('比較完成')&&!document.querySelector('#tmDownloadJSON').disabled);
+  const tmDownload=page.waitForEvent('download');await page.locator('#tmDownloadJSON').click();await page.waitForFunction(()=>!ArchiveTimeMachine.isBusy());a.doesNotMatch(await page.locator('#tmStatus').textContent(),/⛔/);const diff=JSON.parse(fs.readFileSync(await (await tmDownload).path(),'utf8'));
+  for(const type of ['casinoLogs','realChatLogs','rejectedEvents'])a.ok(diff.changes.some(x=>x.type===type&&x.change==='added'),type);
+  a.ok(diff.changes.some(x=>x.key==='customEvidence'));a.ok(diff.changes.some(x=>x.imageChanged&&x.oldImageCount===x.newImageCount));
+  await page.locator('#tmClose').click();await page.evaluate(async prior=>{const api=archiveScopedGuard(),r=(await api.snapshot()).cycles.find(x=>x.id==='same');await api.comparePut('cycles',prior,r);await refresh()},tmOriginal);
+  // Actual handover UI: additive operations only, original file bytes and shared review isolation.
+  await page.locator('#newHandover').click();await page.locator('#handoverTitle').fill('A_HANDOVER');await page.locator('#handoverAuthor').fill('A_AUTHOR');await page.locator('#handoverCreate').click();
+  await page.waitForFunction(()=>document.querySelector('#handoverNote')&&!ArchiveHandover.isBusy());
+  await page.locator('#handoverNote').fill('A_HANDOVER_NOTE');await page.locator('[data-ha-action="note"]').click();await page.waitForFunction(()=>document.querySelector('#handoverEntries')?.textContent.includes('A_HANDOVER_NOTE')&&!ArchiveHandover.isBusy());
+  await page.locator('#handoverFiles').setInputFiles({name:'a.txt',mimeType:'text/plain',buffer:Buffer.from('A_FILE_BYTES')});await page.locator('[data-ha-action="upload"]').click();await page.waitForFunction(()=>document.querySelector('#handoverEntries')?.textContent.includes('a.txt')&&!ArchiveHandover.isBusy());
+  const hand=await page.evaluate(async()=>{const r=await GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel');return {thread:r.threads[0],bytes:await r.entries.find(e=>e.kind==='file').blob.text()}});a.equal(hand.thread.fileCount,1);a.equal(hand.thread.noteCount,1);a.equal(hand.bytes,'A_FILE_BYTES');
+  await page.locator('[data-ha-action="switch-view"][data-ha-view="reviews"]').click();await page.locator('#handoverReviewer').fill('A_REVIEWER');await page.locator('#handoverReviewText').fill('A_SHARED_REVIEW');await page.locator('[data-ha-action="add-review"]').click();await page.waitForFunction(()=>document.querySelector('#content')?.textContent.includes('A_SHARED_REVIEW')&&!ArchiveHandover.isBusy());
+  await page.locator('[data-ha-action="switch-view"][data-ha-view="self"]').click();await page.locator('#handoverSelfText').fill('A_SELF_REVIEW');await page.locator('[data-ha-action="save-self"]').click();await page.waitForFunction(()=>document.querySelector('#handoverSelfText')?.value==='A_SELF_REVIEW'&&!ArchiveHandover.isBusy());
+  await page.locator('#handoverSelfText').fill('A_SELF_UPDATED');await page.locator('[data-ha-action="save-self"]').click();await page.waitForFunction(()=>document.querySelector('#handoverStatus')?.textContent.includes('已保存')&&!ArchiveHandover.isBusy());
+  await page.locator('[data-ha-action="switch-view"][data-ha-view="reviews"]').click();await page.locator('[data-ha-action="edit-review"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('[data-ha-action="add-review"]')?.textContent==='更新評語'&&document.querySelector('#handoverReviewText')?.value==='A_SHARED_REVIEW');await page.locator('#handoverReviewText').fill('A_SHARED_UPDATED');await page.locator('[data-ha-action="add-review"]').click();await page.waitForFunction(()=>document.querySelector('#handoverStatus')?.textContent.includes('已更新評語')&&!ArchiveHandover.isBusy());
+  page.once('dialog',dialog=>dialog.accept('A_HANDOVER_RENAMED'));await page.locator('[data-ha-action="rename"]').click();await page.waitForFunction(()=>document.querySelector('#content h2')?.textContent==='A_HANDOVER_RENAMED'&&!ArchiveHandover.isBusy());
+  await page.locator('[data-ha-action="switch-view"][data-ha-view="files"]').click();
+  const fileDownload=page.waitForEvent('download');await page.locator('[data-ha-action="download"]').click();a.equal(fs.readFileSync(await (await fileDownload).path(),'utf8'),'A_FILE_BYTES');
+  const edited=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));
+  a.equal(edited.threads[0].title,'A_HANDOVER_RENAMED');a.equal(edited.threads[0].fileCount,1);a.equal(edited.entries.filter(e=>e.kind==='self-review').length,1);a.equal(edited.entries.find(e=>e.kind==='self-review').text,'A_SELF_UPDATED');a.equal(edited.entries.find(e=>e.kind==='review').text,'A_SHARED_UPDATED');
+  const packDownload=page.waitForEvent('download');await page.locator('[data-ha-action="backup-thread"]').click();const packBytes=fs.readFileSync(await (await packDownload).path());
+  a.ok(packBytes.toString('utf8',0,25).startsWith('GAL-ARCHIVE-HANDOVER-V3'));
+  await page.waitForFunction(()=>!ArchiveHandover.isBusy());await page.locator('[data-ha-action="back"]').click();
+  page.once('dialog',dialog=>dialog.accept());await page.locator('#handoverImportFile').setInputFiles({name:'test.ghb',mimeType:'application/octet-stream',buffer:packBytes});
+  await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverStorageStatus')?.textContent.includes('已匯入 1 個交接對話'));
+  const imported=await page.evaluate(async()=>{const r=await GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel');return {threads:r.threads,files:await Promise.all(r.entries.filter(e=>e.kind==='file').map(async e=>({id:e.id,text:await e.blob.text()}))),reviews:r.entries.filter(e=>e.kind==='review').length,self:r.entries.filter(e=>e.kind==='self-review').length}});
+  a.equal(imported.threads.length,2,'import threads');a.equal(imported.files.length,2,'import attachment count');a.ok(imported.files.every(e=>e.text==='A_FILE_BYTES'),'import attachment bytes');a.equal(imported.reviews,1,'shared review deduplication');a.equal(imported.self,2,'import self-review count');a.equal(new Set(imported.threads.map(x=>x.id)).size,2);
+  await page.locator('[data-ha-action="back"]').click();
+  // Truncation must fail before any new handover rows are added.
+  await page.locator('#handoverImportFile').setInputFiles({name:'truncated.ghb',mimeType:'application/octet-stream',buffer:packBytes.subarray(0,packBytes.length-1)});
+  await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverStorageStatus')?.textContent.includes('匯入停止'));
+  const afterRejected=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));
+  a.equal(afterRejected.threads.length,2);a.equal(afterRejected.entries.filter(e=>e.kind==='file').length,2);
+  // Delete only the imported synthetic duplicate, not the original.
+  const originalId=edited.threads[0].id,duplicateId=imported.threads.find(x=>x.id!==originalId).id;
+  await page.locator('[data-handover-id="'+duplicateId+'"]').click();await page.waitForFunction(()=>document.querySelector('#handoverEntries')?.textContent.includes('a.txt'));
+  page.once('dialog',dialog=>dialog.dismiss());await page.locator('[data-ha-action="delete-thread"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy());
+  a.equal((await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'))).threads.length,2);
+  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-ha-action="delete-entry"]').filter({hasText:'刪除此備註'}).click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&!document.querySelector('#handoverEntries')?.textContent.includes('A_HANDOVER_NOTE'));
+  const afterNote=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterNote.threads.find(x=>x.id===duplicateId).noteCount,0);
+  await page.locator('[data-ha-action="switch-view"][data-ha-view="self"]').click();await page.waitForFunction(()=>document.querySelector('#handoverSelfText')?.value==='A_SELF_UPDATED');
+  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-ha-action="delete-self"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverSelfText')?.value==='');
+  const afterSelf=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterSelf.threads.find(x=>x.id===duplicateId).selfReviewCount,0);a.equal(afterSelf.entries.filter(e=>e.kind==='self-review').length,1);
+  await page.locator('[data-ha-action="switch-view"][data-ha-view="reviews"]').click();await page.locator('#handoverReviewer').fill('temporary fixture');await page.locator('#handoverReviewText').fill('TEMP_DELETE_REVIEW');await page.locator('[data-ha-action="add-review"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#content')?.textContent.includes('TEMP_DELETE_REVIEW'));
+  page.once('dialog',dialog=>dialog.accept());await page.locator('.handover-entry').filter({hasText:'TEMP_DELETE_REVIEW'}).locator('[data-ha-action="delete-entry"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&!document.querySelector('#content')?.textContent.includes('TEMP_DELETE_REVIEW'));
+  const afterReview=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterReview.entries.filter(e=>e.kind==='review').length,1);a.equal(afterReview.entries.find(e=>e.kind==='review').text,'A_SHARED_UPDATED');
+  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-ha-action="delete-thread"]').click();await page.waitForFunction(id=>!ArchiveHandover.isBusy()&&!document.querySelector('[data-handover-id="'+id+'"]'),duplicateId);
+  const afterDelete=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterDelete.threads.length,1);a.equal(afterDelete.threads[0].id,originalId);a.equal(afterDelete.entries.filter(e=>e.kind==='review').length,1);a.ok(afterDelete.deletes.some(e=>e.id==='thread:'+duplicateId));
+  await page.locator('[data-handover-id="'+originalId+'"]').click();await page.waitForFunction(()=>document.querySelector('#handoverFiles')&&!ArchiveHandover.isBusy());
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoSBEBAAJgAPmwrjrNAAAAAElFTkSuQmCC','base64');
+  await page.locator('#handoverFiles').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await page.locator('[data-ha-action="upload"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverEntries')?.textContent.includes('fixture.png'));
+  await page.locator('[data-ha-action="preview"]').click();await page.waitForFunction(()=>document.querySelector('#handoverPreview img')?.naturalWidth===1);
+  const previewUrl=await page.locator('#handoverPreview img').getAttribute('src');await page.evaluate(()=>{const revoke=URL.revokeObjectURL;window.__previewRevocations=[];URL.revokeObjectURL=function(u){__previewRevocations.push(u);return revoke.call(URL,u)}});
+  await page.locator('#handoverPreviewClose').click();a.equal(await page.locator('#handoverPreview').count(),0);a.ok((await page.evaluate(()=>__previewRevocations)).includes(previewUrl));
+  await page.locator('#handoverFiles').setInputFiles([{name:'forged.png',mimeType:'image/png',buffer:Buffer.from('not an image')},{name:'download-only.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF synthetic')}]);await page.locator('[data-ha-action="upload"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverEntries')?.textContent.includes('download-only.pdf'));
+  a.equal(await page.locator('.handover-entry').filter({hasText:'download-only.pdf'}).locator('[data-ha-action="preview"]').count(),0);
+  await page.locator('.handover-entry').filter({hasText:'forged.png'}).locator('[data-ha-action="preview"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverStatus')?.textContent.includes('圖片檔頭與宣告格式不符'));a.equal(await page.locator('#handoverPreview').count(),0);
+  await page.locator('.handover-entry').filter({hasText:'fixture.png'}).locator('[data-ha-action="preview"]').click();await page.waitForFunction(()=>document.querySelector('#handoverPreview img')?.naturalWidth===1);
+  const livePreview=await page.locator('#handoverPreview img').getAttribute('src');
+  // Change account in the same document, synchronous clear before reload.
+  const nav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
+  const cleared=await page.evaluate(url=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0&&!document.querySelector('#handoverPreview')&&__previewRevocations.includes(url)},livePreview);
+  a.equal(cleared,true);await nav;await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
+  a.doesNotMatch(await page.locator('body').innerText(),/A_PRIVATE|LEGACY_DO_NOT_READ|A_HANDOVER_RENAMED/);a.equal(await page.locator('button[data-cycle]').count(),0);a.equal(await page.locator('[data-handover-id]').count(),0);
+  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-B:cycles','gal-archive-v6-account:owner-B:handovers'].includes(x)));
+  const nav2=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.locator('#archiveAccountLogout').click();await nav2;
+  await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
+  a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
+  await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
+  a.match(await page.locator('#content').innerText(),/A_EDITED_MESSAGE/);a.doesNotMatch(await page.locator('body').innerText(),/LEGACY_DO_NOT_READ/);
+  // Revoke the real account session after the IndexedDB put is queued.
+  await page.locator('button[data-tab="opening"]').click();await page.locator('#docEditor').fill('A_REVOKED_WRITE');
+  await page.evaluate(()=>{const original=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){
+   const request=original.apply(this,args);
+   if(this.name==='cycles'){IDBObjectStore.prototype.put=original;__emit('owner-B');sessionStorage.setItem('revocation-proof',JSON.stringify({locked:document.documentElement.dataset.archiveAccount==='locked',cleared:document.querySelector('#content').childElementCount===0}))}
+   return request
+  }});
+  const revokeNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
+  await page.locator('#saveDoc').click();await revokeNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
+  a.deepEqual(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('revocation-proof'))),{locked:true,cleared:true});
+  a.equal(await page.locator('button[data-cycle]').count(),0);
+  const restoreNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-A'));await restoreNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-A'));
+  const restored=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  a.equal(restored.opening,'A_UPDATED_OPENING');a.equal(restored.hero,'A_EDITED_HERO');a.equal(restored.personality,'A_UPDATED_PERSONALITY');a.equal(restored.easterEggs,'A_UPDATED_EASTER');
+  // Pause the actual image decoder, revoke the account while conversion is pending, then release it.
+  await page.locator('button[data-tab="chat"]').click();
+  const beforeImageSwitch=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  await page.evaluate(()=>{const original=window.createImageBitmap.bind(window);window.createImageBitmap=async(...args)=>{window.__imageDecodeStarted=true;await new Promise(resolve=>{window.__releaseImageDecode=resolve});return original(...args)}});
+  await page.locator('#archiveComposeImages input').setInputFiles({name:'revoked.png',mimeType:'image/png',buffer:mainPng});
+  await page.waitForFunction(()=>window.__imageDecodeStarted&&archiveScopedDocBusy);
+  const imageNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
+  const imageCleared=await page.evaluate(()=>{__emit('owner-B');const clear=document.documentElement.dataset.archiveAccount==='locked'&&document.querySelector('#content').childElementCount===0&&!document.querySelector('#archiveComposeImages');window.__releaseImageDecode();return clear});
+  a.equal(imageCleared,true);await imageNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
+  a.equal(await page.locator('button[data-cycle]').count(),0);a.doesNotMatch(await page.locator('body').innerText(),/A_PASTE_DROP|revoked.png/);
+  const imageReturn=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-A'));await imageReturn;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-A'));
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),beforeImageSwitch);
+  // A cooperating open main tab must immediately clear cached DOM when another tab starts migration.
+  const secondTab=await ctx.newPage();await secondTab.goto(base+'/seed');await secondTab.addScriptTag({url:base+'/apps/gal-archive-v6/v6-account-local.js'});
+  await secondTab.evaluate(()=>{const api=GalArchiveV6AccountLocal,uid='owner-A',controller=api.create({idb:indexedDB,currentUid:()=>uid,onClear:()=>{},migrationAccess:true}),token=controller.select(uid);window.__finishMigration=null;
+   window.__migrationFence=controller.withMigration(token,async l=>{l.begin('a'.repeat(64));await new Promise(r=>window.__finishMigration=r);l.finish('a'.repeat(64))}).finally(()=>controller.dispose())
+  });
+  await secondTab.waitForFunction(()=>!!window.__finishMigration);
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='locked'&&document.querySelector('#content').childElementCount===0);
+  a.match(await page.locator('#archiveAccountStatus').textContent(),/主館畫面已清除/);
+  await secondTab.evaluate(async()=>{__finishMigration();await __migrationFence});await secondTab.close();
+  await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-A'));
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),beforeImageSwitch);
+  // Migrate the original synthetic V5 database into a fresh UID, then open the actual main page.
+  const migrationReceipt=await page.evaluate(async()=>{
+   const api=GalArchiveV6AccountLocal,uid='owner-migrated',controller=api.create({idb:indexedDB,currentUid:()=>uid,onClear:()=>{},migrationAccess:true}),token=controller.select(uid);
+   const lease={uid,guard:()=>controller.assertActive(token),withMigration:fn=>controller.withMigration(token,fn)},base={idb:indexedDB,lease,expectedOwnerUid:uid};
+   const opfs=await navigator.storage.getDirectory(),folder=await opfs.getDirectoryHandle('synthetic-main-migration',{create:true});
+   try{
+    const saved=await api.saveLegacyCollection({...base,confirm:'READ-ONLY-LEGACY-PRESERVE',parentDirectory:folder}),directory=await folder.getDirectoryHandle(saved.name);
+    return await api.migrateLegacyCollection({...base,directory,manifestSha256:saved.manifestSha256,confirm:'MIGRATE-VERIFIED-LEGACY-ADD-ONLY',externalFreezeConfirmed:true,externalBackupConfirmed:true,authorize:async proof=>proof.uid===uid&&proof.manifestSha256===saved.manifestSha256})
+   }finally{controller.dispose();await opfs.removeEntry(folder.name,{recursive:true})}
+  });
+  a.equal(migrationReceipt.complete,true);a.equal(migrationReceipt.sourceRows,1);a.equal(migrationReceipt.targetRows,1);
+  const migratedNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-migrated'));await migratedNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-migrated'));
+  a.match(await page.locator('#cycles').innerText(),/LEGACY_DO_NOT_READ/);a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);
+  await page.locator('button[data-tab="opening"]').click();a.equal(await page.locator('#docEditor').inputValue(),'A_PRIVATE_OPENING');
+  await page.locator('#docEditor').fill('MIGRATED_NEW_EDIT');await page.locator('#saveDoc').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0])).opening,'MIGRATED_NEW_EDIT');
+  // Actual canonical backup UI: exact JSON download, no overwrite, all-or-nothing add.
+  const jsonDownload=page.waitForEvent('download');await page.locator('#exportCanonBtn').click();const exportedJson=JSON.parse(fs.readFileSync(await (await jsonDownload).path(),'utf8'));
+  a.equal(exportedJson.cycles[0].opening,'MIGRATED_NEW_EDIT');a.equal(exportedJson.format,'gal-ai-archive');
+  const canonicalBefore=await page.evaluate(()=>archiveScopedGuard().snapshot());
+  const newRecord={...exportedJson.cycles[0],id:'imported-exact',title:'EXACT_IMPORTED',opening:'imported opening',originMetadata:{keep:true}};
+  const conflicting={...exportedJson.cycles[0],opening:'DO_NOT_OVERWRITE'};
+  const pack=cycles=>JSON.stringify({format:'gal-ai-archive',version:8,cycles,worlds:[]});
+  await page.locator('#importBtn').click();await page.locator('#scopedImportPaste').fill(pack([newRecord,conflicting]));await page.locator('#scopedImportCheck').click();
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedImportStatus')?.textContent.includes('相同 ID'));
+  a.equal(await page.locator('#scopedImportApply').isDisabled(),true);a.deepEqual(await page.evaluate(()=>archiveScopedGuard().snapshot()),canonicalBefore);
+  await page.locator('#scopedImportPaste').fill(pack([newRecord,exportedJson.cycles[0]]));await page.locator('#scopedImportCheck').click();
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedImportStatus')?.textContent.includes('預檢通過'));
+  a.match(await page.locator('#scopedImportStatus').textContent(),/新增 1，一致 1/);a.deepEqual(await page.evaluate(()=>archiveScopedGuard().snapshot()),canonicalBefore);
+  page.once('dialog',d=>d.dismiss());await page.locator('#scopedImportApply').click();a.deepEqual(await page.evaluate(()=>archiveScopedGuard().snapshot()),canonicalBefore);
+  page.once('dialog',d=>d.accept());await page.locator('#scopedImportApply').click();await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedImportModal').classList.contains('hidden'));
+  const afterCanonical=await page.evaluate(()=>archiveScopedGuard().snapshot());a.deepEqual(afterCanonical.cycles.find(x=>x.id==='imported-exact'),newRecord);a.deepEqual(afterCanonical.cycles.find(x=>x.id===canonicalBefore.cycles[0].id),canonicalBefore.cycles[0]);
+  // Actual GAB download and selected-file verification, no write route.
+  const gabDownload=page.waitForEvent('download');await page.locator('#exportBtn').click();const gabFile=await (await gabDownload).path();
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedBackupStatus')?.textContent.includes('完整備份下載'));
+  const receiptDownload=page.waitForEvent('download');await page.locator('#scopedBackupReceiptDownload').click();
+  const gabReceipt=JSON.parse(fs.readFileSync(await (await receiptDownload).path(),'utf8'));a.equal(gabReceipt.rows,2);a.equal(gabReceipt.externalFileSaved,false);
+  await page.locator('#importBtn').click();await page.locator('#scopedImportFile').setInputFiles({name:'actual.gab',mimeType:'application/octet-stream',buffer:fs.readFileSync(gabFile)});
+  await page.waitForFunction(()=>!archiveScopedDocBusy);await page.locator('#scopedBackupHash').fill(gabReceipt.manifestSha256);
+  await page.locator('#scopedImportCheck').click();await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedImportStatus')?.textContent.includes('完整 .gab 核驗通過'));
+  a.match(await page.locator('#scopedImportStatus').textContent(),/外部 SHA-256 一致/);a.equal(await page.locator('#scopedImportApply').isDisabled(),true);
+  a.deepEqual(await page.evaluate(()=>archiveScopedGuard().snapshot()),afterCanonical);await page.locator('#scopedImportClose').click();
+  // Actual scoped native overwrite uses the real validator and before/after snapshots.
+  const nativeBefore=await page.evaluate(async()=>{const r=current();return {record:structuredClone(r),worldName:WORLDS.find(w=>w.id===r.world).name}});
+  const nativeSource={format:'gal-ai-authoritative-scan',version:1,scope:'entire-opening-to-bottom',readOnlyUntilImported:true,scannerVersion:'0.10.108',coreVersion:'0.10.108',target:{cycleId:nativeBefore.record.id,worldName:nativeBefore.worldName},opening:'SYNTHETIC_NATIVE_OPENING',rawRows:3,messages:[{id:'native-me',role:'me',text:'SYNTHETIC_NATIVE_PLAYER',gameTime:null,scanIndex:1,sourceKind:'gal-ai-native',sourceEventId:'source-me',chatKey:'synthetic-native'},{id:'native-ai',role:'ai',text:'｜日期不詳｜\n｜時間不詳｜\nSYNTHETIC_NATIVE_AI',gameTime:null,scanIndex:2,sourceKind:'gal-ai-native',sourceEventId:'source-ai',chatKey:'synthetic-native'}],events:[],validation:{ok:true,integrityOk:true,nativeFormatComplete:true,pairs:1,events:0},nativeFormatAudit:{complete:true,checked:2,verified:2,failed:0},eventAudit:{complete:true,exportedEvents:0,ordinaryAiTotal:1,ordinaryAiVerified:1,unresolvedAccepted:0,unresolvedHeaders:0,unreadableHistoryMarkers:0,unverifiedCards:[]}};
+  await page.locator('#galNativeOpen').click();await page.locator('#galNativeFile').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...nativeSource,target:{...nativeSource.target,cycleId:'wrong'}}))});
+  await page.waitForFunction(()=>!archiveScopedDocBusy);await page.locator('#galNativePreview').click();a.equal(await page.locator('#galNativeApply').isDisabled(),true);
+  await page.locator('#galNativeFile').setInputFiles({name:'native.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(nativeSource))});
+  await page.waitForFunction(()=>!archiveScopedDocBusy);await page.locator('#galNativePreview').click();a.match(await page.locator('#galNativeStatus').textContent(),/來源核驗通過/);
+  a.equal(await page.locator('#galNativeApply').isDisabled(),true);
+  const nativeBackup=page.waitForEvent('download');await page.locator('#scopedNativeBackup').click();a.deepEqual(JSON.parse(fs.readFileSync(await (await nativeBackup).path(),'utf8')).cycle,nativeBefore.record);
+  await page.locator('#scopedNativeBackupSaved').check();if(await page.locator('#galNativeConfirmLostAccepted').isVisible())await page.locator('#galNativeConfirmLostAccepted').check();
+  page.once('dialog',d=>d.accept());await page.locator('#galNativeApply').click();await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#galNativeStatus')?.textContent.includes('逐欄回讀完成'));
+  const nativeAfter=await page.evaluate(async()=>{const [s]=await archiveScopedLease.execute('snapshots',[{store:'snapshots',type:'all'}]);return {record:current(),snapshots:s}});
+  a.equal(nativeAfter.record.opening,nativeSource.opening);a.equal(nativeAfter.record.messages.length,2);a.deepEqual(nativeAfter.snapshots.find(s=>s.kind==='before-native').cycle,nativeBefore.record);a.deepEqual(nativeAfter.snapshots.find(s=>s.kind==='after-native').cycle,nativeAfter.record);
+  for(const k of Object.keys(nativeBefore.record))if(!['opening','messages','events','specialReviews','updatedAt'].includes(k))a.deepEqual(nativeAfter.record[k],nativeBefore.record[k]);
+  await page.locator('#galNativeClose').click();
+  const afterMigrationNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-B'));await afterMigrationNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
+  a.equal(await page.locator('button[data-cycle]').count(),0);a.doesNotMatch(await page.locator('body').innerText(),/MIGRATED_NEW_EDIT|LEGACY_DO_NOT_READ/);
+  a.deepEqual(errors,[]);a.deepEqual(external,[]);
+  await page.goto(base+'/seed');const old=await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-reincarnation-archive',2);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});const row=await new Promise((r,j)=>{const q=db.transaction('cycles').objectStore('cycles').get('same');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});db.close();return row.title});a.equal(old,'LEGACY_DO_NOT_READ');
+  await ctx.close();
+ }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
+});

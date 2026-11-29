@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-archive-account="locked">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>輪迴檔案館 V5.203｜Gal AI</title>
+<title>輪迴檔案館 V6.0.0｜Gal AI</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#151d32">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -122,13 +122,25 @@ input[type="datetime-local"]{display:block;max-width:320px;width:100%;color-sche
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+<style>
+html:not([data-archive-account="ready"]) body > :not(#archiveAccountGate):not(script){display:none!important}
+#archiveAccountGate{max-width:1400px;margin:12px auto;padding:12px 18px;border:1px solid #526184;border-radius:12px;background:#151d32;color:#eef2ff}
+html[data-archive-account="ready"] .app button:not([data-world]):not([data-cycle]):not([data-tab]):not(#saveDoc):not(#timeMachineOpen):not(#newHandover):not(#handoverSharedReviews):not(#handoverExport):not(#handoverImport):not(#handoverStorage):not([data-handover-id]):not([data-ha-action="back"]):not([data-ha-action="switch-view"]):not([data-ha-action="upload"]):not([data-ha-action="note"]):not([data-ha-action="add-review"]):not([data-ha-action="save-self"]):not([data-ha-action="download"]):not([data-ha-action="download-review"]):not([data-ha-action="download-reviews"]):not([data-ha-action="download-self"]):not([data-ha-action="edit-review"]):not([data-ha-action="cancel-review-edit"]):not([data-ha-action="rename"]):not([data-ha-action="edit-author"]):not([data-ha-action="backup-thread"]):not([data-ha-action="preview"]):not([data-ha-action="delete-entry"]):not([data-ha-action="delete-self"]):not([data-ha-action="delete-thread"]):not(#newCycle):not(#editCycle):not(#newWorld):not(#editWorld):not(#saveWorld):not(#renameWorld):not(#backFromWorld):not(#addMessage):not(#addPilotMessage):not(#addLog):not(#addEvent):not([data-speaker]):not([data-pilotspeaker]):not([data-logspeaker]):not([data-event-status]):not(#addNoteSection):not(#saveAllNotes):not([data-note-save]):not([data-note-move]):not([data-edit]):not([data-time]):not([data-pilotedit]):not([data-pilottime]):not([data-logedit]):not([data-eventedit]):not([data-eventtime]):not([data-scoped-inline-save]):not([data-scoped-inline-cancel]):not([data-scoped-image-remove]):not([data-scoped-image-toggle]):not([data-archive-image-open]):not([data-scoped-bulk-action]):not(#toggleBulk):not(#previewBulk):not(#appendBulk):not(#toggleLogBulk):not(#previewLogBulk):not(#appendLogBulk):not(#exportCanonBtn):not(#exportBtn):not(#galNativeOpen):not(#installApp):not(#forceUpdateBtn):not(#importBtn):not(#scopedBackupReceiptDownload):not(#archiveImageClose):not(#archiveImageDownload),html[data-archive-account="ready"] .app a:not([data-v6-nav]),html[data-archive-account="ready"] .app input:not(#cycleSearch):not(#handoverFiles):not(#handoverReviewer):not(#handoverReviewSubject):not(#handoverReviewTitle):not(#handoverSelfAuthor):not(#messageSourceTime):not(#pilotSourceTime):not(#eventSourceTime):not(#eventTitle):not(#pilotManager):not(#logManager):not([data-note-title]):not([data-scoped-inline-field]):not([data-scoped-image-file]):not([data-scoped-bulk-field]),html[data-archive-account="ready"] .app select:not(#cycleSort):not(#eventInitialStatus):not([data-scoped-bulk-field]){display:none!important}
+html[data-archive-account="ready"] .composer #bulkBox.hidden,html[data-archive-account="ready"] .composer #logBulkBox.hidden{display:none!important}
+html[data-archive-account="ready"] .modalback:not(#modal):not(#tmModal):not(#handoverModal):not(#handoverPreview):not(#archiveImageModal):not(#scopedImportModal):not(#galNativeModal),html[data-archive-account="ready"] dialog{display:none!important}
+</style>
+<script>window.ArchiveScopedReadOnly=true;</script>
+<script src="../gal-archive-v6/v6-account-local.js"></script>
 </head>
 <body>
+<section id="archiveAccountGate" aria-label="Google 帳號專屬館藏"><strong>V6.0.0・帳號專屬本機館</strong><p id="archiveAccountStatus" role="status">正在確認 Google 登入身分。舊本機資料庫不會自動讀取或遷移。</p><button class="btn primary" id="archiveAccountLogin" disabled>Google 登入</button> <button class="btn" id="archiveAccountLogout" disabled>登出／切換帳號</button></section>
 <div class="app">
-<header class="mast"><div><div class="eyebrow">CHRONICLE / GAL AI</div><h1>輪迴檔案館 V5.203</h1><div class="sub">世界觀・輪迴開場・完整對話，一座留給歷代副駕駛的資料庫</div></div><div class="actions"><button class="btn primary" id="installApp">📲 安裝到手機</button><a class="btn" href="./predecessor-chats.html">📚 前輩原始聊天檔案館</a><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="./chrome-extension/gal-archive-chrome-v0.10.108.zip" download title="下載雙掃描助手 V0.10.108：指定原生錨點局部復原取證、原生格式修復、世界觀隔離、啟動前驗收模組檢查、頁尾倒數、分批驗收、普通狀態欄格式修復及最新進度保全，失敗仍下載診斷，依輪迴及掃描批次分類；未驗證資料不能匯入正史。">🧩 雙掃描助手 V0.10.108</a><button class="btn" id="forceUpdateBtn" type="button">🔄 強制更新</button><button class="btn" id="downloadSite">下載 HTML</button><button class="btn" id="cloudBtn">☁ 雲端同步</button><span id="archiveAutoSyncStatus" class="pill" data-state="idle" role="status" aria-live="polite">☁ 正在讀取登入狀態…</span><button class="btn" id="exportBtn">📦 完整備份（含交接稿）</button><button class="btn" id="exportCanonBtn">僅正史 JSON</button><button class="btn" id="readingZipBtn" type="button" title="閱讀分卷，不含原始附件；完整備份請另存 .gab">📚 記憶館閱讀 ZIP</button><button class="btn" id="timeMachineOpen" type="button">⏳ 正史版本時光機</button><button class="btn" id="archiveHealthOpen" type="button">🩺 正史健康檢查</button><button class="btn" id="archiveTimelineOpen" type="button">🗓 全輪迴時間軸</button><button class="btn" id="importBtn">匯入備份</button><button class="btn primary" id="archiveReplayOpen" type="button">🧪 保全資料重新驗收</button><button class="btn primary" id="galNativeOpen">🌐 Gal AI 原生正史覆蓋</button><button class="btn primary" id="pilotArchiveGlobalOpen" type="button">📥 前輩考古單檔匯入</button></div></header>
-<div class="layout"><aside class="panel sidebar"><div class="sectionhead"><h2>世界觀</h2><button id="newWorld" class="btn small primary">＋新增</button></div><div id="worlds" class="worldlist"></div><button class="btn primary worldedit" id="editWorld">✎ 編輯目前世界觀</button><div class="divider"></div><div class="sectionhead"><h2>輪迴列表</h2><button id="newCycle" class="btn small primary">＋新增</button></div><input id="cycleSearch" class="search" placeholder="搜尋輪迴名稱或主角…"><label for="cycleSort" class="note" style="display:block;margin-top:12px">輪迴列表排序</label><select id="cycleSort" class="search" aria-label="輪迴列表排序"><option value="number-desc">輪迴數字：由大到小（預設）</option><option value="number-asc">輪迴數字：由小到大</option><option value="updated">最近修改優先</option></select><div id="cycles"></div><div class="divider"></div><div class="sectionhead"><h2>📚 交接稿</h2><button id="newHandover" type="button" class="btn small primary" title="新增交接對話">＋新增</button></div><p class="note">依目前世界觀分類；每個交接對話可上傳多份檔案。</p><button type="button" id="handoverSharedReviews" class="cycle handover-thread" style="width:100%;margin:4px 0 12px;text-align:left"><strong>💬 大家的評語（共用）</strong><span>這個世界觀只需貼一次，所有交接對話皆可閱讀</span></button><div id="handoverThreads" aria-live="polite"><p class="note">正在載入交接稿…</p></div><div class="actions topsp"><button type="button" class="btn small" id="handoverExport">備份此世界觀（.ghb）</button><button type="button" class="btn small" id="handoverImport">匯入交接稿備份</button><button type="button" class="btn small" id="handoverStorage">檢查本機儲存空間</button></div><p class="note" id="handoverStorageStatus" role="status"></p><input id="handoverImportFile" type="file" accept=".ghb,.json,application/json,application/octet-stream" hidden><p class="note">交接稿與附件支援自動及獨立 Firebase 雲端同步，也包含於上方「完整備份（.gab）」。此區仍可單獨下載 .ghb 備份。</p></aside><main class="panel" id="content"><div class="empty"><strong>歡迎進入輪迴檔案館</strong>從左邊選擇世界觀，開始記錄故事。</div></main></div>
+<header class="mast"><div><div class="eyebrow">CHRONICLE / GAL AI</div><h1>輪迴檔案館 V6.0.0</h1><div class="sub">世界觀・輪迴開場・完整對話，一座留給歷代副駕駛的資料庫</div></div><div class="actions"><button class="btn primary" id="installApp">📲 安裝到手機</button><a class="btn" data-v6-nav href="./predecessor-chats.html">📚 前輩原始聊天檔案館</a><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="./chrome-extension/gal-archive-chrome-v0.10.108.zip" download title="下載雙掃描助手 V0.10.108：指定原生錨點局部復原取證、原生格式修復、世界觀隔離、啟動前驗收模組檢查、頁尾倒數、分批驗收、普通狀態欄格式修復及最新進度保全，失敗仍下載診斷，依輪迴及掃描批次分類；未驗證資料不能匯入正史。">🧩 雙掃描助手 V0.10.108</a><button class="btn" id="forceUpdateBtn" type="button">🔄 強制更新</button><button class="btn" id="downloadSite">下載 HTML</button><button class="btn" id="cloudBtn">☁ 雲端同步</button><span id="archiveAutoSyncStatus" class="pill" data-state="idle" role="status" aria-live="polite">☁ 雲端同步暫未開放</span><button class="btn" id="exportBtn">📦 完整備份（V6 .gab v2）</button><button class="btn hidden" id="scopedBackupReceiptDownload">保存完整備份收據</button><span id="scopedBackupStatus" class="note" role="status"></span><button class="btn" id="exportCanonBtn">僅正史 JSON</button><button class="btn" id="readingZipBtn" type="button" title="閱讀分卷，不含原始附件；完整備份請另存 .gab">📚 記憶館閱讀 ZIP</button><button class="btn" id="timeMachineOpen" type="button">⏳ 正史版本時光機</button><button class="btn" id="archiveHealthOpen" type="button">🩺 正史健康檢查</button><button class="btn" id="archiveTimelineOpen" type="button">🗓 全輪迴時間軸</button><button class="btn" id="importBtn">匯入備份</button><button class="btn primary" id="archiveReplayOpen" type="button">🧪 保全資料重新驗收</button><button class="btn primary" id="galNativeOpen">🌐 Gal AI 原生正史覆蓋</button><button class="btn primary" id="pilotArchiveGlobalOpen" type="button">📥 前輩考古單檔匯入</button></div></header>
+<nav aria-label="三大館區" class="actions topsp" style="margin-bottom:18px"><a class="btn primary" data-v6-nav href="./index.html" aria-current="page">輪迴檔案館</a><a class="btn" data-v6-nav href="../gal-archive-v6/people.html">歷代前輩記憶館</a><a class="btn" data-v6-nav href="../gal-archive-v6/index.html">聊心裡</a></nav>
+<div class="layout"><aside class="panel sidebar"><div class="sectionhead"><h2>世界觀</h2><button id="newWorld" class="btn small primary">＋新增</button></div><div id="worlds" class="worldlist"></div><button class="btn primary worldedit" id="editWorld">✎ 編輯目前世界觀</button><div class="divider"></div><div class="sectionhead"><h2>輪迴列表</h2><button id="newCycle" class="btn small primary">＋新增</button></div><input id="cycleSearch" class="search" placeholder="搜尋輪迴名稱或主角…"><label for="cycleSort" class="note" style="display:block;margin-top:12px">輪迴列表排序</label><select id="cycleSort" class="search" aria-label="輪迴列表排序"><option value="number-desc">輪迴數字：由大到小（預設）</option><option value="number-asc">輪迴數字：由小到大</option><option value="updated">最近修改優先</option></select><div id="cycles"></div><div class="divider"></div><div class="sectionhead"><h2>📚 交接稿</h2><button id="newHandover" type="button" class="btn small primary" title="新增交接對話">＋新增</button></div><p class="note">依目前世界觀分類；每個交接對話可上傳多份檔案。</p><button type="button" id="handoverSharedReviews" class="cycle handover-thread" style="width:100%;margin:4px 0 12px;text-align:left"><strong>💬 大家的評語（共用）</strong><span>這個世界觀只需貼一次，所有交接對話皆可閱讀</span></button><div id="handoverThreads" aria-live="polite"><p class="note">正在載入交接稿…</p></div><div class="actions topsp"><button type="button" class="btn small" id="handoverExport">備份此世界觀（.ghb）</button><button type="button" class="btn small" id="handoverImport">匯入交接稿備份</button><button type="button" class="btn small" id="handoverStorage">檢查本機儲存空間</button></div><p class="note" id="handoverStorageStatus" role="status"></p><input id="handoverImportFile" type="file" accept=".ghb,.json,application/json,application/octet-stream" hidden><p class="note">帳號專屬交接稿支援 .ghb 備份及新增式匯入；雲端同步與完整 .gab 尚未開放。</p></aside><main class="panel" id="content"><div class="empty"><strong>歡迎進入輪迴檔案館</strong>從左邊選擇世界觀，開始記錄故事。</div></main></div>
 <div class="modalback hidden" id="archiveImageModal" role="dialog" aria-modal="true" aria-label="查看訊息圖片"><div class="modal" style="max-width:96vw;width:1100px;max-height:96vh;text-align:center"><div class="actions" style="justify-content:flex-end"><button class="btn" id="archiveImageDownload" type="button">下載圖片</button><button class="btn" id="archiveImageClose" type="button">關閉</button></div><img id="archiveImageFull" alt="已附加的圖片" style="max-width:100%;max-height:76vh;object-fit:contain;border-radius:8px"><p class="note" id="archiveImageLabel"></p></div></div><div class="footer">資料預設保存在本機 IndexedDB。你可以下載整個網站（HTML）、匯出 JSON 備份；設定 Firebase 後可手動將私人資料同步到 Firestore。GitHub 公開的是網站程式，不是你的輪迴內容。</div></div>
 <div class="modalback hidden" id="modal"><div class="modal"><div class="sectionhead"><h2 id="modalTitle">新增輪迴</h2><button class="btn small" id="closeModal">關閉</button></div><label>輪迴名稱 *</label><input id="fieldTitle" maxlength="180" placeholder="例如：新輪迴名稱"><div class="formrow"><div><label>主角</label><input id="fieldHero" placeholder="例如：杜林"></div><div><label>伴侶／重要角色</label><input id="fieldPartner" placeholder="可空白"></div></div><label for="fieldManager">負責管理的副駕駛／前輩／後輩（可多人）</label><input id="fieldManager" maxlength="500" placeholder="可填一位或多位實際負責的副駕駛"><p class="note">以「、」或換行分隔，照接手順序填寫；每則歸檔紀錄只標示實際負責的其中一位。</p><div class="actions topsp"><button class="btn primary" id="saveCycle">儲存輪迴</button></div></div></div>
+<div class="modalback hidden" id="scopedImportModal" role="dialog" aria-modal="true" aria-labelledby="scopedImportTitle"><div class="modal"><div class="sectionhead"><h2 id="scopedImportTitle">帳號專屬備份匯入／核驗</h2><button class="btn small" id="scopedImportClose">關閉</button></div><p class="note">只新增缺少的輪迴及世界觀；完全一致的 ID 不重複匯入，內容不同的 ID 整批拒絕，不覆寫原件。V6 完整 .gab v2 在此可核驗；同帳號空庫還原／續行由專用保全工具執行。不支援直接匯入舊 .gab v1。</p><label for="scopedImportFile">選擇正史 JSON 或完整 .gab</label><input type="file" id="scopedImportFile" accept=".json,.gab,application/json,application/octet-stream"><label for="scopedBackupHash">另存的完整備份清冊 SHA-256（核驗 .gab 用，選填）</label><input id="scopedBackupHash" maxlength="64" autocomplete="off" spellcheck="false"><label for="scopedImportPaste">或貼上正史 JSON</label><textarea id="scopedImportPaste" class="tall"></textarea><p id="scopedImportStatus" role="status" aria-live="polite"></p><div class="actions"><button class="btn" id="scopedImportCheck">檢查備份</button><button class="btn primary" id="scopedImportApply" disabled>確認新增</button></div></div></div>
 <div class="modalback hidden" id="importModal" role="dialog" aria-modal="true" aria-labelledby="importTitle"><div class="modal"><div class="sectionhead"><h2 id="importTitle">匯入輪迴檔案館備份</h2><button class="btn small" id="closeImport">關閉</button></div><p class="note">支援完整 .gab（正史、交接稿、評語、附件）與原本正史 JSON；相同正史輪迴 ID 會更新，請先另存現有備份。</p><label for="importFile">選擇完整 .gab 或正史 JSON 備份</label><input type="file" id="importFile" accept=".gab,.json,application/json,application/octet-stream"><div class="divider"></div><label for="importPaste">也可以直接貼上 JSON</label><textarea id="importPaste" placeholder="把 JSON 備份全文貼在這裡…" style="min-height:140px"></textarea><p id="importStatus" role="status" aria-live="polite" style="white-space:pre-wrap;color:#d9ddff;font-size:.89rem">尚未選擇備份。</p><div class="actions topsp"><button class="btn primary" id="importConfirm">開始匯入</button><button class="btn" id="importCheck">檢查備份內容</button></div></div></div>
 <div class="modalback hidden" id="archiveReplayModal" role="dialog" aria-modal="true" aria-labelledby="archiveReplayTitle"><div class="modal" style="max-width:840px">
 <div class="sectionhead"><h2 id="archiveReplayTitle">🧪 保全資料重新驗收</h2><button class="btn small" id="archiveReplayClose" type="button">關閉</button></div>
@@ -156,6 +168,8 @@ input[type="datetime-local"]{display:block;max-width:320px;width:100%;color-sche
  <label class="checklabel" style="display:flex;gap:10px;align-items:start;margin:10px 0"><input type="checkbox" id="galNativeRecoveryConfirm" style="width:auto">我已親自核對 WHIF 第 1475、2269 則各有兩則連續玩家訊息；同意合併呈現，但明白現有保全沒有逐來源原文分界。</label>
 </div>
 <div class="actions topsp"><button class="btn primary" id="galNativePreview">🔎 核對來源與合併預覽（唯讀）</button><button class="btn danger" id="galNativeApply" disabled>📦 下載備份並覆蓋本機正史</button></div>
+<div class="actions"><button id="scopedNativeBackup" class="btn" disabled>先下載覆蓋前完整正史</button></div>
+<label class="checklabel"><input id="scopedNativeBackupSaved" type="checkbox" disabled> 我已將此次覆蓋前備份另存，並核對可讀取。</label>
 <label class="checklabel" style="margin:12px 0"><input type="checkbox" id="galNativeConfirmLostAccepted">我已核對全部已接事件；如果新掃描找不到舊事件，允許在備份後以 Gal AI 原始事件列表為準</label>
 <pre id="galNativeStatus" class="archivepreview" role="status" aria-live="polite" style="max-height:45vh;overflow:auto;white-space:pre-wrap;margin:12px 0">尚未讀取掃描檔；不會修改資料。</pre>
 </div></div>
@@ -295,8 +309,12 @@ const DB='gal-reincarnation-archive',STORE='cycles',WORLDSTORE='worlds';let worl
 const $=id=>document.getElementById(id),safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2);
 function notify(t){$('toast').textContent=t;$('toast').classList.remove('hidden');clearTimeout(notify.timer);notify.timer=setTimeout(()=>$('toast').classList.add('hidden'),2700)}
-function openDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB,2);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE,{keyPath:'id'});if(!req.result.objectStoreNames.contains(WORLDSTORE))req.result.createObjectStore(WORLDSTORE,{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-function operation(mode,payload,store=STORE){return new Promise((resolve,reject)=>{const tx=db.transaction(store,mode),os=tx.objectStore(store);let r;if(payload?.type==='put'&&store===STORE){const get=os.get(payload.item.id);get.onsuccess=()=>{const prior=get.result;if(prior?.specialReviews||payload.item.specialReviews)payload.item.specialReviews=archiveSpecialMerge(prior?.specialReviews,payload.item.specialReviews);archiveMergeExtras(payload.item,prior);r=os.put(payload.item)}}else if(payload?.type==='put')r=os.put(payload.item);else if(payload?.type==='delete')r=os.delete(payload.id);else r=os.getAll();tx.oncomplete=()=>{if(mode==='readwrite'&&!window.__archiveAutoApplyingCloud)window.dispatchEvent(new Event('archive:local-changed'));resolve(r?.result)};tx.onerror=()=>reject(tx.error)})}
+// D013A: never open the unbound legacy DB from the scoped main page.
+let archiveScopedLease=null,archiveScopedCanonical=null,archiveScopedDocDraft=null,archiveScopedDocBusy=false,archiveScopedCycleDraft=null,archiveScopedWorldDraft=null,archiveScopedSectionDraft=null,archiveScopedInline=null;
+function archiveScopedGuard(){if(!archiveScopedLease||document.documentElement.dataset.archiveAccount!=='ready')throw Error('主館帳號尚未確認');archiveScopedLease.guard();return archiveScopedCanonical}
+function archiveScopedReadable(){try{archiveScopedGuard();return true}catch(_){return false}}
+async function operation(mode,payload,store=STORE){const api=archiveScopedGuard();if(mode!=='readonly')throw Error('V6 舊版資料操作介面僅允許唯讀；請使用新版已驗收的編輯功能');return api.operation(mode,payload,store)}
+
 function parseCycleManagers(input){
   const values=Array.isArray(input)?input:[input||''],names=[];
   for(const v of values)for(const name0 of String(v||'').split(/[、，,;；\r\n]+/)){
@@ -338,8 +356,7 @@ function restoreArchiveScroll(state){
 }
 async function refresh(){
   const position=rememberArchiveScroll();
-  records=await operation('readonly');
-  let worlds=await operation('readonly',null,WORLDSTORE);
+  const api=archiveScopedGuard();const {cycles,worlds}=await api.snapshot();api.guard();archiveScopedGuard();records=cycles;
   worldDocs=Object.fromEntries(worlds.map(w=>[w.id,w]));
   WORLDS=worldsForRecords(worldDocs,records);
   if(!WORLDS.some(w=>w.id===world))world=WORLDS[0].id;
@@ -348,14 +365,14 @@ async function refresh(){
   requestAnimationFrame(()=>restoreArchiveScroll(position));
 }
 async function put(record){record.updatedAt=new Date().toISOString();await operation('readwrite',{type:'put',item:record});await refresh()}
-function current(){return records.find(r=>r.id===selected)}
+function current(){return archiveScopedReadable()?records.find(r=>r.id===selected):undefined}
 
 $('pilotArchiveGlobalOpen').onclick=()=>openPilotArchiveImport(current());
 function openPilotArchiveImport(record){
  const api=window.ArchivePilotImport;if(!api)return notify('副駕駛匯入模組尚未載入，請重新整理');
  if(document.getElementById('pilotArchiveImportDialog'))return;
  const dialog=document.createElement('dialog');dialog.id='pilotArchiveImportDialog';dialog.style.cssText='width:min(680px,94vw);max-height:85vh;overflow:auto;background:#202a41;color:#edf2ff;border:1px solid #64748b;border-radius:12px;padding:18px';
- dialog.innerHTML='<h2>前輩考古單檔匯入・自動定位輪迴</h2><p id="paiTarget"></p><p>選擇單一前輩考古匯入包，網站依世界觀、輪迴 ID、輪迴名稱自動找到目標；先核對來源與預覽，確認後備份安全合併。賭場、現實聊天及我拒絕的事件獨立保存；不改正史或已接事件。保留其他前輩、未綁定及舊來源資料。圖片仍僅有來源參照。</p><label>前輩考古單檔匯入包 JSON（或舊版整理 JSON）<input type="file" id="paiPack" accept=".json,application/json"></label><details><summary>舊版兩檔相容／複製輪迴綁定</summary><label>舊版整理檔才需另選原始聊天／離線整合候選／成功頂端補掃證據 JSON<input type="file" id="paiSource" accept=".json,application/json"></label><button class="btn" id="paiBinding">複製目前輪迴綁定</button></details><div class="actions"><button class="btn" id="paiPreview">核對來源與覆蓋預覽</button><button class="btn danger" id="paiApply" disabled>備份並安全合併</button><button class="btn" id="paiClose">關閉</button></div><pre id="paiStatus" style="white-space:pre-wrap;overflow-wrap:anywhere" role="status"></pre>';
+ dialog.innerHTML='<h2>前輩考古單檔匯入・自動定位輪迴</h2><p id="paiTarget"></p><p>選擇單一前輩考古匯入包，網站依世界觀、輪迴 ID、輪迴名稱自動找到目標；先核對來源與預覽，確認後備份安全合併。賭場、現實聊天及我拒絕的事件獨立保存；不改正史或已接事件。保留其他前輩、未綁定及舊來源資料。圖片仍僅有來源參照。</p><label>前輩考古單檔匯入包 JSON（或舊版整理 JSON）<input type="file" id="paiPack" accept=".json,application/json"></label><details id="paiV6Settings"><summary>V6 私人核定設定（新版單檔預覽）</summary><p>新版單檔內含原件及候選；另選獨立核定設定，避免由匯入檔自己核定自己。目前 V6 僅預覽，正式套用尚未開放。舊版匯入維持原操作。</p><label>私人核定設定 JSON<input type="file" id="paiV6Trust" accept=".json,application/json"></label></details><details><summary>舊版兩檔相容／複製輪迴綁定</summary><label>舊版整理檔才需另選原始聊天／離線整合候選／成功頂端補掃證據 JSON<input type="file" id="paiSource" accept=".json,application/json"></label><button class="btn" id="paiBinding">複製目前輪迴綁定</button></details><div class="actions"><button class="btn" id="paiPreview">核對來源與覆蓋預覽</button><button class="btn danger" id="paiApply" disabled>備份並安全合併</button><button class="btn" id="paiClose">關閉</button></div><pre id="paiStatus" style="white-space:pre-wrap;overflow-wrap:anywhere" role="status"></pre>';
  document.body.append(dialog);
  const get=id=>dialog.querySelector('#'+id),status=s=>get('paiStatus').textContent=s;
  get('paiTarget').textContent='目標：選擇檔案後自動定位';
@@ -363,12 +380,25 @@ function openPilotArchiveImport(record){
  const invalidate=()=>{preview=null;get('paiApply').disabled=true};
  const sameTarget=pack=>api.resolveTarget(records,pack);
  get('paiBinding').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(api.binding(current()||record||(()=>{throw Error('請先選一個輪迴以複製綁定')})()),null,2));status('已複製輪迴綁定')}catch(e){status(e.message)}};
+ get('paiV6Trust').onchange=()=>{invalidate();status('私人核定已變更，請重新預覽')};
  get('paiSource').onchange=()=>{invalidate();status('來源已變更，請重新預覽')};
  get('paiPack').onchange=()=>{invalidate();get('paiTarget').textContent='目標：正在核對';if(get('paiPack').files[0])get('paiPreview').click()};
- async function readFile(id){const f=get(id).files[0];if(!f||f.size>100*1024*1024)throw Error('請選擇不超過100 MiB 的 JSON');const bytes=await f.arrayBuffer();return {data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join(''),file:f}}
+ async function readFile(id,max=100*1024*1024){const f=get(id).files[0];if(!f||f.size>max)throw Error('請選擇有效 JSON，大小上限 '+(max/1048576)+' MiB');const bytes=await f.arrayBuffer();return {data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join(''),file:f}}
  function showCounts(p){const c=p.counts;const extra=Object.entries(c.extra||{}).map(([k,v])=>({casinoLogs:'賭場',realChatLogs:'現實聊天',rejectedEvents:'我拒絕的事件'}[k]+': '+v.before+' → '+v.after+' 則（新增 '+v.added+'）')).join('\n');return (extra?extra+'\n':'')+(p.sourceEvidence?.joined?'頂端補掃整合候選 '+p.sourceCount+' 個顯示單元（局部取證 '+p.sourceEvidence.localCount+' 筆；隔離複合 '+p.sourceEvidence.isolated+' 筆）\n非正式完整正史；原始檔 SHA-256 不變，僅核對內部拼接證據，底本仍須獨立驗證。\n':'來源 '+p.sourceCount+' 則（'+p.sourceStatus+'）')+'\n副駕駛聊天：'+c.pilotBefore+' → '+c.pilotAfter+' 則\n10題：'+c.quizBefore+' → '+c.quizAfter+' 則\n彩蛋：'+c.eggsBefore+' → '+c.eggsAfter+' 字（'+c.eggCount+' 項）\n附件參照 '+p.attachments+' 個；不代表已取得圖片原檔。\n保留舊副駕駛 '+p.merge.pilot.preserved+' 則，新增 '+p.merge.pilot.added+' 則；10題保留 '+p.merge.quiz.preserved+' 則，新增 '+p.merge.quiz.added+' 則。'+(p.merge.quizMissing?'\n未找到10題：原紀錄不動。':'')+'\n未綁定舊紀錄不刪除，可能重複；請核對後合併。'+((p.merge.pilot.retainedEarlierDigest+p.merge.quiz.retainedEarlierDigest)>0?'\n舊版雜湊相異但來源、角色、管理者與正文完全相同：副駕駛 '+p.merge.pilot.retainedEarlierDigest+' 則、10題 '+p.merge.quiz.retainedEarlierDigest+' 則；原紀錄與舊來源資訊原樣保留，不覆寫。':'')+''}
  get('paiPreview').onclick=async()=>{if(busy)return;busy=true;invalidate();try{
-  const b=await readFile('paiPack');let a,pack;
+  const b=await readFile('paiPack',256*1024*1024);let a,pack;
+  const v6=window.GalArchiveV6CycleBridge;
+  if(b.data.format==='gal-archive-v6-cycle-review-bundle'){
+   if(!v6)throw Error('V6 核對模組尚未載入');
+   if(!get('paiV6Trust').files.length){get('paiV6Settings').open=true;throw Error('請先選擇獨立私人核定設定，再按核對預覽')}
+   const trust=await readFile('paiV6Trust',8*1024*1024),snapshot=JSON.stringify(records),p=await v6.previewBundle({records,bundle:b.data,trust:trust.data});
+   if(get('paiPack').files[0]!==b.file||get('paiV6Trust').files[0]!==trust.file||JSON.stringify(records)!==snapshot)throw Error('檔案或輪迴資料已變更，請重新核對');
+   const labels={pilotMessages:'副駕駛聊天',quizLogs:'10題',casinoLogs:'賭場',realChatLogs:'現實聊天',rejectedEvents:'我拒絕的事件',easterEggs:'這輪彩蛋'};
+   get('paiTarget').textContent='自動定位 '+p.changes.length+' 個既有輪迴';
+   status('V6 原件與核定候選通過・僅預覽，尚未寫入。\\n'+p.changes.map(x=>x.target.cycleTitle+'｜'+x.target.worldKey+'\\n'+Object.entries(x.counts).map(([k,c])=>labels[k]+'：新增 '+c.added+'，相同 '+c.unchanged+(k==='easterEggs'?' 項研究群組':' 則')).join('\\n')).join('\\n\\n')+'\\n\\n完整對話、開場、事件及其他欄位不變。正式套用尚未開放。');
+   return;
+  }
+  if(b.file.size>100*1024*1024)throw Error('舊版匯入包超過100 MiB');
   if(b.data.format===api.BUNDLE){const q=api.unpack(b.data),bytes=new TextEncoder().encode(q.sourceText);const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');a={data:q.source,sha,file:null};pack=q.pack}
   else{a=await readFile('paiSource');pack=b.data}
   const r=sameTarget(pack),p=api.plan(r,a.data,pack,a.sha);
@@ -429,7 +459,7 @@ function archiveCompareCycleList(a,b){
  return (b.updatedAt||'').localeCompare(a.updatedAt||'')||(a.title||'').localeCompare(b.title||'','zh-Hant');
 }
 
-function renderSide(){$('worlds').innerHTML=WORLDS.map(w=>`<button class="world ${w.id===world?'active':''}" data-world="${safe(w.id)}"><span>${safe(w.name)}</span><span class="number">${records.filter(r=>r.world===w.id).length} 輪</span></button>`).join('');$('newCycle').disabled=false;$('editWorld').disabled=false;$('cycleSort').value=cycleSortMode;let q=$('cycleSearch').value.trim().toLowerCase();let rows=records.filter(r=>r.world===world&&[r.title,r.hero,r.partner,cycleManagerLabel(r),r.number].join(' ').toLowerCase().includes(q)).sort(archiveCompareCycleList);$('cycles').innerHTML=rows.length?rows.map(r=>`<button class="cycle ${selected===r.id&&!window.ArchiveHandover?.isActive(world)?'active':''}" data-cycle="${safe(r.id)}">${safe(r.title)}<span>${safe([r.hero,cycleManagerLabel(r)&&"管理："+cycleManagerLabel(r)].filter(Boolean).join(" · "))}　${archiveCompleteMessageCount(r)} 則完整對話（含已接事件） · ${(r.pilotMessages||[]).length} 則副駕駛聊天</span></button>`).join(''):'<p class="note">這裡還沒有符合條件的輪迴。</p>';window.ArchiveHandover?.renderList(world)}
+function renderSide(){if(!archiveScopedReadable())return;$('worlds').innerHTML=WORLDS.map(w=>`<button class="world ${w.id===world?'active':''}" data-world="${safe(w.id)}"><span>${safe(w.name)}</span><span class="number">${records.filter(r=>r.world===w.id).length} 輪</span></button>`).join('');$('newCycle').disabled=false;$('editWorld').disabled=false;$('cycleSort').value=cycleSortMode;let q=$('cycleSearch').value.trim().toLowerCase();let rows=records.filter(r=>r.world===world&&[r.title,r.hero,r.partner,cycleManagerLabel(r),r.number].join(' ').toLowerCase().includes(q)).sort(archiveCompareCycleList);$('cycles').innerHTML=rows.length?rows.map(r=>`<button class="cycle ${selected===r.id&&!window.ArchiveHandover?.isActive(world)?'active':''}" data-cycle="${safe(r.id)}">${safe(r.title)}<span>${safe([r.hero,cycleManagerLabel(r)&&"管理："+cycleManagerLabel(r)].filter(Boolean).join(" · "))}　${archiveCompleteMessageCount(r)} 則完整對話（含已接事件） · ${(r.pilotMessages||[]).length} 則副駕駛聊天</span></button>`).join(''):'<p class="note">這裡還沒有符合條件的輪迴。</p>';window.ArchiveHandover?.renderList(world)}
 window.ArchiveHandoverBridge={worldId:()=>world,worldName:id=>WORLDS.find(w=>w.id===id)?.name||id,rerender:()=>{renderSide();renderContent()}};
 
 window.ArchiveObservatoryBridge={
@@ -463,7 +493,7 @@ window.ArchiveObservatoryBridge={
  }
 };
 
-function renderContent(){if(window.ArchiveHandover?.isActive(world)){window.ArchiveHandover.renderActive(world);return}const r=current();if(!r){$('content').innerHTML=`<div class="empty"><strong>${safe(WORLDS.find(w=>w.id===world)?.name||'')}</strong>先點左側「編輯目前世界觀」填入作品共用設定，或新增輪迴。</div>`;return}let tabs=[['chat','完整對話'],['events','事件簿'],['pilotChat','副駕駛聊天'],['casinoLogs','賭場'],['realChatLogs','現實聊天'],['rejectedEvents','我拒絕的事件'],['gptReview','GPT 評語與總結'],['relationships','角色關係圖鑑'],['opening','輪迴開場'],['lore','世界觀（唯讀）'],['notes','補充筆記'],['quiz','10題'],['changes','與皮卡修改記錄'],['personality','人格設定'],['easterEggs','這輪彩蛋'],['copilot','副駕駛閱讀']];$('content').innerHTML=`<div class="sectionhead"><div><div class="sub">${safe(WORLDS.find(w=>w.id===r.world).name)}</div><h2>${safe(r.title)}</h2><div class="stat">${safe([r.hero&&'主角：'+r.hero,r.partner&&'重要角色：'+r.partner,cycleManagerLabel(r)&&'負責副駕駛：'+cycleManagerLabel(r)].filter(Boolean).join(' ／ '))}</div></div><div class="actions"><button class="btn small" id="copyCycleId">複製輪迴 ID</button><button class="btn small" id="copyScanBinding">複製完整掃描綁定</button><button class="btn primary small" id="pilotArchiveImport">📥 匯入副駕駛整理 JSON</button><button class="btn small" id="editCycle">編輯資料</button><button class="btn small danger" id="deleteCycle">刪除輪迴</button></div></div><div class="tabs">${tabs.map(([id,name])=>`<button class="tab ${id===tab?'active':''}" data-tab="${id}">${name}</button>`).join('')}</div><div id="tabBody"></div>`;renderTab(r)}
+function renderContent(){if(!archiveScopedReadable())return;archiveScopedDocDraft=null;archiveScopedWorldDraft=null;archiveScopedSectionDraft=null;archiveScopedInline=null;if(window.ArchiveHandover?.isActive(world)){window.ArchiveHandover.renderActive(world);return}const r=current();if(!r){$('content').innerHTML=`<div class="empty"><strong>${safe(WORLDS.find(w=>w.id===world)?.name||'')}</strong>先點左側「編輯目前世界觀」填入作品共用設定，或新增輪迴。</div>`;return}let tabs=[['chat','完整對話'],['events','事件簿'],['pilotChat','副駕駛聊天'],['casinoLogs','賭場'],['realChatLogs','現實聊天'],['rejectedEvents','我拒絕的事件'],['gptReview','GPT 評語與總結'],['relationships','角色關係圖鑑'],['opening','輪迴開場'],['lore','世界觀（唯讀）'],['notes','補充筆記'],['quiz','10題'],['changes','與皮卡修改記錄'],['personality','人格設定'],['easterEggs','這輪彩蛋'],['copilot','副駕駛閱讀']];$('content').innerHTML=`<div class="sectionhead"><div><div class="sub">${safe(WORLDS.find(w=>w.id===r.world).name)}</div><h2>${safe(r.title)}</h2><div class="stat">${safe([r.hero&&'主角：'+r.hero,r.partner&&'重要角色：'+r.partner,cycleManagerLabel(r)&&'負責副駕駛：'+cycleManagerLabel(r)].filter(Boolean).join(' ／ '))}</div></div><div class="actions"><button class="btn small" id="copyCycleId">複製輪迴 ID</button><button class="btn small" id="copyScanBinding">複製完整掃描綁定</button><button class="btn primary small" id="pilotArchiveImport">📥 匯入副駕駛整理 JSON</button><button class="btn small" id="editCycle">編輯資料</button><button class="btn small danger" id="deleteCycle">刪除輪迴</button></div></div><div class="tabs">${tabs.map(([id,name])=>`<button class="tab ${id===tab?'active':''}" data-tab="${id}">${name}</button>`).join('')}</div><div id="tabBody"></div>`;renderTab(r);archiveScopedBindDocument(r);archiveScopedBindSection(r)}
 function renderTab(r){if(['casinoLogs','realChatLogs','rejectedEvents'].includes(tab))return renderPredecessorSection(r,tab);if(tab==='gptReview')return renderArchiveExtras(r,'gptEvaluations');if(tab==='relationships')return renderArchiveExtras(r,'characterRelations');if(tab==='chat'){renderChat(r);mountArchiveComposerImages();return}if(tab==='events'){renderEvents(r);mountArchiveComposerImages();return}if(tab==='pilotChat'){renderPilotChat(r);mountArchiveComposerImages();return}if(tab==='quiz'||tab==='changes'){renderLog(r,tab);mountArchiveComposerImages();return}if(tab==='copilot')return renderCopilot(r);if(tab==='lore')return renderReadOnlyWorld(r);if(tab==='notes')return renderNotesSections(r);let names={opening:['輪迴開場','保存最初的角色、時間、地點、開場文字與設定。'],lore:['世界觀設定','可以寫規則、角色設定、能力、人物關係、重要限制。'],notes:['補充筆記','正史摘要、重大事件、前輩交接、尚待確認事項等。'],personality:['人格設定','記錄主角人格、個性、言行、心理、重要人際關係與本輪差異。'],easterEggs:['這輪彩蛋','記錄這輪彩蛋、伏筆、出處、對應原作與確認結果。']};let [title,hint]=names[tab];$('tabBody').innerHTML=`<h3>${title}</h3><p class="note">${hint}</p><textarea id="docEditor" class="tall" placeholder="在這裡貼入完整內容…">${safe(r[tab]||'')}</textarea><div class="actions topsp"><button id="saveDoc" class="btn primary">儲存${title}</button><button id="copyDoc" class="btn">複製文字</button></div>`}
 
 function archiveExtraRows(rows){
@@ -1174,6 +1204,7 @@ function archiveComposerTextId(){
   return {chat:'messageInput',pilotChat:'pilotInput',quiz:'logInput',changes:'logInput',events:'eventInput'}[tab]||null;
 }
 function mountArchiveComposerImages(){
+  if(window.ArchiveScopedReadOnly)return; // No hidden paste/drop handlers during text-only stage.
   const inputId=archiveComposerTextId(),textarea=inputId&&$(inputId);
   if(!textarea)return;
   const existing=$('archiveComposeImages');if(existing)existing.remove();
@@ -1255,18 +1286,21 @@ async function archiveAddSavedMessageFiles(section,index,files,record){
   }finally{busyArchiveImages.delete(key)}
 }
 function archiveImageViewer(image){
+  const api=window.ArchiveScopedReadOnly?archiveScopedGuard():null;api?.guard();
   if(!image||!archiveSafeImages({images:[image]}).length)return;
   $('archiveImageFull').src=image.data;
   $('archiveImageLabel').textContent=image.name||'訊息圖片';
   $('archiveImageModal').classList.remove('hidden');
   $('archiveImageDownload').onclick=()=>{
+    if(api){try{if(api!==archiveScopedGuard())return;api.guard()}catch(_){return}}
     const a=document.createElement('a');a.href=image.data;
-    a.download=(image.name||'輪迴圖片').replace(/\.[^.]+$/,'')+'.'+(image.mime==='image/jpeg'?'jpg':'webp');
+    const mime=image.data.match(/^data:image\/(webp|png|jpeg|gif);/i)?.[1]?.toLowerCase()||'webp';
+    a.download=(image.name||'輪迴圖片').replace(/\.[^.]+$/,'')+'.'+(mime==='jpeg'?'jpg':mime);
     a.click();
   };
 }
 function archiveCloseImageViewer(){
-  $('archiveImageModal').classList.add('hidden');$('archiveImageFull').removeAttribute('src');
+  $('archiveImageModal').classList.add('hidden');$('archiveImageFull').removeAttribute('src');$('archiveImageLabel').replaceChildren();$('archiveImageDownload').onclick=null;
 }
 $('archiveImageClose').onclick=archiveCloseImageViewer;
 $('archiveImageModal').addEventListener('click',e=>{if(e.target===$('archiveImageModal'))archiveCloseImageViewer()});
@@ -2744,14 +2778,605 @@ $('importConfirm').onclick=async()=>{
 };
 let archiveLocalResolve,archiveLocalReject;
 const archiveLocalLoaded=new Promise((resolve,reject)=>{archiveLocalResolve=resolve;archiveLocalReject=reject});
-(async()=>{try{db=await openDB();await refresh();archiveLocalResolve();window.dispatchEvent(new Event('archive:local-ready'))}catch(err){archiveLocalReject(err);$('content').innerHTML='<div class="empty">無法使用瀏覽器資料庫，請檢查網站儲存權限。</div>';console.error(err)}})();
+// Account-scoped startup is driven exclusively by the authenticated observer.
+let archiveScopedImportDraft=null,archiveScopedBackupReceipt=null,archiveScopedNativeDraft=null;const archiveScopedDownloadUrls=new Set();
+function archiveScopedClear(){
+ archiveScopedNativeDraft=null;galNativeLoaded=galNativePlan=galNativeDiagLoaded=galNativeEffectiveLoaded=null;$('galNativeStatus')?.replaceChildren();
+ archiveScopedImportDraft=null;archiveScopedBackupReceipt=null;$('scopedBackupStatus')?.replaceChildren();$('scopedBackupReceiptDownload')?.classList.add('hidden');for(const u of archiveScopedDownloadUrls)URL.revokeObjectURL(u);archiveScopedDownloadUrls.clear();$('scopedImportStatus')?.replaceChildren();
+ document.documentElement.dataset.archiveAccount='locked';window.ArchiveTimeMachine?.clearScope?.();window.ArchiveHandover?.clearScoped?.();
+ archiveScopedLease=null;archiveScopedCanonical=null;archiveScopedDocDraft=null;archiveScopedDocBusy=false;archiveScopedCycleDraft=null;archiveScopedWorldDraft=null;archiveScopedSectionDraft=null;archiveScopedInline=null;editCycleId=null;records=[];worldDocs={};WORLDS=worldsForRecords({},[]);selected=null;world='sentinel';tab='chat';
+ for(const id of ['worlds','cycles','content','handoverThreads'])$(id)?.replaceChildren();
+ for(const node of document.querySelectorAll('body input:not(#archiveAccountGate input),body textarea')){if(node.type==='checkbox'||node.type==='radio')node.checked=false;else node.value=''}
+ for(const node of document.querySelectorAll('.modalback'))node.classList.add('hidden');
+ for(const node of document.querySelectorAll('dialog')){if(node.open)node.close();node.remove()}
+ $('archiveImageFull')?.removeAttribute('src');$('archiveImageLabel')?.replaceChildren();$('archiveImageDownload').onclick=null;stagedArchiveImages.clear();busyArchiveImages.clear();
+}
+async function archiveScopedStart(){
+ const status=$('archiveAccountStatus'),login=$('archiveAccountLogin'),logout=$('archiveAccountLogout');
+ let auth=null,controller=null,pinned=null,unsub=null,dead=false;
+ const fail=e=>{archiveScopedClear();status.textContent='主館已鎖定：'+String(e?.message||e)};
+ try{
+  if(!window.GalArchiveV6AccountLocal||!window.firebase?.auth)throw Error('帳號驗證模組無法載入');
+  const app=firebase.apps[0]||firebase.initializeApp(firebaseConfig);auth=app.auth();
+  controller=GalArchiveV6AccountLocal.createLifecycle({idb:indexedDB,currentUid:()=>auth.currentUser?.uid||null,onClear:reason=>{archiveScopedClear();if(reason==='migration')status.textContent='此帳號正在遷移，主館畫面已清除。完成後請重新載入。'},onError:fail,onReady:(lease,data)=>{
+   archiveScopedLease=lease;archiveScopedCanonical=GalArchiveV6AccountLocal.canonical(lease,{mergeCycle:(item,prior)=>{if(prior?.specialReviews||item.specialReviews)item.specialReviews=archiveSpecialMerge(prior?.specialReviews,item.specialReviews);archiveMergeExtras(item,prior)}});
+   records=data.cycles;worldDocs=Object.fromEntries(data.worlds.map(w=>[w.id,w]));WORLDS=worldsForRecords(worldDocs,records);world=WORLDS[0]?.id||'sentinel';selected=records.find(r=>r.world===world)?.id||null;
+   document.documentElement.dataset.archiveAccount='ready';void window.ArchiveHandover?.activateScoped(lease).catch(e=>{if(archiveScopedReadable())notify('交接稿載入停止：'+e.message)});
+   renderSide();renderContent();status.textContent='已登入：'+(auth.currentUser?.email||'Google 帳號')+'。目前只使用本帳號的專屬本機館藏；舊庫不會自動讀取。雲端同步與離線館藏尚未開放。';
+   archiveLocalResolve();window.dispatchEvent(new Event('archive:local-ready'));
+  }});
+  login.onclick=async()=>{try{login.disabled=true;const p=new firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});await auth.signInWithPopup(p)}catch(e){status.textContent='登入失敗：'+e.message}finally{if(!dead)login.disabled=false}};
+  logout.onclick=async()=>{controller.lock();try{await auth.signOut()}catch(e){fail(e)}};
+  try{await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)}catch(e){console.warn('登入保持設定：',e)}
+  unsub=auth.onAuthStateChanged(user=>{
+   if(dead)return;
+   const uid=user?.uid||null;
+   if(pinned!==null&&pinned!==uid){dead=true;controller.dispose();login.disabled=true;logout.disabled=true;status.textContent='帳號已切換，正在重新載入隔離工作階段。';setTimeout(()=>location.reload(),0);return}
+   if(uid)pinned=uid;
+   login.disabled=!!uid;logout.disabled=!uid;
+   if(!uid)status.textContent='請先 Google 登入。未登入時不開啟任何正史資料庫。';
+   controller.observe(uid).catch(e=>{if(!dead&&auth.currentUser?.uid===uid)fail(e)});
+  },e=>{controller.lock();fail(e)});
+  window.addEventListener('pagehide',()=>{dead=true;unsub?.();controller.dispose()},{once:true});
+  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+ }catch(e){controller?.lock();fail(e)}
+}
+// A small, explicit write allowlist. No legacy mutation handler is enabled.
+const archiveScopedTextSections=new Set(['opening','personality','easterEggs']);
+function archiveScopedBindDocument(record){
+ archiveScopedDocDraft=null;
+ const editor=$('docEditor'),button=$('saveDoc');
+ if(!editor||!button)return;
+ if(!archiveScopedTextSections.has(tab)){editor.readOnly=true;button.disabled=true;return}
+ const api=archiveScopedGuard();
+ archiveScopedDocDraft={api,record:structuredClone(record),section:tab,editor,button};
+ editor.readOnly=false;button.disabled=archiveScopedDocBusy;
+}
+async function archiveScopedSaveDocument(){
+ const draft=archiveScopedDocDraft;
+ if(archiveScopedDocBusy||!draft)return;
+ const {api,record,section,editor,button}=draft;
+ try{
+  if(api!==archiveScopedGuard()||!archiveScopedTextSections.has(section)||tab!==section||selected!==record.id||!editor.isConnected)throw Error('編輯畫面已過期，請重新開啟');
+  api.guard();const value=editor.value;
+  if(value===String(record[section]||'')){notify('內容沒有變更');return}
+  archiveScopedDocBusy=true;button.disabled=true;editor.readOnly=true;
+  const next={...record,[section]:value,updatedAt:new Date(Math.max(Date.now(),(Date.parse(record.updatedAt)||0)+1)).toISOString()};
+  await api.comparePut('cycles',next,record);
+  api.guard();if(api!==archiveScopedGuard())return;
+  await refresh();api.guard();
+  notify('內容已儲存（帳號專屬本機）');
+ }catch(e){
+  if(archiveScopedReadable()&&archiveScopedCanonical===api)notify('儲存停止：'+String(e.message||e));
+ }finally{
+  if(archiveScopedCanonical===api){archiveScopedDocBusy=false;const live=archiveScopedDocDraft;if(live){live.button.disabled=false;live.editor.readOnly=false}}
+ }
+}
+// Dedicated scoped metadata editor; never calls legacy write handlers.
+function archiveScopedOpenCycle(record){
+ const api=archiveScopedGuard();
+ archiveScopedCycleDraft={api,world,record:record?structuredClone(record):null};
+ showModal(record);
+}
+function archiveScopedCloseCycle(){
+ archiveScopedCycleDraft=null;editCycleId=null;$('modal').classList.add('hidden');
+}
+async function archiveScopedMutation(api,work,after){
+ if(archiveScopedDocBusy)return;
+ try{
+  if(api!==archiveScopedGuard())throw Error('帳號已變更');
+  archiveScopedDocBusy=true;
+  await work();api.guard();if(api!==archiveScopedGuard())return;
+  after?.();await refresh();api.guard();notify('資料已儲存（帳號專屬本機）');
+ }catch(e){if(archiveScopedReadable()&&archiveScopedCanonical===api)notify('儲存停止：'+String(e.message||e))}
+ finally{if(archiveScopedCanonical===api)archiveScopedDocBusy=false}
+}
+async function archiveScopedSaveCycle(){
+ const draft=archiveScopedCycleDraft;if(!draft||archiveScopedDocBusy)return;
+ const {api,record,world:target}=draft;
+ if(world!==target||$('modal').classList.contains('hidden'))return;
+ const title=$('fieldTitle').value.trim(),managerNames=parseCycleManagers($('fieldManager').value);
+ if(!title||title.length>180)return notify('請填入 1～180 字輪迴名稱');
+ const stamp=new Date(Math.max(Date.now(),(Date.parse(record?.updatedAt)||0)+1)).toISOString();
+ const next={...(record||{id:uid(),world:target,opening:'',lore:'',notes:'',noteSections:[],personality:'',easterEggs:'',messages:[],events:[],pilotMessages:[],quizLogs:[],changeLogs:[],casinoLogs:[],realChatLogs:[],rejectedEvents:[],managers:{quiz:'',changes:''},createdAt:stamp}),title,hero:$('fieldHero').value.trim(),partner:$('fieldPartner').value.trim(),manager:managerNames.join('、'),managerNames,updatedAt:stamp};
+ await archiveScopedMutation(api,()=>api.comparePut('cycles',next,record||undefined),()=>{world=target;selected=next.id;tab='chat';archiveScopedCloseCycle()});
+}
+async function archiveScopedNewWorld(){
+ const api=archiveScopedGuard(),name=prompt('請輸入新世界觀名稱：');if(name===null)return;
+ const trimmed=name.trim();if(!trimmed||trimmed.length>150)return notify('世界觀名稱長度須為 1～150 字');
+ const id='world-'+uid(),next={id,name:trimmed,text:'',updatedAt:new Date().toISOString()};
+ await archiveScopedMutation(api,()=>api.comparePut('worlds',next,undefined),()=>{world=id;selected=null;tab='chat'});
+}
+function archiveScopedOpenWorld(){
+ const api=archiveScopedGuard();archiveScopedDocDraft=null;archiveScopedSectionDraft=null;
+ archiveScopedWorldDraft={api,id:world,record:structuredClone(worldDocs[world]),name:WORLDS.find(w=>w.id===world)?.name||world};
+ renderWorldEditor();
+}
+async function archiveScopedSaveWorld(rename){
+ const draft=archiveScopedWorldDraft;if(!draft||draft.id!==world||archiveScopedDocBusy)return;
+ const {api,id,record}=draft;let name=draft.name;
+ if(rename){const answer=prompt('世界觀新名稱：',name);if(answer===null)return;name=answer.trim();if(!name||name.length>150)return notify('請填入 1～150 字的名稱')}
+ const text=$('worldEditor')?.value;if(typeof text!=='string')return;
+ const next={...record,id,name,text,updatedAt:new Date(Math.max(Date.now(),(Date.parse(record?.updatedAt)||0)+1)).toISOString()};
+ await archiveScopedMutation(api,()=>api.comparePut('worlds',next,record));
+}
+// Text-only append and note editing; original image/attachment/bulk pathways remain off.
+const archiveScopedSections={chat:{key:'messages',input:'messageInput',time:'messageSourceTime',add:'addMessage',role:'speaker'},pilotChat:{key:'pilotMessages',input:'pilotInput',time:'pilotSourceTime',add:'addPilotMessage',role:'pilotspeaker'},quiz:{key:'quizLogs',input:'logInput',add:'addLog',role:'logspeaker'},changes:{key:'changeLogs',input:'logInput',add:'addLog',role:'logspeaker'},events:{key:'events',input:'eventInput',time:'eventSourceTime',add:'addEvent'}};
+function archiveScopedBindSection(record){
+ archiveScopedSectionDraft=(archiveScopedSections[tab]||tab==='notes')?{api:archiveScopedGuard(),record:structuredClone(record),section:tab,images:[]}:null;
+ const cfg=archiveScopedSections[tab];if(cfg)archiveScopedMountImages(archiveScopedSectionDraft,$(cfg.input),false);
+}
+
+function archiveScopedImageActive(d){
+ return !!d&&archiveScopedReadable()&&d.api===archiveScopedCanonical&&d.record.id===selected&&d.section===tab&&(d===archiveScopedInline||(!archiveScopedInline&&d===archiveScopedSectionDraft))&&d.imageZone?.isConnected
+}
+function archiveScopedPaintImages(d){
+ if(!archiveScopedImageActive(d))return;
+ const host=d.imageZone.querySelector('[data-scoped-image-list]');host.replaceChildren();
+ // Keep raw array indices: filtered display order is not a deletion identity.
+ if(d.removedImageIndices){
+  const original=Array.isArray(d.item.images)?d.item.images:[];
+  original.forEach((im,i)=>{
+   if(!archiveSafeImages({images:[im]}).length)return;
+   const removed=d.removedImageIndices.has(i),tile=document.createElement('div');tile.className='archive-image-tile';
+   const img=document.createElement('img');img.src=im.data;img.alt=im.name||'原有圖片';img.style.maxWidth='100px';img.style.maxHeight='90px';img.style.opacity=removed?'.35':'1';
+   const label=document.createElement('span');label.textContent=(im.name||'原有圖片')+(removed?'（待移除）':'（已儲存）');
+   const toggle=document.createElement('button');toggle.type='button';toggle.className='btn small';toggle.dataset.scopedImageToggle=String(i);toggle.textContent=removed?'撤銷移除':'標記移除（儲存後生效）';
+   tile.append(img,label,toggle);host.append(tile)
+  });
+ }
+ d.images.forEach((im,i)=>{const tile=document.createElement('div');tile.className='archive-image-tile';const img=document.createElement('img');img.src=im.data;img.alt=im.name;img.style.maxWidth='100px';img.style.maxHeight='90px';const label=document.createElement('span');label.textContent=im.name;const remove=document.createElement('button');remove.type='button';remove.className='btn small';remove.dataset.scopedImageRemove=String(i);remove.textContent='移除待送圖片';tile.append(img,label,remove);host.append(tile)});
+ d.imageZone.querySelector('[data-scoped-image-count]').textContent='新增圖片 '+d.images.length+' 張；原有圖片 '+(d.originalImageCount||0)+' 張'+(d.removedImageIndices?.size?'，待移除 '+d.removedImageIndices.size+' 張':'（不變）');
+}
+function archiveScopedMountImages(d,textarea,inline){
+ if(!d||!textarea)return;
+ const zone=document.createElement('div');zone.id=inline?'archiveScopedInlineImages':'archiveComposeImages';zone.className='archive-attachment-zone';
+ const count=document.createElement('strong');count.dataset.scopedImageCount='1';
+ const list=document.createElement('div');list.className='archive-attachments';list.dataset.scopedImageList='1';
+ const file=document.createElement('input');file.type='file';file.multiple=true;file.accept='image/png,image/jpeg,image/webp,image/gif';file.dataset.scopedImageFile='1';file.setAttribute('aria-label','選擇新增圖片');
+ const note=document.createElement('p');note.className='note';note.textContent='每則最多 8 張；新增圖片依原功能壓縮為 WebP 或 JPEG（非原始檔保全）。離開編輯畫面將放棄未送出圖片及待移除標記。未辨識的原圖片資料不提供移除。';
+ zone.append(count,list,file,note);textarea.parentNode.insertBefore(zone,textarea);d.imageZone=zone;d.imageFile=file;
+ file.addEventListener('change',e=>{e.stopImmediatePropagation();const files=Array.from(file.files||[]);file.value='';if(files.length)void archiveScopedAddImages(d,files)});
+ archiveScopedPaintImages(d)
+}
+async function archiveScopedAddImages(d,files){
+ if(!archiveScopedImageActive(d)||archiveScopedDocBusy)return;
+ const api=d.api;archiveScopedDocBusy=true;d.imageFile.disabled=true;
+ try{
+  api.guard();if((d.originalImageCount||0)-(d.removedImageIndices?.size||0)+d.images.length+files.length>ARCHIVE_IMAGE_LIMIT)throw Error('每則最多 8 張圖片');
+  const converted=[];for(const file of files){api.guard();if(!archiveScopedImageActive(d))throw Error('畫面已切換');converted.push(await archiveConvertImage(file));api.guard()}
+  if(!archiveScopedImageActive(d))return;d.images.push(...converted);archiveScopedPaintImages(d);
+ }catch(e){if(archiveScopedImageActive(d))notify('加入圖片停止：'+String(e.message||e))}
+ finally{if(archiveScopedCanonical===api){archiveScopedDocBusy=false;d.imageFile.disabled=false}}
+}
+
+// Scoped bulk draft belongs to the rendered record, never the legacy global smartDraft.
+function archiveScopedBulkConfig(d){
+ if(d?.section==='chat')return {box:'bulkBox',input:'bulkInput',preview:'bulkPreview',host:'bulkItems',key:'messages'};
+ if(['quiz','changes'].includes(d?.section))return {box:'logBulkBox',input:'logBulkInput',preview:'logBulkPreview',host:'scopedLogBulkItems',key:archiveScopedSections[d.section].key};
+ return null
+}
+function archiveScopedBulkHost(c){
+ let host=$(c.host);if(!host){host=document.createElement('div');host.id=c.host;host.className='smartpreview';$(c.box).append(host)}return host
+}
+function archiveScopedBulkRender(d,c){
+ const host=archiveScopedBulkHost(c);host.replaceChildren();const rows=d.bulk?.rows||[];
+ $(c.preview).textContent='已預覽 '+rows.length+' 則。請逐則核對說話者、分界及內容；原文中的冒號也可能被辨識為說話者。修改原始輸入後須重新預覽。';
+ rows.forEach((m,i)=>{
+  const card=document.createElement('div');card.className='smartitem '+m.role;
+  const label=document.createElement('strong');label.textContent='#'+(i+1)+' '+(m.why||'請人工確認');
+  const field=(name,kind,value)=>{const el=document.createElement(kind==='role'?'select':kind==='text'?'textarea':'input');if(kind==='role')for(const [v,n] of [['me','皮卡（右）'],['ai','AI／負責人（左）']]){const o=document.createElement('option');o.value=v;o.textContent=n;el.append(o)}else if(kind==='time')el.type='datetime-local';el.value=value||'';el.dataset.scopedBulkField=name;el.dataset.bulkIndex=String(i);el.setAttribute('aria-label','第 '+(i+1)+' 則 '+name);card.append(el);return el};
+  card.append(label);field('role','role',m.role);field('text','text',m.text);
+  if(c.key==='messages')field('manualTime','time',m.manualTime);else field('manager','manager',m.manager);
+  const controls=document.createElement('div');controls.className='actions topsp';
+  for(const [action,caption] of [['split','拆分'],['merge','併入上一則'],['up','↑'],['down','↓'],['delete','移除']]){
+   const b=document.createElement('button');b.type='button';b.className='btn small';b.dataset.scopedBulkAction=action;b.dataset.bulkIndex=String(i);b.textContent=caption;b.disabled=(['merge','up'].includes(action)&&i===0)||(action==='down'&&i===rows.length-1);controls.append(b)
+  }card.append(controls);host.append(card)
+ })
+}
+function archiveScopedBulkSync(d,c){
+ const host=archiveScopedBulkHost(c);
+ for(const el of host.querySelectorAll('[data-scoped-bulk-field]')){
+  const i=Number(el.dataset.bulkIndex),field=el.dataset.scopedBulkField;
+  if(d.bulk?.rows[i]&&['role','text','manualTime','manager'].includes(field))d.bulk.rows[i][field]=el.value
+ }
+}
+async function archiveScopedBulkAction(button){
+ const d=archiveScopedSectionDraft,c=archiveScopedBulkConfig(d);
+ if(!c||!archiveScopedReadable()||archiveScopedDocBusy||archiveScopedInline||archiveScopedCycleDraft||d.record.id!==selected||d.section!==tab||!$(c.box))return;
+ const id=button.id;
+ try{
+  d.api.guard();
+  if(['toggleBulk','toggleLogBulk'].includes(id)){$(c.box).classList.toggle('hidden');return}
+  if(['previewBulk','previewLogBulk'].includes(id)){
+   const source=$(c.input).value,manager=c.key==='messages'?'':$('logManager').value.trim();
+   if(source.length>4*1024*1024)throw Error('單批文字超過 4 MiB 字元限制，請分批');
+   const rows=c.key==='messages'?smartParse(source):parseLogBulk(source,manager);
+   if(rows.length>2000)throw Error('單批超過 2000 則，請分批');
+   d.bulk={source,manager,rows};archiveScopedBulkRender(d,c);return
+  }
+  if(!d.bulk||d.bulk.source!==$(c.input).value||(c.key!=='messages'&&d.bulk.manager!==$('logManager').value.trim()))throw Error('請先對目前輸入重新預覽');
+  const rows=d.bulk.rows;archiveScopedBulkSync(d,c);
+  if(button.dataset.scopedBulkAction){
+   if(!archiveScopedBulkHost(c).contains(button))return;
+   const i=Number(button.dataset.bulkIndex),action=button.dataset.scopedBulkAction;
+   if(!Number.isInteger(i)||!rows[i])return;
+   if(action==='delete')rows.splice(i,1);
+   else if(action==='up'&&i>0)[rows[i-1],rows[i]]=[rows[i],rows[i-1]];
+   else if(action==='down'&&i<rows.length-1)[rows[i+1],rows[i]]=[rows[i],rows[i+1]];
+   else if(action==='merge'&&i>0){rows[i-1].text+='\n'+rows[i].text;rows.splice(i,1)}
+   else if(action==='split'){
+    if(rows.length>=2000)throw Error('單批超過 2000 則');
+    const el=archiveScopedBulkHost(c).querySelector('textarea[data-bulk-index="'+i+'"]'),pos=el?.selectionStart??0;
+    if(pos<=0||pos>=rows[i].text.length)throw Error('請先在文字中指定拆分位置');
+    const before=rows[i].text.slice(0,pos),after=rows[i].text.slice(pos);
+    if(!before.trim()||!after.trim())throw Error('拆分兩側皆須有文字');
+    const other={...rows[i],id:uid(),text:after,confidence:'low',why:'人工拆分，請核對角色'};rows[i].text=before;rows.splice(i+1,0,other)
+   }
+   archiveScopedBulkRender(d,c);return
+  }
+  if(!['appendBulk','appendLogBulk'].includes(id))return;
+  if(!rows.length||rows.some(m=>!['me','ai'].includes(m.role)||!m.text.trim()||(c.key!=='messages'&&m.role==='ai'&&!m.manager.trim())))throw Error('預覽含空白訊息或未指定負責人，請修正');
+  if(rows.length>2000||rows.reduce((n,m)=>n+m.text.length,0)>4*1024*1024)throw Error('批次超限，請分批');
+  if(d.images.length||$(archiveScopedSections[d.section].input).value.trim())throw Error('單則輸入或圖片尚未送出，請先儲存或清除');
+  const next=structuredClone(d.record),stamp=new Date(Math.max(Date.now(),(Date.parse(d.record.updatedAt)||0)+1)).toISOString();
+  if(next[c.key]!==undefined&&!Array.isArray(next[c.key]))throw Error('原紀錄格式不符，拒絕覆寫');
+  const appended=rows.map(m=>({id:uid(),role:m.role,text:m.text,capturedAt:stamp,...(c.key==='messages'?archiveManualTimeProps(m.manualTime||''):{manager:m.role==='ai'?m.manager.trim():''})}));
+  (next[c.key]??=[]).push(...appended);
+  if(c.key==='messages'&&appended.some(m=>m.sourceCreatedAt||archiveParseGalAIClock(m)))archiveSortTimedSection(next,c.key);
+  if(c.key!=='messages')next.managers={...next.managers,[d.section]:d.bulk.manager};
+  next.updatedAt=stamp;
+  if(!confirm('確認新增 '+appended.length+' 則？不覆寫既有紀錄。'))return;
+  if(d!==archiveScopedSectionDraft||!archiveScopedReadable())return;
+  await archiveScopedMutation(d.api,()=>d.api.comparePut('cycles',next,d.record));
+ }catch(e){if(archiveScopedReadable()&&d===archiveScopedSectionDraft){$(c.preview).textContent='批次停止：'+String(e.message||e);notify($(c.preview).textContent)}}
+}
+function archiveScopedImportActive(d){return !!d&&d===archiveScopedImportDraft&&archiveScopedReadable()&&d.api===archiveScopedCanonical&&!$('scopedImportModal').classList.contains('hidden')}
+function archiveScopedImportReset(){
+ $('scopedImportFile').value='';$('scopedImportPaste').value='';$('scopedBackupHash').value='';$('scopedBackupHash').disabled=false;$('scopedImportFile').disabled=false;$('scopedImportPaste').disabled=false;$('scopedImportCheck').disabled=false;$('scopedImportApply').disabled=true;$('scopedImportStatus').textContent='請選擇或貼上 JSON，先檢查再確認。'
+}
+function archiveScopedOpenImport(){archiveScopedImportDraft={api:archiveScopedGuard(),lease:archiveScopedLease,fileText:'',fileBundle:null,plan:null};archiveScopedImportReset();$('scopedImportModal').classList.remove('hidden')}
+function archiveScopedCloseImport(){archiveScopedImportDraft=null;archiveScopedImportReset();$('scopedImportModal').classList.add('hidden')}
+async function archiveScopedImportWork(d,work){
+ if(!archiveScopedImportActive(d)||archiveScopedDocBusy)return;
+ archiveScopedDocBusy=true;$('scopedImportCheck').disabled=true;$('scopedImportApply').disabled=true;$('scopedImportFile').disabled=true;$('scopedImportPaste').disabled=true;$('scopedBackupHash').disabled=true;
+ $('scopedImportStatus').textContent='正在處理本次操作…';
+ try{await work();d.api.guard()}catch(e){if(archiveScopedImportActive(d)){$('scopedImportStatus').textContent='停止：'+String(e.message||e);d.plan=null}}
+ finally{if(archiveScopedImportActive(d)){archiveScopedDocBusy=false;$('scopedImportCheck').disabled=false;$('scopedImportFile').disabled=false;$('scopedImportPaste').disabled=false;$('scopedBackupHash').disabled=false;$('scopedImportApply').disabled=!d.plan}else if(archiveScopedCanonical===d.api)archiveScopedDocBusy=false}
+}
+$('scopedImportPaste').addEventListener('input',()=>{const d=archiveScopedImportDraft;if(archiveScopedImportActive(d)&&!archiveScopedDocBusy){d.plan=null;$('scopedImportApply').disabled=true}});
+$('scopedImportFile').addEventListener('change',()=>{
+ const d=archiveScopedImportDraft,file=$('scopedImportFile').files?.[0];if(!archiveScopedImportActive(d)||!file||archiveScopedDocBusy)return;
+ void archiveScopedImportWork(d,async()=>{d.plan=null;d.fileText='';d.fileBundle=null;$('scopedImportPaste').value='';if(/\.gab$/i.test(file.name)){if(file.size>512*1024*1024)throw Error('完整備份超過 512 MiB 單檔限制');d.fileBundle=file;$('scopedImportStatus').textContent='已選擇完整備份，請核驗；不會寫入館藏';return}if(file.size>128*1024*1024)throw Error('檔案超過單批上限');const source=await readBackupFile(file);d.api.guard();if(!archiveScopedImportActive(d))return;d.fileText=source;$('scopedImportStatus').textContent='已讀取檔案，請先檢查備份'})
+});
+async function archiveScopedImportAction(apply){
+ const d=archiveScopedImportDraft;if(!archiveScopedImportActive(d)||archiveScopedDocBusy)return;
+ if(d.fileBundle){
+  if(apply||$('scopedImportPaste').value.trim()){$('scopedImportStatus').textContent='完整 .gab 核驗不能與 JSON 匯入混用，請重新選擇';return}
+  const hash=$('scopedBackupHash').value.trim();
+  if(hash&&!/^[a-f0-9]{64}$/.test(hash)){$('scopedImportStatus').textContent='外部 SHA-256 格式不符';return}
+  await archiveScopedImportWork(d,async()=>{d.plan=null;const result=await GalArchiveV6AccountLocal.inspectScopedBundle({blob:d.fileBundle,lease:d.lease,...(hash?{expectedManifestSha256:hash}:{})});d.api.guard();if(archiveScopedImportActive(d))$('scopedImportStatus').textContent='完整 .gab 核驗通過：'+result.rows+' 筆、'+result.pages+' 頁；'+(hash?'外部 SHA-256 一致。':'僅內部完整性，未核對外部 SHA-256。')+'未寫入館藏。'});return
+ }
+ const source=$('scopedImportPaste').value.trim()?$('scopedImportPaste').value:d.fileText;
+ if(apply&&(!d.plan||d.plan.source!==source)){$('scopedImportStatus').textContent='請重新檢查目前備份';return}
+ if(apply&&!confirm('確認新增備份中缺少的紀錄？相同 ID 的不同內容將整批拒絕。'))return;
+ await archiveScopedImportWork(d,async()=>{
+  d.plan=null;const result=await d.api.importJson(source,{dryRun:!apply});d.api.guard();if(!archiveScopedImportActive(d))return;
+  if(apply){archiveScopedCloseImport();await refresh();d.api.guard();notify('正史匯入已回讀：新增 '+result.added+'，一致 '+result.unchanged)}
+  else{d.plan={source};$('scopedImportStatus').textContent='預檢通過：'+result.cycles+' 輪、'+result.worlds+' 世界觀；預計新增 '+(result.plannedAdds||0)+'，一致 '+result.unchanged+'。尚未寫入。'}
+ })
+}
+async function archiveScopedExportJson(){
+ const api=archiveScopedGuard();if(archiveScopedDocBusy)return;archiveScopedDocBusy=true;
+ try{
+  const result=await api.exportJson();api.guard();if(api!==archiveScopedGuard())return;
+  const u=URL.createObjectURL(new Blob([result.text],{type:'application/json'}));archiveScopedDownloadUrls.add(u);
+  const a=document.createElement('a');a.href=u;a.download='輪迴檔案館_帳號專屬正史_'+new Date().toISOString().slice(0,10)+'.json';a.click();
+  setTimeout(()=>{if(archiveScopedDownloadUrls.delete(u))URL.revokeObjectURL(u)},60000);notify('已提供正史 JSON 下載，請確認檔案保存')
+ }catch(e){if(archiveScopedReadable()&&archiveScopedCanonical===api)notify('正史匯出停止：'+String(e.message||e))}
+ finally{if(archiveScopedCanonical===api)archiveScopedDocBusy=false}
+}
+function archiveScopedDownloadBlob(blob,name){
+ const u=URL.createObjectURL(blob);archiveScopedDownloadUrls.add(u);const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>{if(archiveScopedDownloadUrls.delete(u))URL.revokeObjectURL(u)},60000)
+}
+async function archiveScopedExportBundle(){
+ const api=archiveScopedGuard(),lease=archiveScopedLease;if(archiveScopedDocBusy)return;archiveScopedDocBusy=true;archiveScopedBackupReceipt=null;$('scopedBackupReceiptDownload').classList.add('hidden');$('scopedBackupStatus').textContent='正在建立唯讀完整備份…';
+ try{
+  const {blob,receipt}=await GalArchiveV6AccountLocal.exportScopedBundle({lease});api.guard();if(api!==archiveScopedGuard())return;
+  archiveScopedDownloadBlob(blob,'輪迴檔案館_帳號完整備份_'+new Date().toISOString().slice(0,10)+'.gab');
+  archiveScopedBackupReceipt=receipt;$('scopedBackupReceiptDownload').classList.remove('hidden');$('scopedBackupStatus').textContent='已提供 '+receipt.rows+' 筆完整備份下載；請另存收據及核驗實際下載檔案。'
+ }catch(e){if(archiveScopedReadable()&&archiveScopedCanonical===api)$('scopedBackupStatus').textContent='完整備份停止：'+String(e.message||e)}
+ finally{if(archiveScopedCanonical===api)archiveScopedDocBusy=false}
+}
+function archiveScopedNativeActive(d){return !!d&&d===archiveScopedNativeDraft&&archiveScopedReadable()&&d.api===archiveScopedCanonical&&selected===d.record.id&&world===d.record.world&&!$('galNativeModal').classList.contains('hidden')}
+function archiveScopedNativeReset(d){
+ d.plan=null;d.backupOffered=false;$('galNativeApply').disabled=true;$('scopedNativeBackup').disabled=true;$('scopedNativeBackupSaved').checked=false;$('scopedNativeBackupSaved').disabled=true
+}
+function archiveScopedOpenNative(){
+ const r=current();if(!r)return notify('請先選擇輪迴');
+ const d={api:archiveScopedGuard(),lease:archiveScopedLease,record:structuredClone(r),raw:null,diag:null,plan:null,backupOffered:false};archiveScopedNativeDraft=d;
+ for(const id of ['galNativeFile','galNativeDiagFile'])$(id).value='';
+ for(const id of ['galNativeRecoveryConfirm','galNativeConfirmLostAccepted'])$(id).checked=false;
+ archiveScopedNativeReset(d);$('galNativeModal').classList.remove('hidden');galNativeShowStatus('已選擇：'+r.title+'（'+r.id+'）\n請先核對來源，這一步不寫入正史。')
+}
+function archiveScopedCloseNative(){const d=archiveScopedNativeDraft;if(d)archiveScopedNativeReset(d);archiveScopedNativeDraft=null;for(const id of ['galNativeFile','galNativeDiagFile'])$(id).value='';$('galNativeStatus').replaceChildren();$('galNativeModal').classList.add('hidden')}
+function archiveScopedNativePrepared(d){
+ if(!d.raw)throw Error('請先選擇掃描檔');
+ if(d.raw.format!=='gal-ai-incomplete-scan-checkpoint')return d.raw;
+ if(!d.diag)throw Error('缺少指定終態診斷');
+ return GalArchiveReconcile.convert(d.raw,d.diag,$('galNativeRecoveryConfirm').checked===true,GalArchiveCore)
+}
+function archiveScopedNativeControls(d){
+ if(!archiveScopedNativeActive(d))return;
+ $('scopedNativeBackup').disabled=archiveScopedDocBusy||!d.plan?.ok;
+ $('scopedNativeBackupSaved').disabled=archiveScopedDocBusy||!d.backupOffered;
+ $('galNativeApply').disabled=archiveScopedDocBusy||!d.plan?.ok||!d.backupOffered||!$('scopedNativeBackupSaved').checked||(d.plan.acceptedUnmatched>0&&!$('galNativeConfirmLostAccepted').checked)
+}
+async function archiveScopedNativeRead(e){
+ const d=archiveScopedNativeDraft;if(!archiveScopedNativeActive(d)||archiveScopedDocBusy)return;
+ const diag=e.target.id==='galNativeDiagFile',key=diag?'diag':'raw',file=e.target.files?.[0];d[key]=null;archiveScopedNativeReset(d);if(!file)return;
+ archiveScopedDocBusy=true;galNativeShowStatus('正在讀取來源…');
+ try{if(file.size>(diag?5:40)*1024*1024)throw Error('來源檔案超限');const raw=JSON.parse(await file.text());d.api.guard();if(archiveScopedNativeActive(d)){d[key]=raw;galNativeShowStatus('已讀取 '+file.name+'，請進行唯讀預覽')}}
+ catch(err){if(archiveScopedNativeActive(d))galNativeShowStatus('來源讀取停止：'+String(err.message||err))}
+ finally{if(archiveScopedNativeActive(d)){archiveScopedDocBusy=false;archiveScopedNativeControls(d)}}
+}
+document.addEventListener('change',e=>{
+ const d=archiveScopedNativeDraft;if(!archiveScopedNativeActive(d)||!['galNativeFile','galNativeDiagFile','galNativeRecoveryConfirm','galNativeConfirmLostAccepted','scopedNativeBackupSaved'].includes(e.target.id))return;
+ e.stopImmediatePropagation();if(archiveScopedDocBusy)return;
+ if(['galNativeFile','galNativeDiagFile'].includes(e.target.id)){void archiveScopedNativeRead(e);return}
+ if(e.target.id==='galNativeRecoveryConfirm'){archiveScopedNativeReset(d);galNativeShowStatus('核對條件已改變，請重新預覽');return}
+ archiveScopedNativeControls(d)
+},true);
+async function archiveScopedNativeAction(id){
+ const d=archiveScopedNativeDraft;if(!archiveScopedNativeActive(d)||archiveScopedDocBusy)return;
+ const tm=window.ArchiveTimeMachine;let committed=false;
+ try{
+  d.api.guard();
+  if(id==='galNativePreview'){
+   archiveScopedNativeReset(d);const p=galNativeBuildPlan(archiveScopedNativePrepared(d),d.record);d.plan=p;
+   galNativeShowStatus([p.ok?'來源核驗通過，可下載備份後確認覆蓋':'來源核驗失敗，禁止覆蓋',...(p.fail||[]).map(x=>'⛔ '+x),...(p.ok?['完整對話：'+p.previousCounts.messages+' → '+p.sourceCounts.messages,'事件：'+p.previousCounts.events+' → '+p.sourceCounts.events,'未匹配已接事件：'+p.acceptedUnmatched,'其他欄位保留：'+p.untouched]:[]),...(p.warn||[]).map(x=>'⚠ '+x)].join('\n'));archiveScopedNativeControls(d);return
+  }
+  if(id==='scopedNativeBackup'){
+   if(!d.plan?.ok||!tm?.exactJson)return;
+   const text=tm.exactJson({format:'gal-ai-restore-backup',version:1,exportedAt:new Date().toISOString(),cycle:d.record});
+   archiveScopedDownloadBlob(new Blob([text],{type:'application/json'}),'輪迴檔案館_原生覆蓋前_'+d.record.id+'.json');d.backupOffered=true;archiveScopedNativeControls(d);return
+  }
+  if(id!=='galNativeApply'||$('galNativeApply').disabled||!tm?.captureScopedNative)return;
+  if(!confirm('確認使用已核驗的完整原生來源覆蓋目前輪迴開場、對話及事件？將另保留覆蓋前後本機快照。'))return;
+  archiveScopedDocBusy=true;archiveScopedNativeControls(d);
+  const proof=tm.exactJson(d.record),[live]=await d.lease.execute('cycles',[{store:'cycles',type:'get',key:d.record.id}]);d.api.guard();
+  if(!live||tm.exactJson(live)!==proof)throw Error('目的正史已變更，請關閉並重新預覽');
+  const prepared=archiveScopedNativePrepared(d),fresh=galNativeBuildPlan(prepared,live);
+  if(!fresh.ok||!fresh.untouched||(fresh.acceptedUnmatched&&!$('galNativeConfirmLostAccepted').checked))throw Error('套用前再次核驗失敗');
+  const next=fresh.updated;next.updatedAt=new Date(Math.max(Date.now(),(Date.parse(live.updatedAt)||0)+1)).toISOString();tm.exactJson(next);
+  await tm.captureScopedNative(d.lease,live,'before-native','原生覆蓋前');d.api.guard();
+  await d.api.comparePut('cycles',next,live);committed=true;d.api.guard();
+  const [saved]=await d.lease.execute('cycles',[{store:'cycles',type:'get',key:next.id}]);d.api.guard();
+  if(!saved||tm.exactJson(saved)!==tm.exactJson(next))throw Error('覆蓋後回讀不符，請保留前置備份');
+  await tm.captureScopedNative(d.lease,saved,'after-native','原生覆蓋後');d.api.guard();
+  await refresh();d.api.guard();if(archiveScopedNativeActive(d)){archiveScopedNativeReset(d);galNativeShowStatus('本機原生正史覆蓋及逐欄回讀完成；前後快照已保存，雲端未修改。')}
+ }catch(err){if(archiveScopedNativeActive(d)){archiveScopedNativeReset(d);galNativeShowStatus((committed?'覆蓋已提交；後續驗收或快照失敗，請保留前置備份：':'停止：')+String(err.message||err))}}
+ finally{if(archiveScopedNativeActive(d)){archiveScopedDocBusy=false;archiveScopedNativeControls(d)}}
+}
+function archiveScopedInputAllowed(node){
+ if(archiveScopedNativeActive(archiveScopedNativeDraft))return !archiveScopedDocBusy&&['galNativeFile','galNativeDiagFile','galNativeRecoveryConfirm','galNativeConfirmLostAccepted','scopedNativeBackupSaved'].includes(node.id);
+ if(archiveScopedImportActive(archiveScopedImportDraft))return !archiveScopedDocBusy&&['scopedImportPaste','scopedImportFile','scopedBackupHash'].includes(node.id);
+ if(archiveScopedReadable()&&!window.ArchiveHandover?.isBusy()&&((!$('handoverModal')?.classList.contains('hidden')&&node.closest('#handoverModal')&&['handoverTitle','handoverAuthor','handoverDescription'].includes(node.id))||(window.ArchiveHandover?.isActive(world)&&node.closest('#content')&&['handoverFiles','handoverNote','handoverReviewer','handoverReviewSubject','handoverReviewTitle','handoverReviewText','handoverSelfAuthor','handoverSelfText'].includes(node.id))))return true;
+ if(!archiveScopedReadable()||archiveScopedDocBusy||!archiveScopedSectionDraft||archiveScopedSectionDraft.section!==tab)return false;
+ if(archiveScopedInline)return archiveScopedInline.fields.includes(node)||node===archiveScopedInline.imageFile;
+ if(node===archiveScopedSectionDraft.imageFile)return true;
+ const bulk=archiveScopedBulkConfig(archiveScopedSectionDraft);if(bulk&&$(bulk.box)?.contains(node)&&(node.id===bulk.input||node.matches('[data-scoped-bulk-field]')))return true;
+ const cfg=archiveScopedSections[tab];
+ if(tab==='notes')return !!node.closest('#noteSections')&&node.matches('[data-note-title],[data-note-body]');
+ return !!cfg&&[cfg.input,cfg.time,...(tab==='events'?['eventTitle','eventInitialStatus']:tab==='pilotChat'?['pilotManager']:['quiz','changes'].includes(tab)?['logManager']:[])].includes(node.id);
+}
+function archiveScopedRole(button){
+ const d=archiveScopedSectionDraft,cfg=archiveScopedSections[tab],role=cfg&&button.dataset[cfg.role];
+ if(!d||d.section!==tab||!['me','ai'].includes(role))return;
+ if(tab==='chat')speaker=role;else if(tab==='pilotChat')pilotSpeaker=role;else logSpeaker=role;
+ for(const node of $('tabBody').querySelectorAll('[data-'+cfg.role+']'))node.classList.toggle('selected',node.dataset[cfg.role]===role);
+}
+async function archiveScopedSectionAction(button){
+ const draft=archiveScopedSectionDraft;if(!draft||draft.section!==tab||draft.record.id!==selected||archiveScopedDocBusy)return;
+ const {api,record}=draft;const next=structuredClone(record),cfg=archiveScopedSections[tab];
+ const stamp=new Date(Math.max(Date.now(),(Date.parse(record.updatedAt)||0)+1)).toISOString();
+ try{
+  if(tab==='notes'){
+   const rows=draftNoteSections(record);
+   if(button.id==='addNoteSection')rows.push({id:uid(),title:'新筆記 '+(rows.length+1),text:''});
+   else if(button.dataset.noteMove!==undefined){const i=Number(button.dataset.noteMove),j=i+Number(button.dataset.dir);if(!Number.isInteger(i)||!rows[i]||!rows[j]||Math.abs(i-j)!==1)return;[rows[i],rows[j]]=[rows[j],rows[i]]}
+   else if(button.id!=='saveAllNotes'&&button.dataset.noteSave===undefined)return;
+   // Preserve all existing note metadata and legacy text, even when both formats coexist.
+   if(Array.isArray(record.noteSections)){
+    const original=record.noteSections;
+    if(original.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('筆記含未辨識的舊版資料，拒絕覆蓋');
+    const projected=noteSectionsFor(record);
+    if(projected.length!==original.length||new Set(projected.map(x=>x.id)).size!==projected.length)throw Error('筆記身分不唯一，拒絕覆蓋');
+    const byId=new Map(projected.map((x,i)=>[x.id,original[i]]));
+    next.noteSections=rows.map(x=>({...byId.get(x.id),...x}));
+   }else next.noteSections=rows;
+   // Leave original legacy notes field untouched, including missing-vs-empty distinction.
+  }else if(tab==='events'&&button.dataset.eventStatus!==undefined){
+   const i=Number(button.dataset.eventIndex),ev=next.events?.[i],status=button.dataset.eventStatus;
+   if(!ev||!['pending','accepted','declined'].includes(status))return;
+   ev.status=status;
+  }else{
+   if(!cfg||button.id!==cfg.add)return;
+   const value=$(cfg.input).value.trim();if(!value&&!draft.images.length)return notify('請填入內容或加入圖片');
+   const date=cfg.time?archiveManualTimeProps($(cfg.time).value):{};
+   const row={id:uid(),text:value,images:structuredClone(draft.images),capturedAt:new Date().toISOString(),...date};
+   if(tab==='events'){
+    const status=$('eventInitialStatus').value;if(!['pending','accepted','declined'].includes(status))return;
+    Object.assign(row,{role:'me',title:$('eventTitle').value.trim()||archiveEventTitle(value),status});
+   }else if(tab==='chat')row.role=speaker;
+   else if(tab==='pilotChat'){const manager=$('pilotManager').value.trim();row.role=pilotSpeaker;row.manager=pilotSpeaker==='ai'?manager:'';if(row.role==='ai'&&!manager)return notify('請填寫副駕駛名稱')}
+   else{const manager=$('logManager').value.trim();row.role=logSpeaker;row.manager=logSpeaker==='ai'?manager:'';if(row.role==='ai'&&!manager)return notify('請填寫左側負責人名稱');next.managers={...next.managers,[tab]:manager}}
+   (next[cfg.key]??=[]).push(row);
+   if(date.sourceCreatedAt||tab==='chat'&&archiveParseGalAIClock(row))archiveSortTimedSection(next,cfg.key);
+  }
+  next.updatedAt=stamp;
+  await archiveScopedMutation(api,()=>api.comparePut('cycles',next,record));
+ }catch(e){if(archiveScopedReadable()&&archiveScopedCanonical===api)notify('儲存停止：'+String(e.message||e))}
+}
+// Existing-message edit uses an immutable rendered snapshot and exact message ID.
+function archiveScopedOpenInline(button){
+ const draft=archiveScopedSectionDraft;if(!draft||draft.section!==tab||draft.record.id!==selected||archiveScopedInline||archiveScopedDocBusy)return;
+ const mapping=tab==='chat'?{edit:'messages',time:'messages',eventtime:'events'}:tab==='pilotChat'?{pilotedit:'pilotMessages',pilottime:'pilotMessages'}:tab==='events'?{eventedit:'events',eventtime:'events'}:['quiz','changes'].includes(tab)?{logedit:archiveScopedSections[tab].key}:{};
+ const action=Object.keys(mapping).find(k=>button.dataset[k]!==undefined);if(!action)return;
+ const key=mapping[action],index=Number(button.dataset[action]),rows=draft.record[key]||[],item=rows[index],bubble=button.closest('.bubble'),host=bubble?.closest('.message');
+ if(!Number.isInteger(index)||!item?.id||rows.filter(x=>x.id===item.id).length!==1||!bubble||host?.dataset.messageId!==item.id)return notify('訊息身分不唯一或畫面已過期，拒絕編輯');
+ const editor=document.createElement('div');editor.className='inline-message-editor';
+ const fields=[],add=(label,value,kind)=>{const l=document.createElement('label');l.textContent=label;const input=document.createElement(kind==='textarea'?'textarea':'input');if(kind!=='textarea')input.type=kind;input.dataset.scopedInlineField='1';input.value=value??'';l.append(input);editor.append(l);fields.push(input);return input};
+ const text=add('原文（保留換行）',item.text,'textarea');
+ const title=key==='events'?add('事件名稱',item.title,'text'):null;
+ const manager=key!=='messages'&&item.role==='ai'?add('負責人',item.manager,'text'):null;
+ const time=['messages','events','pilotMessages'].includes(key)?add('原始發言時間（台灣時間）',archiveLocalTimeValue(item.sourceCreatedAt),'datetime-local'):null;
+ const controls=document.createElement('div');controls.className='actions';
+ const save=document.createElement('button');save.type='button';save.dataset.scopedInlineSave='1';save.className='btn primary';save.textContent='儲存修改';
+ const cancel=document.createElement('button');cancel.type='button';cancel.dataset.scopedInlineCancel='1';cancel.className='btn';cancel.textContent='取消';
+ controls.append(save,cancel);editor.append(controls);
+ const body=bubble.querySelector('.body'),tools=bubble.querySelector('.msgtools');if(!body||!tools)return;
+ body.classList.add('hidden');tools.classList.add('hidden');host.classList.add('is-editing');bubble.insertBefore(editor,tools);
+ archiveScopedInline={...draft,key,index,item,fields,text,title,manager,time,editor,body,tools,host,save,cancel,images:[],removedImageIndices:new Set(),originalImageCount:Array.isArray(item.images)?item.images.length:0};
+ archiveScopedMountImages(archiveScopedInline,text,true);
+ text.focus();
+}
+function archiveScopedCloseInline(){
+ const d=archiveScopedInline;if(!d||archiveScopedDocBusy)return;
+ d.editor.remove();d.body.classList.remove('hidden');d.tools.classList.remove('hidden');d.host.classList.remove('is-editing');archiveScopedInline=null;
+}
+async function archiveScopedSaveInline(){
+ const d=archiveScopedInline;if(!d||archiveScopedDocBusy||d.record.id!==selected||d.section!==tab||!d.editor.isConnected)return;
+ try{
+  if(d.api!==archiveScopedGuard())throw Error('帳號已變更');
+  const next=structuredClone(d.record),item=next[d.key][d.index];
+  if(item.id!==d.item.id)throw Error('訊息身分不符');
+  if(d.removedImageIndices.size||d.images.length){
+   if(item.images!==undefined&&!Array.isArray(item.images))throw Error('原圖片欄位格式不符，拒絕覆蓋');
+   const original=item.images||[];
+   for(const i of d.removedImageIndices)if(!Number.isInteger(i)||!archiveSafeImages({images:[original[i]]}).length)throw Error('原圖片身分不符，拒絕覆蓋');
+   const retained=original.filter((_,i)=>!d.removedImageIndices.has(i));
+   if(retained.length+d.images.length>ARCHIVE_IMAGE_LIMIT)throw Error('每則最多 8 張圖片');
+   item.images=[...retained,...structuredClone(d.images)];
+  }
+  if(!d.text.value.trim()&&!archiveSafeImages(item).length&&!archiveNativeImageReferences(item).length)return notify('請保留內容或圖片');
+  if(d.text.value!==String(d.item.text??'')&&['messages','events'].includes(d.key)){
+   const row={type:d.key==='events'?'event':'message',entry:d.item},mark=archiveSpecialState(d.record,row),key=archiveSpecialKey(row);
+   if(mark&&key)next.specialReviews=archiveSpecialMerge(next.specialReviews,{[key]:{...mark,editedText:d.text.value}});
+  }
+  item.text=d.text.value;
+  if(d.title&&d.title.value!==String(d.item.title??''))item.title=d.title.value.trim()||'事件到達';
+  if(d.manager&&d.manager.value!==String(d.item.manager??''))item.manager=d.manager.value.trim();
+  if(d.time&&d.time.value!==archiveLocalTimeValue(d.item.sourceCreatedAt)){
+   Object.assign(item,archiveManualTimeProps(d.time.value));if(d.key==='events')delete item.storyPlacement;archiveSortTimedSection(next,d.key);
+  }
+  next.updatedAt=new Date(Math.max(Date.now(),(Date.parse(d.record.updatedAt)||0)+1)).toISOString();
+  await archiveScopedMutation(d.api,()=>d.api.comparePut('cycles',next,d.record));
+ }catch(e){if(archiveScopedReadable()&&archiveScopedCanonical===d.api)notify('儲存停止：'+String(e.message||e))}
+}
+// Development restricted guard. Legacy edit/import/export/sync controls remain
+// in the source for subsequent scoped conversion, but cannot be invoked by UI.
+document.addEventListener('click',e=>{
+ if(e.target.closest('#archiveAccountGate'))return;
+ const imgModal=$('archiveImageModal');
+ if(!imgModal.classList.contains('hidden')){if(archiveScopedReadable()&&(e.target===imgModal||e.target.closest('#archiveImageClose,#archiveImageDownload')))return;e.preventDefault();e.stopImmediatePropagation();return}
+ const savedImage=e.target.closest('[data-archive-image-open]');
+ if(savedImage){e.preventDefault();e.stopImmediatePropagation();const d=archiveScopedSectionDraft,cfg=archiveScopedSections[tab];if(!archiveScopedReadable()||archiveScopedDocBusy||archiveScopedInline||!d||!cfg||d.record.id!==selected||d.section!==tab)return;
+  const id=savedImage.dataset.archiveImageOpen,host=savedImage.closest('.message'),rows=[...(d.record[cfg.key]||[]),...(tab==='chat'?(d.record.events||[]):[])],matches=rows.filter(x=>x.id===id);
+  if(!id||matches.length!==1||host?.dataset.messageId!==id)return notify('附圖身分不唯一或畫面已過期');
+  const image=archiveSafeImages(matches[0])[Number(savedImage.dataset.imageNumber)];if(image)archiveImageViewer(image);return
+ }
+ const preview=$('handoverPreview');if(preview){if(archiveScopedReadable()&&(e.target===preview||e.target.closest('#handoverPreviewClose')))return;e.preventDefault();e.stopImmediatePropagation();return}
+ const tm=window.ArchiveTimeMachine;
+ if(e.target.closest('#timeMachineOpen')){e.preventDefault();e.stopImmediatePropagation();if(archiveScopedReadable()&&!archiveScopedDocBusy&&!archiveScopedCycleDraft&&!archiveScopedInline&&!tm?.isOpen()&&current())tm?.openScoped(archiveScopedLease,current());return}
+ if(tm?.isOpen()){if(archiveScopedReadable()&&!tm.isBusy()&&e.target.closest('#tmModal')&&e.target.closest('#tmClose,#tmSave,#tmDownloadLive,#tmDownloadSnapshot,#tmImport,#tmFile,#tmOld,#tmNew,#tmCompare,#tmDownloadJSON,#tmDownloadTXT'))return;e.preventDefault();e.stopImmediatePropagation();return}
+ const ha=window.ArchiveHandover,hm=$('handoverModal'),haModal=hm&&!hm.classList.contains('hidden');
+ if(ha?.isBusy()){e.preventDefault();e.stopImmediatePropagation();return}
+ if(haModal){if(archiveScopedReadable()&&e.target.closest('#handoverModal')&&e.target.closest('#handoverTitle,#handoverAuthor,#handoverDescription,#handoverCreate,#handoverModalClose'))return;e.preventDefault();e.stopImmediatePropagation();return}
+ if(archiveScopedReadable()&&!archiveScopedDocBusy&&!archiveScopedCycleDraft&&!archiveScopedInline){if(e.target.closest('#newHandover,#handoverSharedReviews,#handoverExport,#handoverImport,#handoverStorage,#handoverImportFile,[data-handover-id]'))return;if(ha?.isActive(world)&&e.target.closest('#content')&&e.target.closest('[data-ha-action="back"],[data-ha-action="switch-view"],[data-ha-action="upload"],[data-ha-action="note"],[data-ha-action="add-review"],[data-ha-action="save-self"],[data-ha-action="download"],[data-ha-action="download-review"],[data-ha-action="download-reviews"],[data-ha-action="download-self"],[data-ha-action="edit-review"],[data-ha-action="cancel-review-edit"],[data-ha-action="rename"],[data-ha-action="edit-author"],[data-ha-action="backup-thread"],[data-ha-action="preview"],[data-ha-action="delete-entry"],[data-ha-action="delete-self"],[data-ha-action="delete-thread"],#handoverFiles,#handoverNote,#handoverReviewer,#handoverReviewSubject,#handoverReviewTitle,#handoverReviewText,#handoverSelfAuthor,#handoverSelfText,.handover-review-details summary'))return}
+ if(archiveScopedNativeDraft){
+  if(archiveScopedNativeActive(archiveScopedNativeDraft)&&!archiveScopedDocBusy&&archiveScopedInputAllowed(e.target))return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(archiveScopedNativeActive(archiveScopedNativeDraft)&&!archiveScopedDocBusy){
+   const b=e.target.closest('#galNativeClose,#galNativePreview,#scopedNativeBackup,#galNativeApply');
+   if(b?.id==='galNativeClose')archiveScopedCloseNative();else if(b)void archiveScopedNativeAction(b.id)
+  }return
+ }
+ if(e.target.closest('#galNativeOpen')){e.preventDefault();e.stopImmediatePropagation();if(archiveScopedReadable()&&!archiveScopedDocBusy&&!archiveScopedCycleDraft&&!archiveScopedInline&&!archiveScopedImportDraft)archiveScopedOpenNative();return}
+ if(archiveScopedImportDraft){
+  if(archiveScopedImportActive(archiveScopedImportDraft)&&!archiveScopedDocBusy&&archiveScopedInputAllowed(e.target))return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(archiveScopedImportActive(archiveScopedImportDraft)&&!archiveScopedDocBusy){
+   if(e.target.closest('#scopedImportClose'))archiveScopedCloseImport();
+   else if(e.target.closest('#scopedImportCheck'))void archiveScopedImportAction(false);
+   else if(e.target.closest('#scopedImportApply'))void archiveScopedImportAction(true)
+  }return
+ }
+ const canonicalBackup=e.target.closest('#exportCanonBtn,#exportBtn,#importBtn,#scopedBackupReceiptDownload');
+ if(canonicalBackup){e.preventDefault();e.stopImmediatePropagation();if(archiveScopedReadable()&&!archiveScopedDocBusy&&!archiveScopedCycleDraft&&!archiveScopedInline){if(canonicalBackup.id==='importBtn')archiveScopedOpenImport();else if(canonicalBackup.id==='exportBtn')void archiveScopedExportBundle();else if(canonicalBackup.id==='scopedBackupReceiptDownload'){if(archiveScopedBackupReceipt)archiveScopedDownloadBlob(new Blob([JSON.stringify(archiveScopedBackupReceipt,null,2)],{type:'application/json'}),'輪迴檔案館_完整備份收據.json')}else void archiveScopedExportJson()}return}
+ const savedToggle=e.target.closest('[data-scoped-image-toggle]');
+ if(savedToggle){
+  e.preventDefault();e.stopImmediatePropagation();const d=archiveScopedInline;
+  if(!archiveScopedImageActive(d)||archiveScopedDocBusy||!d.imageZone.contains(savedToggle))return;
+  const i=Number(savedToggle.dataset.scopedImageToggle);
+  if(!Number.isInteger(i)||!archiveSafeImages({images:[d.item.images?.[i]]}).length)return;
+  if(d.removedImageIndices.has(i)){
+   if(d.originalImageCount-d.removedImageIndices.size+d.images.length>=ARCHIVE_IMAGE_LIMIT)return notify('恢復此圖片將超過 8 張，請先移除待送圖片');
+   d.removedImageIndices.delete(i);
+  }else d.removedImageIndices.add(i);
+  archiveScopedPaintImages(d);return
+ }
+ const imageAction=e.target.closest('[data-scoped-image-remove],[data-scoped-image-file]');
+ if(imageAction){const d=archiveScopedInline||archiveScopedSectionDraft;if(archiveScopedImageActive(d)&&!archiveScopedDocBusy&&d.imageZone.contains(imageAction)){if(imageAction===d.imageFile)return;const i=Number(imageAction.dataset.scopedImageRemove);if(Number.isInteger(i)&&i>=0&&i<d.images.length){d.images.splice(i,1);archiveScopedPaintImages(d)}}e.preventDefault();e.stopImmediatePropagation();return}
+ const inline=e.target.closest('[data-edit],[data-time],[data-pilotedit],[data-pilottime],[data-logedit],[data-eventedit],[data-eventtime],[data-scoped-inline-save],[data-scoped-inline-cancel]');
+ if(inline){e.preventDefault();e.stopImmediatePropagation();if(!archiveScopedReadable()||archiveScopedDocBusy||archiveScopedCycleDraft)return;if(inline===archiveScopedInline?.save)void archiveScopedSaveInline();else if(inline===archiveScopedInline?.cancel)archiveScopedCloseInline();else if(!archiveScopedInline)archiveScopedOpenInline(inline);return}
+ if(archiveScopedInline){if(archiveScopedInputAllowed(e.target))return;e.preventDefault();e.stopImmediatePropagation();return}
+ const bulkButton=e.target.closest('#toggleBulk,#previewBulk,#appendBulk,#toggleLogBulk,#previewLogBulk,#appendLogBulk,[data-scoped-bulk-action]');
+ if(bulkButton){e.preventDefault();e.stopImmediatePropagation();void archiveScopedBulkAction(bulkButton);return}
+ const sectionAction=e.target.closest('#addMessage,#addPilotMessage,#addLog,#addEvent,#addNoteSection,#saveAllNotes,[data-note-save],[data-note-move],[data-event-status],[data-speaker],[data-pilotspeaker],[data-logspeaker]');
+ if(sectionAction){e.preventDefault();e.stopImmediatePropagation();if(archiveScopedReadable()&&!archiveScopedDocBusy&&!archiveScopedCycleDraft){if(sectionAction.dataset.speaker||sectionAction.dataset.pilotspeaker||sectionAction.dataset.logspeaker)archiveScopedRole(sectionAction);else void archiveScopedSectionAction(sectionAction)}return}
+ if(archiveScopedInputAllowed(e.target))return;
+ const metadata=e.target.closest('#newCycle,#editCycle,#saveCycle,#closeModal,#newWorld,#editWorld,#saveWorld,#renameWorld,#backFromWorld');
+ if(metadata){e.preventDefault();e.stopImmediatePropagation();if(!archiveScopedReadable()||archiveScopedDocBusy)return;
+  const action=metadata.id;
+  if(archiveScopedCycleDraft&&!['saveCycle','closeModal'].includes(action))return;
+  if(action==='newCycle')archiveScopedOpenCycle(null);
+  else if(action==='editCycle'&&current())archiveScopedOpenCycle(current());
+  else if(action==='saveCycle')void archiveScopedSaveCycle();
+  else if(action==='closeModal')archiveScopedCloseCycle();
+  else if(action==='newWorld')void archiveScopedNewWorld();
+  else if(action==='editWorld')archiveScopedOpenWorld();
+  else if(action==='saveWorld'||action==='renameWorld')void archiveScopedSaveWorld(action==='renameWorld');
+  else if(action==='backFromWorld')renderContent();
+  return;
+ }
+ if(archiveScopedCycleDraft&&!archiveScopedDocBusy&&e.target.closest('#modal input'))return;
+ if(archiveScopedWorldDraft&&!archiveScopedDocBusy&&e.target.id==='worldEditor')return;
+ const save=e.target.closest('#saveDoc');
+ if(save){e.preventDefault();e.stopImmediatePropagation();if(archiveScopedReadable()&&!archiveScopedDocBusy&&save===archiveScopedDocDraft?.button)void archiveScopedSaveDocument();return}
+ if(archiveScopedReadable()&&!archiveScopedDocBusy&&e.target===archiveScopedDocDraft?.editor)return;
+ const safeTarget=e.target.closest('button[data-world],button[data-cycle],button[data-tab],#cycleSearch,#cycleSort,#installApp,#forceUpdateBtn');
+ if(!archiveScopedReadable()||!safeTarget||archiveScopedDocBusy||archiveScopedCycleDraft){e.preventDefault();e.stopImmediatePropagation()}
+},true);
+document.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation()},true);
+for(const kind of ['beforeinput','paste','drop'])document.addEventListener(kind,e=>{
+ if(!e.target.matches('input,textarea,select,[contenteditable]')&&!e.target.closest('.composer'))return;
+ if(e.target.closest('#archiveAccountGate'))return;
+ const allowed=archiveScopedReadable()&&!archiveScopedDocBusy&&(e.target===archiveScopedDocDraft?.editor||e.target.id==='cycleSearch'||(archiveScopedCycleDraft&&e.target.closest('#modal input'))||(archiveScopedWorldDraft&&e.target.id==='worldEditor')||archiveScopedInputAllowed(e.target));
+ const transfer=e.clipboardData||e.dataTransfer;
+ const d=archiveScopedInline||archiveScopedSectionDraft,files=[...(transfer?.files||[])];
+ if(allowed&&files.length&&['paste','drop'].includes(kind)&&archiveScopedImageActive(d)&&e.target===(archiveScopedInline?.text||$(archiveScopedSections[tab]?.input))){e.preventDefault();e.stopImmediatePropagation();void archiveScopedAddImages(d,files);return}
+ if(!allowed||transfer?.files?.length||[...(transfer?.items||[])].some(i=>i.kind==='file')){e.preventDefault();e.stopImmediatePropagation()}
+},true);
+document.addEventListener('keydown',e=>{if(e.target.matches('textarea,input:not(#cycleSearch)')&&!(archiveScopedReadable()&&!archiveScopedDocBusy&&(e.target===archiveScopedDocDraft?.editor||(archiveScopedCycleDraft&&e.target.closest('#modal input'))||(archiveScopedWorldDraft&&e.target.id==='worldEditor')||archiveScopedInputAllowed(e.target)))&&!e.target.closest('#archiveAccountGate')&&!(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopImmediatePropagation()}},true);
+document.addEventListener('DOMContentLoaded',archiveScopedStart,{once:true});
 
 // V3.6: self-contained HTML download and optional private Firestore sync.
 $('downloadSite').onclick=async()=>{
  // Include independent JS features in the standalone HTML download.
  try{
   const page=document.documentElement.cloneNode(true);
-  for(const selector of ['#tmModal','#handoverModal','#archiveObservatoryModal'])page.querySelector(selector)?.remove();
+  for(const selector of ['#tmModal','#handoverModal','#archiveObservatoryModal','#pilotArchiveImportDialog'])page.querySelector(selector)?.remove();
   for(const id of ['worlds','cycles','handoverThreads','content']){
    const host=page.querySelector('#'+id);
    if(host)host.replaceChildren();
@@ -2761,7 +3386,7 @@ $('downloadSite').onclick=async()=>{
   if(page.querySelector('#archiveReplayStatus'))page.querySelector('#archiveReplayStatus').textContent='尚未選擇檔案。';
   let html='<!DOCTYPE html>\n'+page.outerHTML;
   const closing='</scr'+'ipt>';
-  for(const asset of ['archive-pilot-import.js?v=5','chrome-extension/gal-core.js?v=0.10.108','chrome-extension/gal-format-evidence.js?v=0.10.108','archive-replay.js?v=12','archive-reconcile.js?v=1','time-machine.js?v=2','handover.js?v=9','handover-cloud.js?v=3','complete-backup.js?v=2','archive-reading-export.js?v=2','archive-observatory-core.js?v=2','archive-observatory.js?v=2','archive-auto-sync-core.js?v=1','archive-auto-sync.js?v=2']){
+  for(const asset of ['chrome-extension/predecessor-chat-core.js?v=2','../gal-archive-v6/v6-core.js','../gal-archive-v6/candidate-core.js','../gal-archive-v6/v6-cycle-bridge.js','archive-pilot-import.js?v=5','chrome-extension/gal-core.js?v=0.10.108','chrome-extension/gal-format-evidence.js?v=0.10.108','archive-replay.js?v=12','archive-reconcile.js?v=1','time-machine.js?v=2','handover.js?v=9','handover-cloud.js?v=3','complete-backup.js?v=2','archive-reading-export.js?v=2','archive-observatory-core.js?v=2','archive-observatory.js?v=2','archive-auto-sync-core.js?v=1','archive-sync-fence.js?v=1','archive-auto-sync.js?v=3']){
    const response=await fetch(new URL('./'+asset,location.href),{cache:'no-store'});
    if(!response.ok)throw Error('程式讀取失敗：'+asset+'，HTTP '+response.status);
    const script=await response.text();
@@ -2778,7 +3403,7 @@ $('downloadSite').onclick=async()=>{
   const cssLink='<link rel="stylesheet" href="./'+cssAsset+'">';
   if(!html.includes(cssLink))throw Error('獨立網站找不到健康中心 CSS 連結');
   html=html.replace(cssLink,'<style>'+cssText+'</style>');
-  downloadText('輪迴檔案館_V5.203_網站.html',html);
+  downloadText('輪迴檔案館_V6.0.0_網站.html',html);
   notify('已下載包含交接稿與雲端同步程式的獨立 HTML；私人資料與附件請另外下載完整 .gab 備份');
  }catch(err){alert('下載完整網站失敗：'+String(err?.message||err))}
 };
@@ -2819,6 +3444,7 @@ function rootReadyMessage(result){
   return (result.created?'已建立':'已確認')+' Firestore 集合 galArchive（你的 Google UID）。輪迴正史依每筆更新時間自動核對。';
 }
 async function cloudInit(){
+  if(window.ArchiveScopedReadOnly)throw Error('V6 隔離驗收期間停用舊雲端同步');
   if(cloudReadyPromise)return cloudReadyPromise;
   cloudReadyPromise=(async()=>{
     if(!window.firebase||!firebase.auth||!firebase.firestore)throw Error('Firebase SDK 無法載入，請檢查網路');
@@ -2872,7 +3498,7 @@ $('cloudConnect').onclick=async()=>{
   finally{b.disabled=false}
 };
 $('cloudLogout').onclick=async()=>{try{await cloudInit();await cloudAuth.signOut();cloudStatus('已登出')}catch(e){cloudStatus('登出失敗：'+e.message,true)}};
-cloudInit().catch(e=>console.warn('檔案館登入尚未初始化：',e));
+// D013A auth is initialized by archiveScopedStart; legacy cloud init stays disabled.
 $('cloudVerify').onclick=async()=>{
   const b=$('cloudVerify');b.disabled=true;
   try{
@@ -5053,7 +5679,7 @@ async function pushCloud(){
     if(remote&&String(remote.updatedAt||'')>=String(r.updatedAt||'')){olderSkipped++;continue}
     const ref=root.collection('cycles').doc(r.id);
     const oldParts=await ref.collection('parts').get();
-    if(remote){if(oldParts.size!==remote.partCount)throw Error('藍點合併前發現雲端片段數量不一致');const old=JSON.parse(oldParts.docs.slice().sort((a,b)=>Number(a.id)-Number(b.id)).map(d=>d.data().data).join(''));if(old.id!==r.id)throw Error('藍點合併前輪迴 ID 不符');const extrasChanged=archiveMergeExtras(r,old);if(old.specialReviews||r.specialReviews){r.specialReviews=archiveSpecialMerge(old.specialReviews,r.specialReviews);await operation('readwrite',{type:'put',item:r});}else if(extrasChanged)await operation('readwrite',{type:'put',item:r});}
+    if(remote){if(oldParts.size!==remote.partCount)throw Error('藍點合併前發現雲端片段數量不一致');const old=JSON.parse(oldParts.docs.slice().sort((a,b)=>Number(a.id)-Number(b.id)).map(d=>d.data().data).join(''));if(old.id!==r.id)throw Error('藍點合併前輪迴 ID 不符');window.ArchiveSyncFence.assertPreserves(old,r);const extrasChanged=archiveMergeExtras(r,old);if(old.specialReviews||r.specialReviews){r.specialReviews=archiveSpecialMerge(old.specialReviews,r.specialReviews);await operation('readwrite',{type:'put',item:r});}else if(extrasChanged)await operation('readwrite',{type:'put',item:r});}
     const parts=cloudParts(JSON.stringify(r));
     let batch=cloudDb.batch(),ops=0;
     const flushBatch=async()=>{if(ops===350){await batch.commit();batch=cloudDb.batch();ops=0}};
@@ -5082,6 +5708,7 @@ async function pushCloud(){
 }
 async function pullCloud(){
   const u=await cloudSignedIn();
+  await refresh();
   const roots=[
     {ref:cloudDb.collection('galArchive').doc(u.uid),label:'新版 galArchive'},
     {ref:cloudDb.collection('users').doc(u.uid),label:'舊版 users'}
@@ -5104,7 +5731,8 @@ async function pullCloud(){
       const w=d.data(),local=worldDocs[w.id];
       if(!w.id)continue;
       if(!local||String(w.updatedAt||'')>String(local.updatedAt||'')){
-        await operation('readwrite',{type:'put',item:w},WORLDSTORE);
+        await window.ArchiveSyncFence.comparePut(db,WORLDSTORE,w,local);
+        if(!window.__archiveAutoApplyingCloud)window.dispatchEvent(new Event('archive:local-changed'));
         worldDocs[w.id]=w;
         worldsAdded++;
       }
@@ -5117,9 +5745,11 @@ async function pullCloud(){
       if(snap.size!==meta.partCount)throw Error(root.label+'：輪迴 '+d.id+' 的雲端片段數量不一致，已停止合併');
       const item=JSON.parse(snap.docs.map(x=>x.data().data).join(''));
       if(item.id!==d.id)throw Error(root.label+'：輪迴 ID 不符，已停止');
+      window.ArchiveSyncFence.assertPreserves(existing,item);
       if(existing?.specialReviews||item.specialReviews){const merged=archiveSpecialMerge(existing?.specialReviews,item.specialReviews);if(JSON.stringify(merged)!==JSON.stringify(archiveSpecialMerge(item.specialReviews)))item.updatedAt=new Date().toISOString();item.specialReviews=merged;}
       if(archiveMergeExtras(item,existing))item.updatedAt=new Date(Math.max(Date.now(),(Date.parse(item.updatedAt||'')||0)+1)).toISOString();
-      await operation('readwrite',{type:'put',item});
+      await window.ArchiveSyncFence.comparePut(db,STORE,item,existing);
+      if(!window.__archiveAutoApplyingCloud)window.dispatchEvent(new Event('archive:local-changed'));
       cycleMap.set(item.id,item);
       cyclesAdded++;
       cloudStatus('已下載 '+cyclesAdded+' 個輪迴，繼續讀取…');
@@ -5135,11 +5765,18 @@ $('cloudPush').onclick=async()=>{
  const btn=$('cloudPush');btn.disabled=true;let canonDone=false;
  try{
   if(!confirm('確定將本機輪迴正史、交接稿、評語與完整附件一起上傳到私人 Firestore？大量附件會產生多筆讀寫，請先下載完整 .gab 備份。'))return;
+  const account=(await cloudSignedIn()).uid;
+  if(!window.ArchiveSyncFence)throw Error('共同同步鎖尚未載入');
+  const locked=await window.ArchiveSyncFence.run(navigator.locks,account,async()=>{
+  if(cloudAuth.currentUser?.uid!==account)throw Error('同步前帳號已變更');
   if(!window.ArchiveHandoverCloud?.push)throw Error('交接稿同步程式尚未載入，為避免漏同步已停止');
   cloudStatus('正在上傳輪迴正史…');await pushCloud();canonDone=true;
   cloudStatus('正史已上傳，開始交接稿與 PDF 附件的同步…');
-  const result=await window.ArchiveHandoverCloud.push({db:cloudDb,user:await cloudSignedIn(),progress:cloudStatus});
+  const result=await window.ArchiveHandoverCloud.push({db:cloudDb,user:await (async()=>{const user=await cloudSignedIn();if(user.uid!==account)throw Error('同步期間帳號已變更');return user})(),progress:cloudStatus});
   cloudStatus('✅ 正史及交接稿全部上傳完成：交接對話 '+result.threads+'，文字／評語 '+result.text+'，附件 '+result.files+'，刪除標記 '+result.deletes+'，略過未變更 '+result.skipped+' 筆。');
+  return {ok:true};
+  });
+  if(locked?.busyOtherTab)cloudStatus('其他分頁正在同步或匯入，請稍後重新操作。',true);
  }catch(e){
   cloudStatus((canonDone?'⚠ 正史已上傳，交接稿同步未完成：':'⛔ 上傳中斷：')+String(e?.message||e)+'。請保留本機與完整備份。',true);
  }finally{btn.disabled=false;archiveManualBusy=false}
@@ -5150,11 +5787,18 @@ $('cloudPull').onclick=async()=>{
  const btn=$('cloudPull');btn.disabled=true;let canonDone=false;
  try{
   if(!confirm('確定從私人 Firestore 合併下載輪迴正史、交接稿、評語及完整附件？只合併，不會因另一台裝置缺資料就刪除本機內容。'))return;
+  const account=(await cloudSignedIn()).uid;
+  if(!window.ArchiveSyncFence)throw Error('共同同步鎖尚未載入');
+  const locked=await window.ArchiveSyncFence.run(navigator.locks,account,async()=>{
+  if(cloudAuth.currentUser?.uid!==account)throw Error('同步前帳號已變更');
   if(!window.ArchiveHandoverCloud?.pull)throw Error('交接稿同步程式尚未載入，為避免漏同步已停止');
   cloudStatus('正在合併輪迴正史…');await pullCloud();canonDone=true;
   cloudStatus('正史已合併，開始下載交接稿並逐段驗證附件…');
-  const result=await window.ArchiveHandoverCloud.pull({db:cloudDb,user:await cloudSignedIn(),progress:cloudStatus});
+  const result=await window.ArchiveHandoverCloud.pull({db:cloudDb,user:await (async()=>{const user=await cloudSignedIn();if(user.uid!==account)throw Error('同步期間帳號已變更');return user})(),progress:cloudStatus});
   cloudStatus('✅ 正史及交接稿全部合併完成：交接對話 '+result.threads+'，文字／評語 '+result.text+'，附件 '+result.files+'，刪除標記 '+result.deletes+'，保留原有 '+result.skipped+' 筆。');
+  return {ok:true};
+  });
+  if(locked?.busyOtherTab)cloudStatus('其他分頁正在同步或匯入，請稍後重新操作。',true);
  }catch(e){
   cloudStatus((canonDone?'⚠ 正史已合併，但交接稿未完整下載：':'⛔ 下載中斷：')+String(e?.message||e)+'。未驗證的 PDF 不會匯入。',true);
  }finally{btn.disabled=false;archiveManualBusy=false}
@@ -5164,6 +5808,7 @@ window.ArchiveAutoSyncBridge={
  user:()=>cloudAuth?.currentUser||null,
  isSignedIn:uid=>Boolean(uid&&cloudAuth?.currentUser?.uid===uid),
  firestore:()=>cloudDb,
+ refreshCanonical:()=>refresh(),
  localCycles:()=>records,
  localWorlds:()=>Object.values(worldDocs),
  currentWorldId:()=>world,
@@ -5202,7 +5847,7 @@ window.ArchiveAutoSyncBridge={
   button.addEventListener('click',async()=>{
     if(pending){const e=pending;pending=null;try{await e.prompt();await e.userChoice}catch(err){alert('安裝啟動失敗：'+err.message)}return}
     if(window.matchMedia('(display-mode: standalone)').matches){alert('目前已經以應用程式模式開啟。');return}
-    alert('請在手機 Chrome 開啟正式網址，點右上角「⋮」→「安裝應用程式」或「加到主畫面」。iPhone 請用 Safari 的「分享」→「加入主畫面」。如果瀏覽器尚未提供安裝選項，請先重新整理頁面。');
+    alert('目前 V6 必須連網完成 Google 驗證，離線館藏尚未開放。請在手機 Chrome 開啟正式網址，點右上角「⋮」→「安裝應用程式」或「加到主畫面」。iPhone 請用 Safari 的「分享」→「加入主畫面」。如果瀏覽器尚未提供安裝選項，請先重新整理頁面。');
   });
   // Only archive-specific PWA resources are refreshed; IndexedDB/localStorage are preserved.
   const updateButton=document.getElementById('forceUpdateBtn');
@@ -5231,8 +5876,8 @@ window.ArchiveAutoSyncBridge={
     }
   });
   if('serviceWorker' in navigator&&location.protocol==='https:'){
-    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(err=>console.warn('檔案館離線功能無法註冊：',err)));
+    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).catch(err=>console.warn('檔案館離線功能無法註冊：',err)));
   }
 })();
-</script><script src="./archive-pilot-import.js?v=5"></script><script src="./chrome-extension/gal-core.js?v=0.10.108"></script><script src="./chrome-extension/gal-format-evidence.js?v=0.10.108"></script><script src="./archive-replay.js?v=12"></script><script src="./archive-reconcile.js?v=1"></script><script src="./time-machine.js?v=2"></script><script src="./handover.js?v=9"></script><script src="./handover-cloud.js?v=3"></script><script src="./complete-backup.js?v=2"></script><script src="./archive-reading-export.js?v=2"></script><script src="./archive-observatory-core.js?v=2"></script><script src="./archive-observatory.js?v=2"></script><script src="./archive-auto-sync-core.js?v=1"></script><script src="./archive-auto-sync.js?v=2"></script>
+</script><script src="./chrome-extension/predecessor-chat-core.js?v=2"></script><script src="./../gal-archive-v6/v6-core.js"></script><script src="./../gal-archive-v6/candidate-core.js"></script><script src="./../gal-archive-v6/v6-cycle-bridge.js"></script><script src="./archive-pilot-import.js?v=5"></script><script src="./chrome-extension/gal-core.js?v=0.10.108"></script><script src="./chrome-extension/gal-format-evidence.js?v=0.10.108"></script><script src="./archive-replay.js?v=12"></script><script src="./archive-reconcile.js?v=1"></script><script src="./time-machine.js?v=3"></script><script src="./handover.js?v=9"></script><script src="./handover-cloud.js?v=3"></script><script src="./complete-backup.js?v=2"></script><script src="./archive-reading-export.js?v=2"></script><script src="./archive-observatory-core.js?v=2"></script><script src="./archive-observatory.js?v=2"></script><script src="./archive-auto-sync-core.js?v=1"></script><script src="./archive-sync-fence.js?v=1"></script><script src="./archive-auto-sync.js?v=3"></script>
 </body></html>

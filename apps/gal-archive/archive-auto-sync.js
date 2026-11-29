@@ -1,6 +1,7 @@
 /* Archive automatic private sync: local-first, revision-aware, fail closed. */
 (()=>{
 'use strict';
+if(typeof window!=='undefined'&&window.ArchiveScopedReadOnly)return;
 const planner=globalThis.ArchiveAutoSyncCore;
 const app=globalThis.ArchiveAutoSyncBridge;
 if(!planner||!app)return;
@@ -63,20 +64,14 @@ function request(reason,delay=2500){
  })},delay);
 }
 async function underExclusiveLock(work){
- if(navigator.locks?.request){
-  const result=await navigator.locks.request('gal-archive-safe-auto-sync-'+uid,
-   {mode:'exclusive',ifAvailable:true},async lock=>{
-    if(!lock)return {busyOtherTab:true};
-    return work();
-   });
-  return result;
- }
- // Fail closed rather than racing huge canonical writes in two browser tabs.
- throw Error('此瀏覽器不支援跨分頁同步鎖；請改用支援 Web Locks 的 Chrome，或使用手動雲端同步。');
+ if(!globalThis.ArchiveSyncFence)throw Error('共同同步鎖尚未載入');
+ const account=uid;
+ return globalThis.ArchiveSyncFence.run(navigator.locks,account,async()=>{if(uid!==account||!app.isSignedIn(account))throw Error('同步前登入狀態已變更');return work()});
 }
 async function syncCanonical(currentUid){
  status('☁ 正在核對電腦／手機與 Firebase 的正史版本…','working');
  // Server source required. Cache metadata cannot authorize overwrites.
+ await app.refreshCanonical();
  const remote=await app.remoteMetadata();
  if(!app.isSignedIn(currentUid))return;
  const plan=planner.plan(app.localCycles(),remote.cycles,app.localWorlds(),remote.worlds);
