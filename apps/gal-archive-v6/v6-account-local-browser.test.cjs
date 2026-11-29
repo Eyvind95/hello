@@ -217,7 +217,7 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   const conflictLease={uid,guard:()=>conflictController.assertActive(conflictToken),withMigration:f=>conflictController.withMigration(conflictToken,f)};
   await refuse(()=>api.migrateLegacyCollection({...migrationBase,lease:conflictLease,dryRun:true}));conflictController.dispose(); // owner-A already has unrelated scoped data
   let migUid='test-only-migration-owner';const mc=api.create({idb:indexedDB,currentUid:()=>migUid,onClear:()=>{},migrationAccess:true}),mt=mc.select(migUid);
-  const migLease={uid:migUid,guard:()=>mc.assertActive(mt),execute:(z,o)=>mc.execute(mt,z,o),withMigration:f=>mc.withMigration(mt,f)};
+  const migLease={uid:migUid,guard:()=>mc.assertActive(mt),execute:(z,o)=>mc.execute(mt,z,o),withMigration:f=>mc.withMigration(mt,f),withBackup:f=>mc.withBackup(mt,f)};
   const migrate={...migrationBase,lease:migLease,expectedOwnerUid:migUid,authorize:async ({uid,manifestSha256})=>uid===migUid&&manifestSha256===disk.manifestSha256};
   await refuse(()=>api.migrateLegacyCollection({...migrate,authorize:async()=>false,dryRun:true}));
   await refuse(()=>api.migrateLegacyCollection({...migrate,expectedOwnerUid:'owner-B',dryRun:true}));
@@ -250,6 +250,23 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
     else check(eq(found,row),'migrated record mismatch '+zone+'/'+store)
    }
   }
+  // Exact all-zone GAB v2, using real scoped storage and a read-only exclusive lease.
+  const bundle=await api.exportScopedBundle({lease:migLease});
+  check(bundle.receipt.verified&&bundle.receipt.rows===migrated.targetRows&&bundle.receipt.externalFileSaved===false,'scoped backup counts');
+  check(bundle.receipt.tables.length===Object.values(api.schemas).reduce((n,s)=>n+Object.keys(s).length,0),'scoped backup omitted empty table');
+  const bundleFile=await parent.getFileHandle('synthetic-complete.gab',{create:true});const bw=await bundleFile.createWritable();await bw.write(bundle.blob);await bw.close();
+  const savedBundle=await bundleFile.getFile(),seenBundle=new Map();
+  const inspected=await api.inspectScopedBundle({blob:savedBundle,lease:migLease,expectedManifestSha256:bundle.receipt.manifestSha256,onPage:async(zone,store,rows)=>{const k=zone+'/'+store;seenBundle.set(k,[...(seenBundle.get(k)||[]),...rows])}});
+  check(eq(inspected,bundle.receipt),'actual file readback receipt');
+  const savedFile=seenBundle.get('handovers/entries').find(v=>v.id==='old-file');
+  check(savedFile.self===savedFile&&savedFile.blob instanceof File&&savedFile.blob.lastModified===123&&await savedFile.blob.text()==='raw bytes'&&savedFile.view[1]===65535,'scoped backup file graph');
+  check(seenBundle.get('heart/sources').length===1&&seenBundle.get('heart-tributes/heads')[0].revision===7,'scoped backup omitted private zones');
+  await refuse(()=>api.inspectScopedBundle({blob:savedBundle,lease:migLease,expectedManifestSha256:'0'.repeat(64)}));
+  await refuse(()=>api.inspectScopedBundle({blob:savedBundle,lease:preserveArgs.lease}));
+  const corruptBundle=new Blob([savedBundle.slice(0,-1),new Uint8Array([(new Uint8Array(await savedBundle.slice(-1).arrayBuffer()))[0]^1])]);
+  await refuse(()=>api.inspectScopedBundle({blob:corruptBundle,lease:migLease,expectedManifestSha256:bundle.receipt.manifestSha256}));
+  await refuse(()=>api.inspectScopedBundle({blob:new Blob([savedBundle,new Uint8Array([0])]),lease:migLease}));
+  await migLease.withBackup(async l=>{await refuse(()=>l.execute('cycles',[{store:'cycles',type:'add',value:{id:'no'}}]))});
   await refuse(()=>api.migrateLegacyCollection(migrate)); // completed target is no longer empty
   await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});mc.dispose();
   await folder.removeEntry('table-001-page-000001.galpreserve');await refuse(()=>api.verifySavedLegacyCollection(offlineArgs));
