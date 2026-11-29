@@ -112,6 +112,15 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   check(verified.verified&&!verified.migrationAllowed&&pack.receipt.counts.some(s=>s.name==='entries'&&s.count===1),'preservation receipt');
   const st=verified.manifest.stores.find(s=>s.name==='entries'),nodes=st.rows[0].graph.nodes;
   check(st.indexes[0].name==='threadId'&&nodes.some(n=>n[0]==='blob'&&n[3]?.name==='a.pdf'&&n[3].lastModified===123)&&nodes.some(n=>n[0]==='view'&&n[1]==='Uint16Array')&&nodes.some(n=>n[0]==='map')&&nodes.some(n=>n[0]==='date'),'typed preservation');
+  const decoded=await api.decodeLegacyPack({blob:pack.blob,receipt:pack.receipt,lease:preserveArgs.lease}),dv=decoded.stores.find(s=>s.name==='entries').rows[0];
+  check(decoded.decoded&&!decoded.migrationAllowed&&dv.self===dv&&Object.hasOwn(dv,'missing')&&dv.missing===undefined&&!(0 in dv.sparse)&&dv.sparse[1]===null,'round trip graph');
+  check(dv.date.getTime()===12345&&dv.map instanceof Map&&dv.map.get('x')===3&&dv.view instanceof Uint16Array&&dv.view[1]===65535,'round trip typed values');
+  check(dv.blob instanceof File&&dv.blob.name==='a.pdf'&&dv.blob.lastModified===123&&dv.blob.type==='application/pdf'&&await dv.blob.text()==='raw bytes','round trip file');
+  // Rebuild an altered manifest and its checksum: checksum alone must not authorize malformed graphs.
+  const forged=structuredClone(verified.manifest);forged.stores.find(s=>s.name==='entries').rows[0].graph.root=['ref',99999999];
+  const te=new TextEncoder(),meta=te.encode(JSON.stringify(forged)),prefix='GAL-ARCHIVE-LEGACY-PRESERVE-V1\n',headLen=te.encode(prefix).length+13,oldHead=new TextDecoder().decode(await pack.blob.slice(0,headLen).arrayBuffer()),oldLen=Number(oldHead.slice(prefix.length));
+  const forgedBlob=new Blob([prefix+String(meta.length).padStart(12,'0')+'\n',meta,pack.blob.slice(headLen+oldLen)]),sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',meta))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  await refuse(()=>api.decodeLegacyPack({blob:forgedBlob,receipt:{...pack.receipt,bytes:forgedBlob.size,manifestSha256:sha},lease:preserveArgs.lease}));
   const bytes=await pack.blob.arrayBuffer(),bad=new Uint8Array(bytes);bad[bad.length-1]^=1;await refuse(()=>api.verifyLegacyPack({blob:new Blob([bad]),receipt:pack.receipt,lease:preserveArgs.lease}));
   await refuse(()=>api.preserveLegacy({...preserveArgs,expectedOwnerUid:'owner-B'}));await refuse(()=>api.preserveLegacy({...preserveArgs,dbName:'missing-legacy'}));
   uid='owner-B';await lifecycle.observe(uid);await refuse(()=>api.preserveLegacy(preserveArgs));uid='owner-A';await lifecycle.observe(uid);

@@ -325,5 +325,67 @@ function create({idb,currentUid,onClear}){
   let offset=headLen+len;for(const p of m.parts){guard();check(Number.isInteger(p.bytes)&&p.bytes>0&&p.bytes<=PART_LIMIT&&/^[a-f0-9]{64}$/.test(p.sha256)&&offset+p.bytes<=blob.size,'備份二進位索引不符');const b=await blob.slice(offset,offset+p.bytes).arrayBuffer();guard();check(await digestBytes(b)===p.sha256,'備份二進位雜湊不符');offset+=p.bytes}
   guard();check(offset===blob.size,'備份有未核對尾端');return {manifest:m,verified:true,ownershipProven:false,migrationAllowed:false}
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack});
+
+ // Reconstruct verified data in memory only; no database handle or write route.
+ async function decodeLegacyPack({blob,receipt,lease}){
+  const guard=()=>lease.guard();guard();const {manifest:m}=await verifyLegacyPack({blob,receipt,lease});guard();
+  const headLen=enc.encode(PRESERVE_MAGIC).length+13,head=dec.decode(await blob.slice(0,headLen).arrayBuffer());guard();
+  let offset=headLen+Number(head.slice(PRESERVE_MAGIC.length));const parts=m.parts.map(p=>{const b=blob.slice(offset,offset+p.bytes);offset+=p.bytes;return b}),used=new Set();
+  const int=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
+  const binary=(indices,size,type='')=>{
+   check(Array.isArray(indices)&&int(size,PRESERVE_LIMIT)&&typeof type==='string','二進位結構不符');
+   let length=0;const slices=indices.map(i=>{check(int(i,parts.length-1)&&!used.has(i),'二進位索引重複或超界');used.add(i);length+=parts[i].size;return parts[i]});
+   check(length===size,'二進位長度不符');return new Blob(slices,{type})
+  };
+  const viewTypes={Int8Array,Uint8Array,Uint8ClampedArray,Int16Array,Uint16Array,Int32Array,Uint32Array,Float32Array,Float64Array,BigInt64Array,BigUint64Array,DataView};
+  if(typeof Float16Array==='function')viewTypes.Float16Array=Float16Array;
+  let budget=0;
+  async function graph(g){
+   check(g&&Array.isArray(g.nodes)&&g.nodes.length<=2000000,'圖形清冊不符');const nodes=g.nodes,values=new Array(nodes.length),state=new Uint8Array(nodes.length);
+   async function value(r,depth=0){
+    guard();check(depth<=256&&++budget<=2000000&&Array.isArray(r),'圖形參照超限');
+    const [tag,x]=r;
+    if(tag==='null'||tag==='undefined'){check(r.length===1,'空值不符');return tag==='null'?null:undefined}
+    if(tag==='string'||tag==='boolean'){check(r.length===2&&typeof x===tag,'基本型別不符');return x}
+    if(tag==='number'){check(r.length===2&&typeof x==='string','數值不符');const n=Number(x);check(x==='-0'||x==='NaN'||String(n)===x,'數值表示不符');return n}
+    if(tag==='bigint'){check(r.length===2&&typeof x==='string'&&/^-?(0|[1-9][0-9]*)$/.test(x),'整數不符');return BigInt(x)}
+    check(tag==='ref'&&r.length===2&&int(x,nodes.length-1),'未知參照');return node(x,depth+1)
+   }
+   async function node(i,depth){
+    guard();check(depth<=256,'圖形巢狀超限');
+    if(state[i]){check(state[i]===2||values[i]!==undefined,'非容器循環參照');return values[i]}
+    const n=nodes[i];check(Array.isArray(n),'節點不符');state[i]=1;const k=n[0];let v;
+    if(k==='blob'){
+     check(n.length===5,'Blob 結構不符');const b=binary(n[4],n[2],n[1]);check(b.type===n[1],'Blob MIME 不符');
+     if(n[3]===null)v=b;else{const f=n[3];check(f&&typeof f.name==='string'&&Number.isSafeInteger(f.lastModified),'File metadata 不符');v=new File([b],f.name,{type:n[1],lastModified:f.lastModified});check(v.name===f.name&&v.lastModified===f.lastModified,'File 回復不符')}
+    }else if(k==='buffer'){check(n.length===3,'buffer 結構不符');v=await binary(n[2],n[1]).arrayBuffer();guard()}
+    else if(k==='view'){
+     check(n.length===5&&Object.hasOwn(viewTypes,n[1])&&int(n[2],PRESERVE_LIMIT)&&int(n[3],PRESERVE_LIMIT),'view 不符');
+     const b=await value(n[4],depth+1),C=viewTypes[n[1]];check(b instanceof ArrayBuffer&&n[2]+n[3]<=b.byteLength,'view buffer 不符');
+     if(C===DataView)v=new C(b,n[2],n[3]);else{check(n[3]%C.BYTES_PER_ELEMENT===0,'view 長度不符');v=new C(b,n[2],n[3]/C.BYTES_PER_ELEMENT)}
+    }else if(k==='date'){check(n.length===2&&typeof n[1]==='string','日期不符');v=new Date(Number(n[1]));check(String(v.getTime())===n[1],'日期表示不符')}
+    else if(k==='regexp'){check(n.length===4&&typeof n[1]==='string'&&typeof n[2]==='string'&&int(n[3],Number.MAX_SAFE_INTEGER),'正規表示式不符');v=new RegExp(n[1],n[2]);v.lastIndex=n[3]}
+    else if(k==='map'||k==='set'){
+     check(n.length===2&&Array.isArray(n[1]),'集合結構不符');v=k==='map'?new Map():new Set();values[i]=v;
+     for(const item of n[1]){if(k==='map'){check(Array.isArray(item)&&item.length===2,'Map 項目不符');const key=await value(item[0],depth+1);check(!v.has(key),'Map key 重複');v.set(key,await value(item[1],depth+1))}else{const x=await value(item,depth+1);check(!v.has(x),'Set 重複');v.add(x)}}
+    }else{
+     check((k==='array'||k==='object')&&n.length===3&&Array.isArray(n[2])&&(k==='array'?int(n[1],4294967295):n[1]===null),'物件節點不符');
+     v=k==='array'?new Array(n[1]):{};values[i]=v;const keys=new Set();
+     for(const field of n[2]){check(Array.isArray(field)&&field.length===2&&typeof field[0]==='string'&&!keys.has(field[0])&&!(k==='array'&&field[0]==='length'),'欄位重複或不符');keys.add(field[0]);Object.defineProperty(v,field[0],{value:await value(field[1],depth+1),writable:true,enumerable:true,configurable:true})}
+     check(k!=='array'||v.length===n[1],'陣列長度不符')
+    }
+    guard();values[i]=v;state[i]=2;return v
+   }
+   const v=await value(g.root);check(state.every(x=>x===2),'存在未使用圖形節點');return v
+  }
+  const schema=schemas[m.zone],names=new Set(),stores=[];
+  for(const st of m.stores){
+   guard();check(st&&Object.hasOwn(schema,st.name)&&!names.has(st.name)&&st.keyPath===schema[st.name]&&Array.isArray(st.rows)&&Array.isArray(st.indexes),'資料表清冊不符');names.add(st.name);
+   const keys=new Set(),rows=[];
+   for(const row of st.rows){check(row&&typeof row.key==='string'&&!keys.has(row.key),'紀錄鍵重複');keys.add(row.key);const v=await graph(row.graph);check(v&&Object.hasOwn(v,st.keyPath)&&v[st.keyPath]===row.key,'還原主鍵不符');rows.push(v)}
+   stores.push({name:st.name,keyPath:st.keyPath,indexes:structuredClone(st.indexes),rows})
+  }
+  guard();check(names.size>0&&used.size===parts.length,'存在未使用的二進位資料');return {dbName:m.dbName,dbVersion:m.dbVersion,zone:m.zone,stores,decoded:true,ownershipProven:false,migrationAllowed:false}
+ }
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack});
 });
