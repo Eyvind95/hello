@@ -112,7 +112,7 @@ async function exactNewbornTopic(p,a,source){
 async function newbornCorrections(p,a,source){
  newbornScope(source,p);check(p.version==='V2'&&p.canonical===false&&p.importable===false&&Array.isArray(p.items)&&Array.isArray(p.limits),'新生更正清冊不符');
  const out=[],ids=new Set();for(const g of p.items){check(/^K[0-9]+$/.test(g.id)&&!ids.has(g.id)&&str(g.title)&&str(g.decision)&&str(g.status)&&Array.isArray(g.sourceRefs)&&g.sourceRefs.length>0,'新生更正群組不符');ids.add(g.id);const refs=[];for(const r of g.sourceRefs)refs.push(await rowRef(source,r,'newborn'));out.push(unit(a,NAMES[1],'更正候選｜'+g.id+'｜'+g.title,refs,g,'歷史更正鏈／不覆寫原件'))}
- for(const g of p.limits){check(int(g.index)&&g.source?.index===g.index&&str(g.type)&&str(g.action),'新生限制定位不符');out.push(unit(a,NAMES[1],'限制 #'+g.index,[await rowRef(source,g.source,'newborn')],g,'非文字或未驗全證據／不得猜補'))}return out;
+ for(const g of p.limits){check(int(g.index)&&g.source?.index===g.index&&str(g.type)&&str(g.action),'新生限制定位不符');const r=await rowRef(source,g.source,'newborn');r.scope='whole-locator-only';out.push(unit(a,NAMES[1],'限制 #'+g.index,[r],{index:g.index,type:g.type,action:g.action},'非文字或未驗全證據／僅定位不得猜補'))}return out;
 }
 // Complete QA set: preserve group identity across the two shard boundaries.
 async function verifyNewbornQASet(files,approval,source){
@@ -231,7 +231,7 @@ async function resolve(source,ref){
   check(v.fragmentSha256===ref.fragmentSha256&&v.scope===ref.scope,'精切定位雜湊不符');
   return {index:row.index,role:row.role,id:row.id,text:restricted?null:text,locatorOnly:restricted,exactSpan:true,nonTextOmitted:row.nonTextOmitted,appCardObservation:row.appCardObservation}
  }
- if(ref.scope==='whole-locator-only'){check(source.binding.slot==='heart-diagnostic'&&ref.index===490,'限制上下文定位不符');await rowRef(source,ref,'integrated');return {index:ref.index,id:ref.sourceId,role:ref.role,text:null,locatorOnly:true}}
+ if(ref.scope==='whole-locator-only'){check((source.binding.slot==='heart-diagnostic'&&ref.index===490)||(source.binding.slot==='heart-newborn'&&[35,63,99,194,209].includes(ref.index)),'限制上下文定位不符');await rowRef(source,ref,'integrated');return {index:ref.index,id:ref.sourceId,role:ref.role,text:null,locatorOnly:true}}
  check(ref.scope==='whole-visible-context','未知來源定位類別');
  return rowRef(source,{...ref,rangeCodePoint:ref.rangeCodePoint,rangeUtf16:ref.rangeUtf16},'integrated').then(()=>inScope(source,ref.index));
 }
