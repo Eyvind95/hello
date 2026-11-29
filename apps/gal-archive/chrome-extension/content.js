@@ -4613,89 +4613,13 @@
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
     if(['predecessor-popup-status','predecessor-popup-config','predecessor-popup-resume'].includes(message?.type)){historyPopupCommand(message).then(respond,e=>respond({ok:false,error:String(e.message||e)}));return true}
     if(message?.type==='predecessor-history-up'){historyBegin(message.title,message.sample).then(respond,e=>respond({ok:false,error:String(e.message||e)}));return true}
-    if(['predecessor-history','predecessor-anchor','predecessor-top-navigation','predecessor-prefix-supplement'].includes(state.bulk?.mode)&&['bulk-down','bulk-range','backfill-visible','begin-watch','end-watch','test-last-time'].includes(message?.type)){respond({ok:false,error:'前輩聊天掃描中，不得開始其他操作'});return;}
-
-    if(message?.type==='bulk-down'){
-      bulkBeginDown(message.replay===true).then(respond,e=>respond({ok:false,error:String(e?.message||e)}));
-      return true;
-    }
-    if(message?.type==='bulk-range'){
-      respond(bulkBeginRange(message.replay===true));
-      return;
-    }
-    if (message?.type === 'diagnostics') {
-      noteStatus();
-      respond({ ok: true, ...diagnostics });
-      return;
-    }
-    if(message?.type==='test-last-time'){
-      if(!valid()){respond({ok:false,reason:'請在 ChatGPT 對話中測試'});return;}
-      const list=collect().filter(m=>m.text);
-      const last=list.at(-1);
-      if(!last){respond({ok:false,reason:'沒有可辨識的訊息'});return;}
-      captureMenuTime(last).then(result=>{
-        diagnostics.timeResults=result.ok?`抓取成功：${result.text}`:`擷取失敗：${result.reason}`;
-        if(!result.ok)recordCapture({status:'failed',role:last.role,preview:last.text.slice(0,65),detail:result.reason});
-        respond(result);
-      }).catch(e=>respond({ok:false,reason:String(e)}));
-      return true;
-    }
-    if (message?.type === 'backfill-visible') {
-      if (!valid() || !state.enabled || state.watchedPath !== path()) {
-        respond({ok:false,error:'請先在這個 ChatGPT 對話啟用監看'});return;
-      }
-      (async()=>{
-        // Expand all currently-loaded lengthy bubbles BEFORE taking a snapshot.
-        // Stop rather than importing a deceptively clean, cut-off excerpt.
-        for(let pass=0;pass<25;pass++){
-          const opened=await expandCollapsed(8);
-          if(!opened)break;
-        }
-        const messages=noteStatus();
-        if(diagnostics.detectWarning)return {ok:false,error:diagnostics.detectWarning};
-        const collapsed=messages.filter(isCollapsed);
-        if(collapsed.length)return {ok:false,error:`仍有 ${collapsed.length} 則長訊息尚未展開（...／顯示較多）。尚未開始回補；請手動展開後重試，以免遺失劇情。`,collapsedCount:collapsed.length};
-        let queued=0,tooLong=0;
-        for(const m of messages.slice(0,200)){
-          const k=keyOf(m);
-          if(!m.text)continue;
-          if(m.text.length>25000){tooLong++;continue}
-          if(delivered.has(k))continue;
-          baselineIds.delete(k);
-          candidates.set(k,{text:m.text,lastChanged:Date.now()-7000,sending:false,retryAfter:0});
-          queued++;
-        }
-        scan();
-        return {ok:true,queued,tooLong,limited:Math.max(0,messages.length-200),messageCount:messages.length,userCount:messages.filter(m=>m.role==='me').length,aiCount:messages.filter(m=>m.role==='ai').length,expanded:diagnostics.expansionStatus||''};
-      })().then(respond,e=>respond({ok:false,error:'展開／回補失敗：'+String(e.message||e)}));
-      return true;
-    }
-    if (message?.type === 'begin-watch') {
-      state.previousPath = path();
-      state.watchedPath = path();
-      state.enabled = true;
-      baseline();
-      respond({ ok: true, baseline: baselineIds.size });
-      return;
-    }
-    if (message?.type === 'end-watch') {
-      state.enabled = false;
-      state.watchedPath = null;
-      baseline();
-      respond({ ok: true });
+    // V1.0 retires direct ChatGPT cloud monitoring and range uploads.
+    // Old tabs calling a removed command must fail closed, not start a scan.
+    if(['bulk-down','bulk-range','backfill-visible','begin-watch','end-watch','test-last-time','diagnostics'].includes(message?.type)){
+      respond({ok:false,error:'舊版即時歸檔功能已退役；請重新整理，使用完整聊天掃描'});return;
     }
   });
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if(area==='local' && (changes.watch||changes.autoTimeCapture)) syncWatch().catch(err=>diagnostics.error=String(err));
-  });
-  setInterval(async () => {
-    historyLauncher();
-    if (state.scanning || state.bulk) return;
-    state.scanning = true;
-    try { await syncWatch(); await scan(); }
-    catch (e) { diagnostics.error = String(e?.message || e); }
-    finally { state.scanning = false; }
-  }, 1200);
+  // Keep the SPA launcher alive; do not run the retired auto-upload observer.
+  setInterval(historyLauncher,1200);
   historyLauncher();
-  syncWatch().catch(e => diagnostics.error = String(e));
 })();

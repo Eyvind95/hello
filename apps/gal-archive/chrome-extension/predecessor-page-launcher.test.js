@@ -89,10 +89,11 @@ test('toolbar advanced settings opens the existing page configuration without to
  await assert.rejects(f.popup({...cmd,type:'predecessor-popup-resume'}),/已開啟的完整設定/);
  assert.deepEqual(f.calls,[]);
 });
-test('toolbar actual popup markup and callbacks preserve old entries and never fall back on failed resume',async()=>{
+test('toolbar keeps complete scanner, removes obsolete entries and never falls back on failed resume',async()=>{
  const html=fs.readFileSync(p.join(__dirname,'popup.html'),'utf8'),js=fs.readFileSync(p.join(__dirname,'popup.js'),'utf8');
  new vm.Script(js);
- for(const id of ['predecessorUp','predecessorTestTen','predecessorTestTwenty','predecessorSaved','predecessorResume','predecessorConfig','scanDown','pickRange','backfill'])assert.ok(html.includes('id="'+id+'"'));
+ for(const id of ['predecessorUp','predecessorTestTen','predecessorTestTwenty','predecessorSaved','predecessorResume','predecessorConfig'])assert.ok(html.includes('id="'+id+'"'));
+ for(const id of ['bindingPanel','targetPicker','uid','key','save','start','stop','autoTime','testTime','timeCaptureStatus','timeUploadStatus','storyHintsStatus','scanDown','pickRange','replayExisting','bulkStatus','backfill','lastWriteStatus','diagnostics','refresh'])assert.ok(!html.includes('id="'+id+'"'),id);
  const nodes=new Map(),calls=[],notices=[];
  const ctx={chat:'/c/first',$:id=>{if(!nodes.has(id))nodes.set(id,{value:'測試前輩'});return nodes.get(id)},notice:(...args)=>notices.push(args),sendTab:async m=>{calls.push(m.type);return m.type==='predecessor-popup-status'?{ok:true,pinned:{count:120,runId:'base',hash:'a'.repeat(64)},busy:false}:{ok:false,error:'no checkpoint'}}};
  vm.runInNewContext(js.slice(js.indexOf('// Toolbar entry points'))+';globalThis.refresh=refreshPredecessorSaved',ctx);
@@ -414,4 +415,23 @@ test('active scan panel defaults centered and stays inside viewport in compact, 
   const verify=(side)=>{assert.equal(pane.style.left,side==='center'?'50%':side==='left'?'12px':'auto');assert.equal(pane.style.right,side==='right'?'12px':'auto');assert.equal(pane.style.transform,side==='center'?'translateX(-50%)':'none');assert.match(pane.style.width,/^min\((280|320)px,calc\(100vw - 24px\)\)$/);const w=Math.min(Number(pane.style.width.match(/\d+/)[0]),width-24),x=side==='center'?(width-w)/2:side==='left'?12:width-12-w;assert.ok(x>=12&&x+w<=width-12)};
   verify('center');assert.equal(b.info.hidden,width<=640);compact.onclick();verify('center');move.onclick();verify('right');compact.onclick();verify('right');move.onclick();verify('left');b.showPanelDetails();verify('left');assert.equal(b.info.hidden,false);move.onclick();verify('center');
  }
+});
+
+test('V1.0 startup never enables the retired observer and rejects every retired command',async()=>{
+ const listeners=[],intervals=[],calls=[];const ctx={chrome:{runtime:{onMessage:{addListener:fn=>listeners.push(fn)}}},state:{},setInterval:fn=>intervals.push(fn),historyLauncher:()=>calls.push('launcher'),historyPopupCommand:async m=>({ok:true,type:m.type}),historyBegin:async()=>({ok:true})};
+ const tail=source.slice(source.indexOf('  chrome.runtime.onMessage.addListener'),source.lastIndexOf('})();'));
+ vm.runInNewContext(tail,ctx);assert.equal(intervals.length,1);intervals[0]();assert.deepEqual(calls,['launcher','launcher']);
+ for(const type of ['bulk-down','bulk-range','backfill-visible','begin-watch','end-watch','test-last-time','diagnostics']){
+  let response;listeners[0]({type},{},r=>response=r);assert.equal(response.ok,false);assert.match(response.error,/退役/);
+ }
+ const r=await new Promise(resolve=>listeners[0]({type:'predecessor-popup-status'},{},resolve));assert.equal(r.ok,true);
+ const scan=await new Promise(resolve=>listeners[0]({type:'predecessor-history-up',title:'fixture'},{},resolve));assert.equal(scan.ok,true);
+ const manifest=JSON.parse(fs.readFileSync(p.join(__dirname,'manifest.json'),'utf8'));
+ assert.equal(manifest.version,'1.0');assert.ok(!manifest.host_permissions.some(x=>x.includes('cloudfunctions.net')));
+ const background=fs.readFileSync(p.join(__dirname,'background.js'),'utf8'),handlers=[];
+ const sandbox={importScripts(){},installGalScanStatus(){},chrome:{runtime:{onMessage:{addListener:f=>handlers.push(f)}}},fetch(){throw Error('retired endpoint must never be called')}};
+ vm.runInNewContext(background,sandbox);for(const type of ['queue-message','get-status']){
+ const response=await new Promise(resolve=>handlers[0]({type},{},resolve));assert.equal(response.ok,false);assert.match(response.error,/退役/);
+ }
+ assert.doesNotMatch(background,/archiveIngest|Authorization.*Bearer/);
 });

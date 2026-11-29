@@ -109,5 +109,5 @@
   result.nativeFormatComplete=false;
   return result;
  }
- return {version:'0.10.108',markerPositions,evidence,summarize,inspectRaw};
+ return {version:'1.0',markerPositions,evidence,summarize,inspectRaw};
 });
