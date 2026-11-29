@@ -89,6 +89,15 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   await hand.append('sentinel',th.id,[{...note,id:'self-A',kind:'self-review'}]);await refuse(()=>hand.append('sentinel',th.id,[{...note,id:'self-B',kind:'self-review'}]));
   await hand.addSharedReview('sentinel',{...note,id:'shared-A',kind:'review',threadId:hand.sharedReviewId('sentinel')});
   hs=await hand.snapshot('sentinel');check(hs.entries.length===4&&hs.threads[0].selfReviewCount===1,'handover shared/self count');
+  const oldReview=hs.entries.find(e=>e.id==='shared-A'),oldThread=hs.threads[0];
+  const outcomes=await Promise.allSettled(['revision A','revision B'].map(text=>hand.editReview('sentinel',oldReview,{reviewer:'fixture reviewer',text})));
+  check(outcomes.filter(r=>r.status==='fulfilled').length===1,'handover review CAS');
+  const editedReview=(await hand.snapshot('sentinel')).entries.find(e=>e.id==='shared-A');
+  check(editedReview.threadId===oldReview.threadId&&editedReview.id===oldReview.id&&editedReview.text.startsWith('revision '),'review identity changed');
+  await refuse(()=>hand.editReview('other-world',editedReview,{reviewer:'fixture reviewer',text:'wrong world'}));
+  await hand.editThread('sentinel',oldThread,{title:'A renamed'});
+  await refuse(()=>hand.editThread('sentinel',oldThread,{title:'stale title'}));
+  check((await hand.snapshot('sentinel')).threads[0].fileCount===1,'rename lost count');
   uid='owner-B';const bHand=api.handovers(await lifecycle.observe(uid));check((await bHand.snapshot('sentinel')).entries.length===0,'B handover leak');await refuse(()=>hand.snapshot('sentinel'));await refuse(()=>hand.append('sentinel',th.id,[{...note,id:'late-A'}]));
   uid='owner-A';const restoredHand=api.handovers(await lifecycle.observe(uid));check((await restoredHand.snapshot('sentinel')).entries.length===4,'A handover lost');
   // Explicit migration inventory counts only, does not create, upgrade, claim or read payloads.
@@ -116,6 +125,14 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   check(decoded.decoded&&!decoded.migrationAllowed&&dv.self===dv&&Object.hasOwn(dv,'missing')&&dv.missing===undefined&&!(0 in dv.sparse)&&dv.sparse[1]===null,'round trip graph');
   check(dv.date.getTime()===12345&&dv.map instanceof Map&&dv.map.get('x')===3&&dv.view instanceof Uint16Array&&dv.view[1]===65535,'round trip typed values');
   check(dv.blob instanceof File&&dv.blob.name==='a.pdf'&&dv.blob.lastModified===123&&dv.blob.type==='application/pdf'&&await dv.blob.text()==='raw bytes','round trip file');
+  // Recreate only the synthetic fixture in a unique scratch database, never a migration target.
+  const scratchName='test-only-preserve-roundtrip-'+crypto.randomUUID();
+  const scratch=await new Promise((resolve,reject)=>{const q=indexedDB.open(scratchName,1);q.onupgradeneeded=()=>{for(const s of decoded.stores){const st=q.result.createObjectStore(s.name,{keyPath:s.keyPath});for(const i of s.indexes)st.createIndex(i.name,i.keyPath,{unique:i.unique,multiEntry:i.multiEntry})}};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+  try{
+   await new Promise((resolve,reject)=>{const tx=scratch.transaction(decoded.stores.map(s=>s.name),'readwrite');for(const s of decoded.stores)for(const row of s.rows)tx.objectStore(s.name).add(row);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)});
+   const rv=await new Promise((resolve,reject)=>{const tx=scratch.transaction('entries','readonly'),q=tx.objectStore('entries').index('threadId').get('old-thread');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+   check(rv.self===rv&&rv.blob instanceof File&&rv.blob.lastModified===123&&await rv.blob.text()==='raw bytes'&&rv.view[1]===65535&&rv.map.get('x')===3&&!(0 in rv.sparse),'scratch DB readback mismatch');
+  }finally{scratch.close();await new Promise((resolve,reject)=>{const q=indexedDB.deleteDatabase(scratchName);q.onsuccess=resolve;q.onerror=()=>reject(q.error)})}
   // Rebuild an altered manifest and its checksum: checksum alone must not authorize malformed graphs.
   const forged=structuredClone(verified.manifest);forged.stores.find(s=>s.name==='entries').rows[0].graph.root=['ref',99999999];
   const te=new TextEncoder(),meta=te.encode(JSON.stringify(forged)),prefix='GAL-ARCHIVE-LEGACY-PRESERVE-V1\n',headLen=te.encode(prefix).length+13,oldHead=new TextDecoder().decode(await pack.blob.slice(0,headLen).arrayBuffer()),oldLen=Number(oldHead.slice(prefix.length));
