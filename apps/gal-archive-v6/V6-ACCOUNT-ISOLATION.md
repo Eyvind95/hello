@@ -31,3 +31,6 @@ The draft main page now waits for Google auth before opening scoped cycles/world
 
 ## Phase 3B (D013): restricted text-field editing
 The real main page exposes only opening/personality/easterEggs writes through a dedicated capture handler bound to the rendered record and account lease. The old generic mutation handler remains blocked. Strict comparePut uses the entire original record snapshot, preserves every other field, monotonic updatedAt, no-op skips writing, and stale CAS preserves the user's draft. During the save the navigation click gate is closed; account change revokes the lease and reloads. Tests add actual HTML edit, whole-record preservation and concurrent separate-connection conflict; other writes/sync/imports remain locked. This is not a release-ready editor.
+
+## Phase 3C (D013): scoped cycle/world metadata
+Dedicated capture handlers enable create world, create/edit cycle metadata, and world text/name save using fixed session and full-record CAS (undefined expected for creation). The previous generic mutation route stays blocked. Existing record fields survive edit; no legacy DB access, delete, import or cloud writes. Synthetic actual HTML tests cover all three text sections and basic cycle/world creation/edit. Real account, old-data migration and all other write routes remain release blockers.

@@ -53,6 +53,25 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const latest=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
   a.equal(latest.opening,'A_UPDATED_OPENING');a.equal(latest.personality,'A_CONCURRENT_CHANGE');a.equal(await page.locator('#docEditor').inputValue(),'A_STALE_EDIT');
   a.ok((await page.evaluate(()=>__opens)).every(x=>x==='gal-archive-v6-account:owner-A:cycles'));
+  // Other text sections use the identical protected route, but each must actually render and save.
+  for(const [section,value] of [['personality','A_UPDATED_PERSONALITY'],['easterEggs','A_UPDATED_EASTER']]){
+   await page.locator('button[data-tab="'+section+'"]').click();await page.evaluate(()=>refresh());
+   const old=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+   await page.locator('#docEditor').fill(value);await page.locator('#saveDoc').click();
+   await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const row=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+   a.equal(row[section],value);a.deepEqual({...row,[section]:old[section],updatedAt:old.updatedAt},old);
+  }
+  await page.locator('#editCycle').click();await page.locator('#fieldHero').fill('A_EDITED_HERO');await page.locator('#saveCycle').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0])).hero,'A_EDITED_HERO');
+  await page.locator('#editWorld').click();await page.locator('#worldEditor').fill('A_WORLD_TEXT');await page.locator('#saveWorld').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).worlds.find(w=>w.id==='sentinel'))).text,'A_WORLD_TEXT');
+  page.once('dialog',dialog=>dialog.accept('A_NEW_WORLD'));await page.locator('#newWorld').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  await page.locator('#newCycle').click();await page.locator('#fieldTitle').fill('A_NEW_CYCLE');await page.locator('#saveCycle').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const created=await page.evaluate(async()=>await archiveScopedGuard().snapshot());const w=created.worlds.find(x=>x.name==='A_NEW_WORLD'),cycle=created.cycles.find(x=>x.title==='A_NEW_CYCLE');
+  a.ok(w&&cycle&&cycle.world===w.id);a.equal(created.cycles.length,2);
+  // Restore the original visible record before switching.
+  await page.locator('button[data-world="sentinel"]').click();
   // Change account in the same document, synchronous clear before reload.
   const nav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
   const cleared=await page.evaluate(()=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0});
