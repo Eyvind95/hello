@@ -130,6 +130,11 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const imported=await page.evaluate(async()=>{const r=await GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel');return {threads:r.threads,files:await Promise.all(r.entries.filter(e=>e.kind==='file').map(async e=>({id:e.id,text:await e.blob.text()}))),reviews:r.entries.filter(e=>e.kind==='review').length,self:r.entries.filter(e=>e.kind==='self-review').length}});
   a.equal(imported.threads.length,2,'import threads');a.equal(imported.files.length,2,'import attachment count');a.ok(imported.files.every(e=>e.text==='A_FILE_BYTES'),'import attachment bytes');a.equal(imported.reviews,1,'shared review deduplication');a.equal(imported.self,2,'import self-review count');a.equal(new Set(imported.threads.map(x=>x.id)).size,2);
   await page.locator('[data-ha-action="back"]').click();
+  // Truncation must fail before any new handover rows are added.
+  await page.locator('#handoverImportFile').setInputFiles({name:'truncated.ghb',mimeType:'application/octet-stream',buffer:packBytes.subarray(0,packBytes.length-1)});
+  await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverStorageStatus')?.textContent.includes('匯入停止'));
+  const afterRejected=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));
+  a.equal(afterRejected.threads.length,2);a.equal(afterRejected.entries.filter(e=>e.kind==='file').length,2);
   // Restore the original visible record before switching.
   await page.locator('button[data-world="sentinel"]').click();
   // Change account in the same document, synchronous clear before reload.

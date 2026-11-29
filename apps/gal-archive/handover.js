@@ -399,11 +399,11 @@ function previewEntry(entry){
  * This avoids base64 (~33% expansion), FileReader data URLs, and JSON.stringify of binary.
  * Older V1/V2 .json backups remain importable (up to a conservative mobile-safe size).
  */
-async function backupPack(threads,forcedWorld=null){
+async function backupPack(threads,forcedWorld=null,allWorld=false){
  const sourceWorld=forcedWorld||threads[0]?.worldId||worldId();
  if(threads.some(t=>t.worldId!==sourceWorld))throw Error('不同世界觀的交接稿不能混合備份');
  const captured=scoped?await adapter.snapshot(sourceWorld):null;lease?.guard();
- if(captured){const ids=new Set(threads.map(t=>t.id));threads=captured.threads.filter(t=>ids.has(t.id));if(threads.length!==ids.size)throw Error('備份對話已變更，請重新載入')}
+ if(captured){if(allWorld)threads=captured.threads;else{const ids=new Set(threads.map(t=>t.id));threads=captured.threads.filter(t=>ids.has(t.id));if(threads.length!==ids.size)throw Error('備份對話已變更，請重新載入')}}
  let total=0;
  const pack=[],binaryParts=[];
  for(const thread of threads){
@@ -435,10 +435,10 @@ async function backupPack(threads,forcedWorld=null){
   {type:'application/octet-stream'});
  return {blob,count:pack.length,fileCount:pack.reduce((n,p)=>n+p.entries.filter(e=>e.kind==='file').length,0)};
 }
-async function exportPack(threads,label){
- if(!threads.length&&!(await listWorldReviews(worldId())).length)throw Error('目前還沒有可備份的交接對話或共用評語');
+async function exportPack(threads,label,allWorld=false){
+ if(!allWorld&&!threads.length&&!(await listWorldReviews(worldId())).length)throw Error('目前還沒有可備份的交接對話或共用評語');
  message('正在準備交接稿備份；附件以原檔封裝，避免大量占用記憶體…');
- const pack=await backupPack(threads);
+ const pack=await backupPack(threads,null,allWorld);
  downloadBlob(pack.blob,'交接稿_'+fileName(label)+'_'+new Date().toISOString().slice(0,10)+'.ghb');
  message('✅ 已提供 .ghb 備份下載：'+pack.count+' 個對話、'+pack.fileCount+' 份附件。請確認手機下載完成再刪除任何資料。');
 }
@@ -558,7 +558,7 @@ function bindActions(){
  $('handoverThreads').addEventListener('click',e=>{
   const b=e.target.closest('[data-handover-id]');if(b)openThread(b.dataset.handoverId);
  });
- $('handoverExport').onclick=()=>doSafe(async()=>exportPack(state.threads.filter(t=>t.worldId===worldId()),worldName(worldId())));
+ $('handoverExport').onclick=()=>doSafe(async()=>exportPack(state.threads.filter(t=>t.worldId===worldId()),worldName(worldId()),scoped));
  $('handoverImport').onclick=()=>$('handoverImportFile').click();
  $('handoverStorage').onclick=()=>doSafe(async()=>{
   const target=$('handoverStorageStatus');
@@ -568,7 +568,7 @@ function bindActions(){
   target.textContent='網站儲存空間：約已使用 '+fmtSize(usage||0)+'／配額 '+fmtSize(quota)+
    '（剩餘約 '+fmtSize(Math.max(0,quota-(usage||0)))+'）。這是瀏覽器網站儲存額度，不等於手機 RAM。';
  });
- $('handoverImportFile').onchange=e=>{if(scoped&&(!lease||state.busy)){e.target.value='';return}return doSafe(async()=>{try{const file=e.target.files?.[0];if(file)await importPack(file)}finally{e.target.value=''}})};
+ $('handoverImportFile').onchange=e=>{if(scoped&&(!lease||state.busy)){e.target.value='';return}return doSafe(async()=>{try{const file=e.target.files?.[0];if(scoped)$('handoverStorageStatus').textContent='';if(file)await importPack(file)}catch(err){if(!scoped)throw err;if(lease){lease.guard();$('handoverStorageStatus').textContent='⛔ 匯入停止：'+String(err.message||err)}}finally{e.target.value=''}})};
  $('content').addEventListener('click',e=>{
   const btn=e.target.closest('[data-ha-action]');if(!btn)return;
   const action=btn.dataset.haAction;if(scoped&&!['back','switch-view','upload','note','add-review','save-self','download','download-review','download-reviews','download-self','edit-review','cancel-review-edit','rename','edit-author','backup-thread'].includes(action))return;const entryId=btn.dataset.haId,w=worldId(),t=activeThread(w);
@@ -689,7 +689,7 @@ async function handoverInspectBundle(file){
  return {worldId:raw.worldId,version:raw.version,threads:raw.conversations.length,
   sharedReviews:Array.isArray(raw.worldReviews)?raw.worldReviews.length:0,bytes:file.size};
 }
-window.ArchiveHandover={renderList,isActive,renderActive,close,isBusy:()=>state.busy,activateScoped:async l=>{l.guard();lease=l;adapter=GalArchiveV6AccountLocal.handovers(l);await reloadThreads();l.guard()},clearScoped:()=>{close();lease=null;adapter=null;state.threads=[];state.loading=true;revokeUrls();$('handoverPreview')?.remove();$('handoverThreads')?.replaceChildren();$('handoverModal')?.classList.add('hidden');if($('handoverImportFile'))$('handoverImportFile').value=''},
+window.ArchiveHandover={renderList,isActive,renderActive,close,isBusy:()=>state.busy,activateScoped:async l=>{l.guard();lease=l;adapter=GalArchiveV6AccountLocal.handovers(l);await reloadThreads();l.guard()},clearScoped:()=>{close();lease=null;adapter=null;state.threads=[];state.loading=true;revokeUrls();$('handoverPreview')?.remove();$('handoverThreads')?.replaceChildren();$('handoverModal')?.classList.add('hidden');if($('handoverImportFile'))$('handoverImportFile').value='';$('handoverStorageStatus')?.replaceChildren()},
  reload:async()=>{await reloadThreads();if(isActive(worldId()))await renderActive(worldId())},
  bundleAll:scoped?()=>Promise.reject(Error('交接稿完整備份尚未開放')):handoverAllWorldBundles,inspectBundle:handoverInspectBundle,importBundle:scoped?()=>Promise.reject(Error('交接稿備份匯入尚未開放')):importPack
 };
