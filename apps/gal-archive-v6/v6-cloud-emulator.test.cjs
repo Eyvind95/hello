@@ -52,14 +52,21 @@ test('Admin SDK callable service on actual Firestore emulator, owner isolation a
   await assertSucceeds(sdk.getDocFromServer(ptr(owner)));await assertFails(sdk.getDocFromServer(ptr(other)));await assertFails(sdk.setDoc(ptr(owner),first.pointer));
   const staged=await core.build(row(2));const trusted=createAdminAdapter({db,uid:'admin-owner'});
   await trusted.createPart('cycle',staged.pointer.generation,staged.parts[0]);await a.rejects(trusted.createPart('cycle',staged.pointer.generation,staged.parts[0]));
-  await a.rejects(trusted.comparePublish('cycle',first.pointer,staged.pointer),/片段/);a.deepEqual(await c.read('cycle'),first);
+  await a.rejects(trusted.comparePublish('cycle',first.pointer,staged.pointer),/片段/);await a.rejects(trusted.createPart('cycle',staged.pointer.generation,staged.parts[1]),/封存/);a.deepEqual(await c.read('cycle'),first);
   const next=await core.build({...row(2,'bad'),pilotMessages:[]});for(const part of next.parts)await trusted.createPart('cycle',next.pointer.generation,part);
   await a.rejects(trusted.comparePublish('cycle',first.pointer,next.pointer),/遺失/);
   const make=async r=>{const v=await core.build(r);for(const part of v.parts)await trusted.createPart('cycle',v.pointer.generation,part);return v.pointer};
   const [u,v]=await Promise.all([make(row(2,'two')),make(row(3,'three'))]);
   const results=await Promise.all([trusted.comparePublish('cycle',first.pointer,u),trusted.comparePublish('cycle',first.pointer,v)]);
   a.equal(results.filter(Boolean).length,1);a.ok(['two','three'].includes((await c.read('cycle')).record.messages[0].text));
-  a.deepEqual(await core.hydrate(first.pointer,await trusted.readParts('cycle',first.pointer.generation),'cycle'),first.record)
+  a.deepEqual(await core.hydrate(first.pointer,await trusted.readParts('cycle',first.pointer.generation),'cycle'),first.record);
+  // >4 MiB previous AND next: full-byte verification outside the pointer transaction.
+  const big=(n,letter)=>({...row(n,letter.repeat(5*1024*1024)),id:'large-cycle'});
+  const bigOne=big(1,'x'),bigTwo=big(2,'y'),q=await c.prepare(bigOne);a.ok(q.pointer.bytes>4*1024*1024);
+  a.equal((await c.publish(q.token,{confirmed:true})).verified,true);
+  const q2=await c.prepare(bigTwo);a.equal((await c.publish(q2.token,{confirmed:true})).verified,true);
+  a.deepEqual((await c.read('large-cycle')).record,bigTwo);
+  a.deepEqual(await core.hydrate(q.pointer,await trusted.readParts('large-cycle',q.pointer.generation),'large-cycle'),bigOne)
  }finally{await db.terminate();await deleteApp(app);await env.cleanup()}
 });
 

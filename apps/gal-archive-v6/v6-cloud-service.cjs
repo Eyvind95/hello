@@ -3,12 +3,12 @@
 // Firebase callable wrapper, never copied from JSON request bodies.
 // No deployment, credentials, or production default are included.
 const core=require('./v6-cloud-generation.js');
-const MAX_BYTES=4*1024*1024,MAX_PARTS=Math.ceil(MAX_BYTES/core.PART_BYTES);
+const MAX_BYTES=core.MAX_BYTES,MAX_PARTS=Math.ceil(MAX_BYTES/core.PART_BYTES),PAGE_PARTS=16;
 const check=(v,m)=>{if(!v)throw Error(m)},safeId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,160}$/.test(v),sha=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v),uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const fields=(v,keys)=>v&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const pointerKeys=['format','version','cycleId','world','generation','updatedAt','bytes','partCount','sha256'];
 function pointer(p,cycleId){
- check(fields(p,pointerKeys),'索引欄位不符');core.validate(p,cycleId);check(safeId(p.world)&&p.bytes<=MAX_BYTES&&p.partCount<=MAX_PARTS,'本階段雲端單輪上限 4 MiB');
+ check(fields(p,pointerKeys),'索引欄位不符');core.validate(p,cycleId);check(safeId(p.world)&&p.bytes<=MAX_BYTES&&p.partCount<=MAX_PARTS,'單輪超出目前編碼器容量');
  return Object.fromEntries(pointerKeys.map(k=>[k,p[k]]))
 }
 async function verifyPart(p,g){
@@ -26,10 +26,11 @@ function createService({adapterForUid}){
   const uid=auth.uid,c=d.cycleId;
   check(d.expectedUid===uid,'請求帳號與已驗證 Google UID 不一致');
   // Exact request shape prevents accidental UID / path injection.
-  const shapes={listPointers:['op','cursor'],readPointer:['op','cycleId'],readParts:['op','cycleId','generation'],createPart:['op','cycleId','generation','part'],comparePublish:['op','cycleId','prior','next']};
+  const shapes={listPointers:['op','cursor'],readPointer:['op','cycleId'],readParts:['op','cycleId','generation','start'],createPart:['op','cycleId','generation','part'],comparePublish:['op','cycleId','prior','next']};
   check(Object.hasOwn(shapes,d.op)&&fields(d,[...shapes[d.op],'expectedUid']),'不支援的雲端操作或額外欄位');
   if(d.op==='listPointers')check(d.cursor===null||safeId(d.cursor),'雲端清冊游標不符');
   if(d.op==='readParts'||d.op==='createPart')check(uuid(d.generation),'版本識別不符');
+  if(d.op==='readParts')check(Number.isInteger(d.start)&&d.start>=0&&d.start<=MAX_PARTS,'雲端片段游標不符');
   let p,old,part;
   if(d.op==='createPart')part=await verifyPart(d.part,d.generation);
   if(d.op==='comparePublish'){p=pointer(d.next,c);old=d.prior===null?null:pointer(d.prior,c);if(old)check(p.world===old.world&&Date.parse(p.updatedAt)>Date.parse(old.updatedAt)&&p.generation!==old.generation,'版本前進規則不符')}
@@ -40,11 +41,17 @@ function createService({adapterForUid}){
    check(rows.every((p,i)=>p.cycleId>(i?rows[i-1].cycleId:d.cursor||''))&&(!page.nextCursor||page.nextCursor===rows.at(-1)?.cycleId),'清冊順序或游標不符');return {pointers:rows,nextCursor:page.nextCursor}
   }
   if(d.op==='readPointer'){const v=await a.readPointer(c);return {pointer:v===null?null:pointer(v,c)}}
-  if(d.op==='readParts'){const rows=await a.readParts(c,d.generation);check(Array.isArray(rows)&&rows.length<=MAX_PARTS,'雲端讀取片段超限');let total=0;const seen=new Set();for(const v of rows){await verifyPart(v,d.generation);check(!seen.has(v.index),'片段重複');seen.add(v.index);total+=v.bytes;check(total<=MAX_BYTES,'雲端讀取容量超限')}return {parts:rows}}
+  if(d.op==='readParts'){
+   // Production adapter provides a bounded query; in-memory fixture fallback only.
+   const rows=typeof a.readPartPage==='function'?await a.readPartPage(c,d.generation,d.start,PAGE_PARTS+1):(await a.readParts(c,d.generation)).filter(v=>v.index>=d.start).sort((a,b)=>a.index-b.index).slice(0,PAGE_PARTS+1);
+   check(Array.isArray(rows)&&rows.length<=PAGE_PARTS+1,'雲端讀取片段分頁不符');
+   for(let i=0;i<rows.length;i++){await verifyPart(rows[i],d.generation);check(rows[i].index===d.start+i,'片段缺漏、重複或錯序')}
+   const page=rows.slice(0,PAGE_PARTS);return {parts:page,nextStart:rows.length>PAGE_PARTS?d.start+page.length:null}
+  }
   if(d.op==='createPart'){await a.createPart(c,d.generation,part);return {staged:true}}
   // Adapter MUST repeat the full generation verification, preservation fence,
   // and prior-pointer CAS inside a trusted server transaction.
   const committed=await a.comparePublish(c,old,p);check(typeof committed==='boolean','發布交易回應不明');return {committed}
  }
 }
-module.exports=Object.freeze({MAX_BYTES,MAX_PARTS,createService,pointer,verifyPart});
+module.exports=Object.freeze({MAX_BYTES,MAX_PARTS,PAGE_PARTS,createService,pointer,verifyPart});

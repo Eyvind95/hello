@@ -35,9 +35,12 @@ test('lease revocation prevents follow-on calls and discards delayed response',a
  const adapter=transport.create({lease:{uid:'a',guard:()=>{}},currentUid:()=>uid,call:async()=>{calls++;await gate;return {data:{pointer:null}}}});
  const read=adapter.readPointer('cycle');uid='b';release();await a.rejects(read,/帳號/);await a.rejects(adapter.readPointer('cycle'),/帳號/);a.equal(calls,1)
 });
-test('strict cloud JSON and staged 4 MiB cap fail closed',async()=>{
+test('strict cloud JSON and multi-page large transfer',async()=>{
  const f=fixture(),r=row(1,'x');for(const bad of [{...r,x:new Blob(['x'])},{...r,x:undefined},{...r,x:NaN},{...r,x:[,1]},{...r,x:r.messages}])await a.rejects(core.build(bad));
- const large=await core.build(row(1,'x'.repeat(svc.MAX_BYTES)));await a.rejects(f.invoke('a',{op:'comparePublish',cycleId:'cycle',prior:null,next:large.pointer}),/4 MiB/);a.equal(f.opens,0)
+ const large=row(1,'x'.repeat(5*1024*1024)),c=f.client('a'),p=await c.prepare(large);
+ a.ok(p.pointer.bytes>4*1024*1024);a.equal(f.writes,0);a.equal((await c.publish(p.token,{confirmed:true})).verified,true);
+ a.deepEqual((await c.read('cycle')).record,large);
+ await a.rejects(f.invoke('a',{op:'readParts',cycleId:'cycle',generation:p.pointer.generation,start:-1}),/游標/);
 });
 
 test('callable auth token acquired after account switch cannot address the new UID',async()=>{

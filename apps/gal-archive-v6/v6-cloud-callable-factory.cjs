@@ -6,7 +6,7 @@ const service=require('./v6-cloud-service.cjs'),{createAdminAdapter}=require('./
 function createPilotCallable({onCall,HttpsError,db,adminAuth,region,enabled=false}){
  if(typeof onCall!=='function'||typeof HttpsError!=='function'||typeof adminAuth?.getUser!=='function'||typeof region!=='string'||! /^[a-z]+-[a-z]+[0-9]$/.test(region))throw Error('缺少已核定的雲端部署介面');
  const handler=service.createService({adapterForUid:uid=>createAdminAdapter({db,uid})});
- return onCall({region,enforceAppCheck:true,maxInstances:2,concurrency:4,timeoutSeconds:60,memory:'512MiB'},async request=>{
+ return onCall({region,enforceAppCheck:true,maxInstances:2,concurrency:1,timeoutSeconds:300,memory:'1GiB'},async request=>{
   if(enabled!==true)throw new HttpsError('failed-precondition','雲端試行未啟用');
   const a=request?.auth;
   if(!request?.app?.appId||!a||typeof a.uid!=='string'||a.token?.galArchiveV6Cloud!==true||a.token?.firebase?.sign_in_provider!=='google.com'||!Number.isFinite(a.token?.auth_time))throw new HttpsError('permission-denied','缺少已核驗的 Google 與 App Check 試行授權');

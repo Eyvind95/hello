@@ -14,29 +14,58 @@ function createAdminAdapter({db,uid}){
  };
  const readPointer=async c=>{const s=await ref(c).get();return s.exists?service.pointer(s.data(),c):null};
  const readParts=async(c,g)=>{const s=await parts(c,g).limit(service.MAX_PARTS+1).get();check(s.size<=service.MAX_PARTS,'雲端片段超限');return s.docs.map(d=>{const p=d.data();check(d.id===String(p.index),'片段文件 ID 不符');return p})};
+ const seal=(c,g)=>parts(c,g).parent;
+ const readPartPage=async(c,g,start,limit)=>{
+  const s=await parts(c,g).orderBy('index').startAt(start).limit(limit).get();
+  return s.docs.map(d=>{const p=d.data();check(d.id===String(p.index),'片段文件 ID 不符');return p})
+ };
  const createPart=async(c,g,p)=>{
-  const value=await service.verifyPart(p,g);await parts(c,g).doc(String(p.index)).create(value)
+  const value=await service.verifyPart(p,g),part=parts(c,g).doc(String(p.index)),fenceRef=seal(c,g);
+  return db.runTransaction(async tx=>{
+   const [frozen,existing]=await Promise.all([tx.get(fenceRef),tx.get(part)]);
+   check(!frozen.exists,'版本已封存，不允許新增片段');check(!existing.exists,'immutable staged part already exists');tx.create(part,value)
+  })
  };
  const comparePublish=async(c,prior,next)=>{
   const p=service.pointer(next,c),old=prior===null?null:service.pointer(prior,c);
-  return db.runTransaction(async tx=>{
-   const pointerRef=ref(c),s=await tx.get(pointerRef),actual=s.exists?service.pointer(s.data(),c):null;
+  const pointerRef=ref(c),sealRef=seal(c,p.generation);
+  // Freeze this generation in a small transaction before large verification.
+  // All writes through this adapter read the same seal, so no late additions
+  // can race the verification. External privileged writers must not mutate it.
+  const frozen=await db.runTransaction(async tx=>{
+   const [s,f]=await Promise.all([tx.get(pointerRef),tx.get(sealRef)]),actual=s.exists?service.pointer(s.data(),c):null;
    if(!eq(actual,old))return false;
-   async function readVersion(v){
-    const found=await tx.get(parts(c,v.generation).limit(service.MAX_PARTS+1));
-    check(found.size===v.partCount,'缺少或多出雲端片段');
-    const rows=found.docs.map(d=>{const p=d.data();check(d.id===String(p.index),'片段文件 ID 不符');return p});
-    for(const part of rows)await service.verifyPart(part,v.generation);
-    return core.hydrate(v,rows,c)
+   if(f.exists)check(eq(f.data(),{version:1,pointer:p}),'封存版本索引不符');
+   else tx.create(sealRef,{version:1,pointer:p});
+   return true
+  });
+  if(!frozen)return false;
+  async function readVersion(v){
+   const frozen=await seal(c,v.generation).get();
+   check(frozen.exists&&eq(frozen.data(),{version:1,pointer:v}),'雲端版本缺少可信封存');
+   const rows=[];
+   for(let start=0;start<v.partCount;start+=service.PAGE_PARTS){
+    const page=await readPartPage(c,v.generation,start,Math.min(service.PAGE_PARTS,v.partCount-start));
+    check(page.length===Math.min(service.PAGE_PARTS,v.partCount-start),'缺少雲端片段');
+    for(const part of page){await service.verifyPart(part,v.generation);check(part.index===rows.length,'片段缺漏或重複');rows.push(part)}
    }
-   const record=await readVersion(p);
-   if(actual){
-    check(p.world===actual.world&&Date.parse(p.updatedAt)>Date.parse(actual.updatedAt)&&p.generation!==actual.generation,'雲端版本前進規則不符');
-    fence.assertPreserves(await readVersion(actual),record)
-   }
-   tx.set(pointerRef,p);return true
+   check((await readPartPage(c,v.generation,v.partCount,1)).length===0,'多出雲端片段');
+   // Also count documents without an index field, which an ordered query omits.
+   const count=await parts(c,v.generation).count().get();check(count.data().count===v.partCount,'缺少或多出雲端片段');
+   return core.hydrate(v,rows,c)
+  }
+  const record=await readVersion(p);
+  if(old){
+   check(p.world===old.world&&Date.parse(p.updatedAt)>Date.parse(old.updatedAt)&&p.generation!==old.generation,'雲端版本前進規則不符');
+   fence.assertPreserves(await readVersion(old),record)
+  }
+  return db.runTransaction(async tx=>{
+   const [s,f]=await Promise.all([tx.get(pointerRef),tx.get(sealRef)]),actual=s.exists?service.pointer(s.data(),c):null;
+   if(!eq(actual,old))return false;
+   check(f.exists&&eq(f.data(),{version:1,pointer:p}),'封存索引已變更');tx.set(pointerRef,p);return true
   })
  };
- return Object.freeze({listPointers,readPointer,readParts,createPart,comparePublish})
+
+ return Object.freeze({listPointers,readPointer,readParts,readPartPage,createPart,comparePublish})
 }
 module.exports=Object.freeze({createAdminAdapter});
