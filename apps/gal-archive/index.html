@@ -2792,7 +2792,7 @@ async function archiveScopedStart(){
  try{
   if(!window.GalArchiveV6AccountLocal||!window.firebase?.auth)throw Error('帳號驗證模組無法載入');
   const app=firebase.apps[0]||firebase.initializeApp(firebaseConfig);auth=app.auth();
-  controller=GalArchiveV6AccountLocal.createLifecycle({idb:indexedDB,currentUid:()=>auth.currentUser?.uid||null,onClear:archiveScopedClear,onError:fail,onReady:(lease,data)=>{
+  controller=GalArchiveV6AccountLocal.createLifecycle({idb:indexedDB,currentUid:()=>auth.currentUser?.uid||null,onClear:reason=>{archiveScopedClear();if(reason==='migration')status.textContent='此帳號正在遷移，主館畫面已清除。完成後請重新載入。'},onError:fail,onReady:(lease,data)=>{
    archiveScopedLease=lease;archiveScopedCanonical=GalArchiveV6AccountLocal.canonical(lease,{mergeCycle:(item,prior)=>{if(prior?.specialReviews||item.specialReviews)item.specialReviews=archiveSpecialMerge(prior?.specialReviews,item.specialReviews);archiveMergeExtras(item,prior)}});
    records=data.cycles;worldDocs=Object.fromEntries(data.worlds.map(w=>[w.id,w]));WORLDS=worldsForRecords(worldDocs,records);world=WORLDS[0]?.id||'sentinel';selected=records.find(r=>r.world===world)?.id||null;
    document.documentElement.dataset.archiveAccount='ready';void window.ArchiveHandover?.activateScoped(lease).catch(e=>{if(archiveScopedReadable())notify('交接稿載入停止：'+e.message)});

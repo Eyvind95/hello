@@ -255,6 +255,37 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const imageReturn=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-A'));await imageReturn;
   await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-A'));
   a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),beforeImageSwitch);
+  // A cooperating open main tab must immediately clear cached DOM when another tab starts migration.
+  const secondTab=await ctx.newPage();await secondTab.goto(base+'/seed');await secondTab.addScriptTag({url:base+'/apps/gal-archive-v6/v6-account-local.js'});
+  await secondTab.evaluate(()=>{const api=GalArchiveV6AccountLocal,uid='owner-A',controller=api.create({idb:indexedDB,currentUid:()=>uid,onClear:()=>{},migrationAccess:true}),token=controller.select(uid);window.__finishMigration=null;
+   window.__migrationFence=controller.withMigration(token,async l=>{l.begin('a'.repeat(64));await new Promise(r=>window.__finishMigration=r);l.finish('a'.repeat(64))}).finally(()=>controller.dispose())
+  });
+  await secondTab.waitForFunction(()=>!!window.__finishMigration);
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='locked'&&document.querySelector('#content').childElementCount===0);
+  a.match(await page.locator('#archiveAccountStatus').textContent(),/主館畫面已清除/);
+  await secondTab.evaluate(async()=>{__finishMigration();await __migrationFence});await secondTab.close();
+  await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-A'));
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),beforeImageSwitch);
+  // Migrate the original synthetic V5 database into a fresh UID, then open the actual main page.
+  const migrationReceipt=await page.evaluate(async()=>{
+   const api=GalArchiveV6AccountLocal,uid='owner-migrated',controller=api.create({idb:indexedDB,currentUid:()=>uid,onClear:()=>{},migrationAccess:true}),token=controller.select(uid);
+   const lease={uid,guard:()=>controller.assertActive(token),withMigration:fn=>controller.withMigration(token,fn)},base={idb:indexedDB,lease,expectedOwnerUid:uid};
+   const opfs=await navigator.storage.getDirectory(),folder=await opfs.getDirectoryHandle('synthetic-main-migration',{create:true});
+   try{
+    const saved=await api.saveLegacyCollection({...base,confirm:'READ-ONLY-LEGACY-PRESERVE',parentDirectory:folder}),directory=await folder.getDirectoryHandle(saved.name);
+    return await api.migrateLegacyCollection({...base,directory,manifestSha256:saved.manifestSha256,confirm:'MIGRATE-VERIFIED-LEGACY-ADD-ONLY',externalFreezeConfirmed:true,externalBackupConfirmed:true,authorize:async proof=>proof.uid===uid&&proof.manifestSha256===saved.manifestSha256})
+   }finally{controller.dispose();await opfs.removeEntry(folder.name,{recursive:true})}
+  });
+  a.equal(migrationReceipt.complete,true);a.equal(migrationReceipt.sourceRows,1);a.equal(migrationReceipt.targetRows,1);
+  const migratedNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-migrated'));await migratedNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-migrated'));
+  a.match(await page.locator('#cycles').innerText(),/LEGACY_DO_NOT_READ/);a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);
+  await page.locator('button[data-tab="opening"]').click();a.equal(await page.locator('#docEditor').inputValue(),'A_PRIVATE_OPENING');
+  await page.locator('#docEditor').fill('MIGRATED_NEW_EDIT');await page.locator('#saveDoc').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0])).opening,'MIGRATED_NEW_EDIT');
+  const afterMigrationNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-B'));await afterMigrationNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
+  a.equal(await page.locator('button[data-cycle]').count(),0);a.doesNotMatch(await page.locator('body').innerText(),/MIGRATED_NEW_EDIT|LEGACY_DO_NOT_READ/);
   a.deepEqual(errors,[]);a.deepEqual(external,[]);
   await page.goto(base+'/seed');const old=await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-reincarnation-archive',2);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});const row=await new Promise((r,j)=>{const q=db.transaction('cycles').objectStore('cycles').get('same');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});db.close();return row.title});a.equal(old,'LEGACY_DO_NOT_READ');
   await ctx.close();
