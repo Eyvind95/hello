@@ -55,9 +55,11 @@ test('actual Chromium personal museum: identities, pagination, tea and candidate
   const exact='我：\nWHIF 原始文字  \n他：\nGal AI 原始回覆\n',t=turn(normal,1,null,exact,'live reply fixture',[{role:'user',ordinal:0,status:'saved',sha256:hash(png),bytes:png.length,mimeType:'image/png'}]),tt=turn(tea,1,null,'tea player fixture','tea reply fixture'),jt=turn(junior,1,null,'junior player fixture','junior reply fixture');
   a.equal(await page.locator('#tabs button[data-kind="live"]').count(),0);a.equal(await page.locator('#liveFiles').count(),0);
   await page.goto(origin+'/apps/gal-archive-v6/live-central.html');await authTest.ready(page,'test-A');
+  await page.locator('#liveBack').click();await page.waitForURL('**/people.html');await authTest.ready(page,'test-A');await page.goto(origin+'/apps/gal-archive-v6/live-central.html');await authTest.ready(page,'test-A');
   const many=[['tea-turn.json',tt],['turn.json',t],['junior-turn.json',jt],['gen.json',normal.g],['junior-gen.json',junior.g],['tea-gen.json',tea.g],['image.png',png]].map(([name,buffer])=>({name,buffer,mimeType:name.endsWith('.png')?'image/png':'application/json'}));
   await page.locator('#files').setInputFiles(many);await page.locator('#preview').click();await page.waitForFunction(()=>document.querySelector('#routing').textContent.includes('unknown-junior'));
   a.equal(await page.locator('#save').isDisabled(),true);
+  const skipBox=page.locator('#selection input[data-generation="'+junior.generationId+'"]');await skipBox.uncheck();await page.waitForFunction(()=>!document.querySelector('#save').disabled&&document.querySelector('#status').textContent.includes('略過 2 份 JSON'));a.doesNotMatch(await page.locator('#routing').textContent(),/unknown-junior/);await skipBox.check();await page.waitForFunction(()=>document.querySelector('#save').disabled&&document.querySelector('#routing').textContent.includes('unknown-junior'));
   await page.locator('#routing label').filter({hasText:'首次人物對應'}).locator('select').selectOption('p2');
   await page.waitForFunction(()=>document.querySelector('#routing').textContent.includes('首次世代類別')&&!document.querySelector('#routing').textContent.includes('首次人物對應'));
   await page.locator('#routing label').filter({hasText:'首次世代類別'}).locator('select').selectOption('original');
