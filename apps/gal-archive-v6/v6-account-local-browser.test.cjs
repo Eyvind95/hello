@@ -56,7 +56,28 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   uid='owner-C';const u=c.select(uid),pending=c.execute(u,'cycles',[{store:'cycles',type:'add',value:{id:'late',text:'C'}}]);uid=null;c.select(null);await refuse(()=>pending);await refuse(()=>c.render(u,()=>view.textContent='late'));check(view.textContent==='','logout exposed view');
   uid='owner-B';const v=c.select(uid);check((await c.execute(v,'cycles',[{store:'cycles',type:'get',key:'same'}]))[0].text==='B','B lost');
   const old=await new Promise((r,j)=>{const q=legacy.transaction('cycles').objectStore('cycles').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});check(eq(old,[{id:'legacy',text:'keep'}]),'legacy changed');check(!opened.includes('gal-reincarnation-archive'),'legacy opened by controller');legacy.close();
-  await refuse(()=>c.execute(v,'unknown',[{store:'cycles',type:'all'}]));c.dispose();await refuse(()=>c.execute(v,'cycles',[{store:'cycles',type:'all'}]));return {zones,legacyPreserved:true,clears,uniqueNames:new Set(opened).size};
+  await refuse(()=>c.execute(v,'unknown',[{store:'cycles',type:'all'}]));c.dispose();await refuse(()=>c.execute(v,'cycles',[{store:'cycles',type:'all'}]));
+  // Auth lifecycle and immutable canonical lease. No initial auth means no store read.
+  uid=null;let ready=[],errors=[],openedAt=opened.length;
+  const lifecycle=api.createLifecycle({idb,currentUid:()=>uid,onClear:()=>{view.replaceChildren()},onReady:(handle,data)=>{ready.push(handle.uid);view.textContent=data.cycles.map(x=>x.text).join(',')},onError:e=>errors.push(String(e))});
+  await refuse(()=>lifecycle.capture());check(opened.length===openedAt,'auth pending opened a store');
+  uid='owner-A';const la=await lifecycle.observe(uid),ca=api.canonical(la,{mergeCycle:(next,prior)=>{if(prior?.extra)next.extra=prior.extra}});
+  check(view.textContent==='A-cycles','A startup');check(await lifecycle.observe(uid)===la,'duplicate auth notification replaced lease');
+  await ca.operation('readwrite',{type:'put',item:{id:'same',text:'A-edited'}});
+  let ss=await ca.snapshot();check(ss.cycles[0].extra==='updated','canonical merge discarded old field');
+  await ca.comparePut('cycles',{...ss.cycles[0],text:'A-CAS'},ss.cycles[0]);await refuse(()=>ca.comparePut('cycles',{...ss.cycles[0],text:'stale'},ss.cycles[0]));
+  await ca.updateCycle('same',latest=>({record:{...latest,text:'A-final'},result:1}));
+  await ca.importBatch([{id:'new',text:'A-import'}],[{id:'world-new',text:'A-world'}]);ss=await ca.snapshot();
+  check(ss.cycles.length===2&&ss.worlds.length===2,'multi-store import');await refuse(()=>ca.importBatch([{id:'dup'},{id:'dup'}],[]));
+  // A delayed callback keeps its captured A lease; it cannot use the newly active B database.
+  const delayed=()=>ca.operation('readwrite',{type:'put',item:{id:'same',text:'A-stale'}});
+  uid='owner-B';await refuse(()=>lifecycle.capture());const switching=lifecycle.observe(uid);check(view.textContent==='','switch did not synchronously clear');await refuse(()=>lifecycle.capture());
+  const lb=await switching,cb=api.canonical(lb,{mergeCycle:()=>{}});await refuse(delayed);check(view.textContent==='B'&&(await cb.snapshot()).cycles[0].text==='B','stale A callback touched B');
+  uid='new-owner';const pendingNew=lifecycle.observe(uid);uid=null;await lifecycle.observe(null);await refuse(()=>pendingNew);check(view.textContent===''&&!ready.includes('new-owner'),'late login rendered');
+  uid='new-owner';const fresh=await lifecycle.observe(uid),cf=api.canonical(fresh,{mergeCycle:()=>{}});const empty=await cf.snapshot();check(!empty.cycles.length&&!empty.worlds.length,'new account not empty');
+  lifecycle.lock();await refuse(()=>cf.snapshot());check(view.textContent==='','lock leaked');uid='owner-A';const finalLease=await lifecycle.observe(uid);check((await api.canonical(finalLease,{mergeCycle:()=>{}}).snapshot()).cycles.some(x=>x.text==='A-final'),'A history lost');
+  lifecycle.dispose();await refuse(()=>lifecycle.capture());check(errors.length===0,'unexpected lifecycle error');
+return {zones,legacyPreserved:true,clears,uniqueNames:new Set(opened).size};
  });a.equal(result.zones,9);a.equal(result.legacyPreserved,true);a.ok(result.clears>=7);a.ok(result.uniqueNames>=18);a.deepEqual(errors,[]);await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });

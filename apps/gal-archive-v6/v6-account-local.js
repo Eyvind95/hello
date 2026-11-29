@@ -92,5 +92,91 @@ function create({idb,currentUid,onClear}){
  function dispose(){if(!disposed){disposed=true;revoke()}}
  return Object.freeze({select,execute,atomicUpdate,render,assertActive:token=>{assert(token);return true},dispose});
 }
-return Object.freeze({schemas,name,create});
+
+ // The auth observer calls observe only after its initial identity result.
+ // An operation captures a fixed lease before awaiting file reads, dialogs or cloud calls.
+ function createLifecycle({idb,currentUid,onClear,onReady,onError}){
+  check([currentUid,onClear,onReady,onError].every(x=>typeof x==='function'),'登入生命週期介面不完整');
+  let active=null,disposed=false,revision=0;
+  const storage=create({idb,currentUid,onClear:()=>{active=null;revision++;onClear()}});
+  function lease(token,uid){
+   const guard=()=>storage.assertActive(token);
+   return Object.freeze({uid,guard,
+    execute:(zone,ops)=>storage.execute(token,zone,ops),
+    atomicUpdate:(zone,reads,planner)=>storage.atomicUpdate(token,zone,reads,planner),
+    render:callback=>storage.render(token,callback)});
+  }
+  function capture(){check(!disposed&&active?.ready,'帳號尚未完成載入');active.handle.guard();return active.handle}
+  async function observe(uid){
+   check(!disposed,'登入生命週期已關閉');
+   if(active?.handle.uid===uid&&currentUid()===uid){active.handle.guard();return active.pending}
+   let token;try{token=storage.select(uid)}catch(e){onError(e);throw e}
+   if(!token)return null;
+   const handle=lease(token,uid),entry={handle,ready:false,pending:null},stamp=revision;active=entry;
+   entry.pending=(async()=>{
+    try{
+     const [cycles,worlds]=await handle.execute('cycles',[{store:'cycles',type:'all'},{store:'worlds',type:'all'}]);
+     handle.guard();check(active===entry&&revision===stamp,'登入生命週期已更新');
+     entry.ready=true;handle.render(()=>onReady(handle,{cycles,worlds}));handle.guard();return handle;
+    }catch(e){
+     if(active===entry&&revision===stamp){storage.select(null);onError(e)}
+     throw e;
+    }
+   })();
+   return entry.pending;
+  }
+  function lock(){if(!disposed)storage.select(null)}
+  function dispose(){if(!disposed){disposed=true;storage.dispose()}}
+  return Object.freeze({observe,capture,lock,dispose});
+ }
+ // Compatibility adapter for the canonical archive. All entry points are bound to
+ // an immutable lease, not to whatever user happens to be logged in after await.
+ function canonical(lease,{mergeCycle}){
+  check(lease&&typeof lease.guard==='function'&&typeof mergeCycle==='function','缺少主館工作階段或合併規則');
+  const guard=()=>lease.guard(),zone='cycles';
+  const storeOk=store=>check(['cycles','worlds'].includes(store),'主館資料表不符');
+  const get=(store,key)=>({store,type:'get',key});
+  const put=(store,value)=>({store,type:'put',value});
+  const copy=v=>structuredClone(v);
+  function merged(value,prior){
+   const next=copy(value);const result=mergeCycle(next,prior);
+   check(!(result&&typeof result.then==='function')&&next.id===value.id,'主館合併規則不符');return next;
+  }
+  async function snapshot(){guard();const [cycles,worlds]=await lease.execute(zone,[{store:'cycles',type:'all'},{store:'worlds',type:'all'}]);guard();return {cycles,worlds}}
+  async function operation(mode,payload,store='cycles'){
+   guard();storeOk(store);
+   if(mode==='readonly'){check(payload==null,'唯讀規格不符');const [rows]=await lease.execute(zone,[{store,type:'all'}]);guard();return rows}
+   check(mode==='readwrite'&&payload&&['put','delete'].includes(payload.type),'主館操作不符');
+   if(payload.type==='delete'){await lease.execute(zone,[{store,type:'delete',key:payload.id}]);guard();return payload.id}
+   const value=copy(payload.item);
+   if(store==='cycles'){const out=await lease.atomicUpdate(zone,[get(store,value.id)],([prior])=>({writes:[put(store,merged(value,prior))],result:value.id}));guard();return out.result}
+   await lease.execute(zone,[put(store,value)]);guard();return value.id;
+  }
+  async function comparePut(store,value,expected){
+   guard();storeOk(store);const item=copy(value),before=JSON.stringify(expected);
+   const out=await lease.atomicUpdate(zone,[get(store,item.id)],([latest])=>{
+    check(JSON.stringify(latest)===before,'ARCHIVE_SYNC_SNAPSHOT_CONFLICT: 資料庫版本已變更，未覆蓋');
+    return {writes:[put(store,item)],result:item.id}
+   });guard();return out.result;
+  }
+  async function updateCycle(id,planner){
+   guard();check(typeof planner==='function','缺少主館更新規則');
+   const out=await lease.atomicUpdate(zone,[get('cycles',id)],([latest])=>{
+    check(latest&&latest.id===id,'輪迴已不存在');
+    const decision=planner(latest);check(decision&&typeof decision.then!=='function'&&Object.hasOwn(decision,'record'),'主館更新計畫不符');
+    check(decision.record===null||decision.record.id===id,'輪迴身分不符');
+    return {writes:decision.record===null?[]:[put('cycles',decision.record)],result:decision.result}
+   });guard();return out;
+  }
+  async function importBatch(cycles,worlds){
+   guard();const c=copy(cycles),w=copy(worlds);
+   check(Array.isArray(c)&&Array.isArray(w)&&c.length+w.length>0&&c.length+w.length<=100000,'匯入清冊不符');
+   for(const rows of [c,w])check(rows.every(v=>v&&typeof v.id==='string'&&v.id.length>0)&&new Set(rows.map(v=>v.id)).size===rows.length,'匯入紀錄重複或缺少身分');
+   const writes=w.map(v=>put('worlds',v));
+   if(!c.length){await lease.execute(zone,writes);guard();return {cycles:0,worlds:w.length}}
+   const out=await lease.atomicUpdate(zone,c.map(v=>get('cycles',v.id)),prior=>({writes:[...writes,...c.map((v,i)=>put('cycles',merged(v,prior[i])))],result:{cycles:c.length,worlds:w.length}}));guard();return out.result;
+  }
+  return Object.freeze({uid:lease.uid,guard,snapshot,operation,comparePut,updateCycle,importBatch});
+ }
+return Object.freeze({schemas,name,create,createLifecycle,canonical});
 });
