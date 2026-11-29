@@ -1,25 +1,26 @@
 /* Auth only: no Firestore or archive upload. One immutable UID per document. */
 (()=>{'use strict';
 const api=globalThis.GalArchiveV6AccountLocal,config={apiKey:'AIzaSyAP4hKop0wN9jrAN6_xx0fGhwInAAa5chI',authDomain:'eyvind95-182f0.firebaseapp.com',projectId:'eyvind95-182f0',storageBucket:'eyvind95-182f0.firebasestorage.app',messagingSenderId:'105770576221',appId:'1:105770576221:web:dd3a57ce4e051bda91a0b4',measurementId:'G-7HHMTE1W1T'};
-let controller=null,lease=null,ready=false,root=null,auth=null,dead=false,pinned=null,unsubscribe=null;
+let controller=null,lease=null,ready=false,root=null,auth=null,dead=false,pinned=null,unsubscribe=null,onRevoke=null;
 const urls=new Set(),$=id=>document.getElementById(id);
 function status(text){$('galleryAuthStatus').textContent=text}
 function clear(){
  ready=false;lease=null;
- if(root){root.hidden=true;root.inert=true;for(const n of root.querySelectorAll('input,textarea'))n.value='';root.remove()}
+ if(root){root.hidden=true;root.inert=true;try{onRevoke?.()}catch(_){}for(const n of root.querySelectorAll('input,textarea'))n.value='';root.remove()}
  for(const url of urls)URL.revokeObjectURL(url);urls.clear()
 }
 function fail(e){try{controller?.select(null)}catch(_){}clear();status('館區已鎖定：'+String(e?.message||e))}
 function capture(){if(!ready||!lease)throw Error('館區尚未完成帳號驗證');lease.guard();return lease}
 function isActive(handle){try{return !dead&&handle===lease&&!!handle.guard()}catch(_){return false}}
+function objectUrl(handle,bytes,type){handle.guard();if(handle!==capture())throw Error('帳號已變更');const url=URL.createObjectURL(new Blob([bytes],{type}));urls.add(url);return url}
+function revokeUrl(url){if(urls.has(url)){URL.revokeObjectURL(url);urls.delete(url)}}
 function download(handle,bytes,filename,type='application/json'){
- handle.guard();if(handle!==capture())throw Error('帳號已變更');
- const url=URL.createObjectURL(new Blob([bytes],{type}));urls.add(url);
+ const url=objectUrl(handle,bytes,type);
  const a=document.createElement('a');a.href=url;a.download=filename;a.click();
- setTimeout(()=>{URL.revokeObjectURL(url);urls.delete(url)},60000)
+ setTimeout(()=>revokeUrl(url),60000)
 }
-async function start(main,initialize){
- root=main;root.hidden=true;root.inert=true;
+async function start(main,initialize,cleanup=null){
+ root=main;onRevoke=cleanup;root.hidden=true;root.inert=true;
  const login=$('galleryLogin'),logout=$('galleryLogout');
  try{
   if(!api||!globalThis.firebase?.auth)throw Error('Google 驗證模組無法載入');
@@ -46,5 +47,5 @@ async function start(main,initialize){
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
  }catch(e){fail(e)}
 }
-globalThis.GalArchiveV6GalleryAuth=Object.freeze({start,capture,isActive,download});
+globalThis.GalArchiveV6GalleryAuth=Object.freeze({start,capture,isActive,download,objectUrl,revokeUrl});
 })();

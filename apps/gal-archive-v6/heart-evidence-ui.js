@@ -1,11 +1,11 @@
-(()=>{'use strict';const c=GalArchiveV6HeartEvidence,base=GalArchiveV6,scanner=GalPredecessorChat,$=id=>document.getElementById(id);
-let manifest=null,source=null,units=[],section=0,page=0,busy=false,epoch=0;
+(()=>{'use strict';const c=GalArchiveV6HeartEvidence,base=GalArchiveV6,scanner=GalPredecessorChat,root=document.querySelector('main'),auth=GalArchiveV6GalleryAuth,$=id=>root.querySelector('#'+id);
+let lease=null;let manifest=null,source=null,units=[],section=0,page=0,busy=false,epoch=0;
 function node(tag,text,cls){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x}
-function status(t){$('status').textContent=t}
+function status(t){if(auth.isActive(lease))$('status').textContent=t}
 function controls(){for(const id of ['manifest','slot','raw','approval','files'])$(id).disabled=busy||(id==='slot'&&!manifest);$('clear').disabled=busy;$('open').disabled=busy||!manifest||!$('raw').files.length||!$('approval').files.length||!$('files').files.length;const n=units.filter(x=>x.section===c.NAMES[section]).length;$('prev').disabled=busy||page===0;$('next').disabled=busy||(page+1)*8>=n;for(const b of $('tabs').querySelectorAll('button'))b.disabled=busy||!source}
 function clear(){epoch++;source=null;units=[];section=0;page=0;for(const id of ['source','count','page'])$(id).textContent='';$('units').replaceChildren();$('tabs').replaceChildren();controls()}
 async function file(f,max){if(!f||f.size<=0||f.size>max)throw Error('檔案不存在或超限');return f.arrayBuffer()}
-async function run(fn){if(busy)return;busy=true;controls();try{await fn()}catch(e){clear();status('停止：'+e.message)}finally{busy=false;controls()}}
+async function run(fn){if(busy||!auth.isActive(lease))return;busy=true;controls();try{await fn()}catch(e){clear();status('停止：'+e.message)}finally{busy=false;controls()}}
 function render(){
  if(!source)return;const list=units.filter(x=>x.section===c.NAMES[section]);$('count').textContent=list.length+' 個閱讀單位（非唯一訊息數或正式題數）';$('page').textContent=list.length?(page+1)+' / '+Math.ceil(list.length/8):'0 / 0';$('units').replaceChildren();
  for(const u of list.slice(page*8,page*8+8)){const a=node('article'),h=node('h3',u.title,'reader-heading');a.append(h,node('header',[u.qualifier,u.filename,u.fileHash.slice(0,12)].filter(Boolean).join('｜')));
@@ -20,5 +20,5 @@ $('open').onclick=()=>run(async()=>{clear();const currentEpoch=epoch;const s=awa
  if(linked.length){const v=await c.verifyLinkedSet(linked,m,s);out.push(...v.units)}
  if(newqa.length){const v=await c.verifyNewbornQASet(newqa,m,s);out.push(...v.units)}
  if(currentEpoch!==epoch)return;source=s;units=out;section=0;page=0;$('source').textContent=s.binding.label+'｜原件 '+s.summary.rawCount+'｜核定範圍 '+s.summary.scopedCount+'｜'+s.summary.status;for(const [i,n] of c.NAMES.entries()){const b=node('button',n);b.type='button';b.dataset.index=i;b.onclick=()=>{section=i;page=0;render()};$('tabs').append(b)}status('已核對 '+seen.size+' 份閱讀文件；本次僅顯示所選文件，未正式匯入');render()});
-$('prev').onclick=()=>{if(page>0){page--;render()}};$('next').onclick=()=>{page++;render()};$('clear').onclick=()=>{clear();manifest=null;for(const id of ['manifest','raw','approval','files'])$(id).value='';$('slot').replaceChildren();status('已清除本頁資料及選檔');controls()};window.addEventListener('pagehide',()=>{clear();manifest=null;for(const id of ['manifest','raw','approval','files'])$(id).value='';$('slot').replaceChildren();status('已清除本頁資料');controls()});controls();
+$('prev').onclick=()=>{if(page>0){page--;render()}};$('next').onclick=()=>{page++;render()};$('clear').onclick=()=>{clear();manifest=null;for(const id of ['manifest','raw','approval','files'])$(id).value='';$('slot').replaceChildren();status('已清除本頁資料及選檔');controls()};window.addEventListener('pagehide',()=>{clear();manifest=null;for(const id of ['manifest','raw','approval','files'])$(id).value='';$('slot').replaceChildren();status('已清除本頁資料');controls()});controls();auth.start(root,async handle=>{lease=handle;controls()},()=>{manifest=null;clear()});
 })();
