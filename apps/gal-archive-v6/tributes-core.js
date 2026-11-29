@@ -31,5 +31,9 @@ function next(head,v){
  check(head.identity===p.identity,'作者、對象或負責範圍不同；請使用獨立文章代號');
  check(p.revision===head.revision+1&&p.previousSha256===head.hash,'版本順序或前版雜湊衝突；禁止覆寫或分岔');return true;
 }
-return Object.freeze({FORMAT,MAX,SCOPES,count,zone,validate,verify,next});
+async function pairTextFiles(files){
+ const groups=new Map();for(const f of files){const m=/^(original|tea|heart)__([^_][\s\S]*?)__([^_][\s\S]*?)__(評語|感言)\.txt$/u.exec(f.name);check(m&&str(m[2],200)&&str(m[3],200),'不符合匯入檔名格式：'+f.name);check(f.size>0&&f.size<=MAX,'投稿檔案超限');const [,scope,subject,author,kind]=m,key=JSON.stringify([scope,subject,author]),g=groups.get(key)||{scope,subject,author};const k=kind==='評語'?'review':'reflection';check(!Object.hasOwn(g,k),'同組投稿重複：'+f.name);g[k]=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer());groups.set(key,g)}
+ const out=[];for(const [key,g] of groups){check(Object.hasOwn(g,'review')&&Object.hasOwn(g,'reflection'),'缺少評語或感言：'+g.author+'／'+g.subject);const assignmentId='txt-'+await base.digest(new TextEncoder().encode(key));const p={format:FORMAT,version:1,assignmentId,revision:1,previousSha256:null,author:g.author,subject:g.subject,scope:g.scope,review:g.review,reflection:g.reflection};out.push(await verify(new TextEncoder().encode(JSON.stringify(p)),zone(g.scope)))}return out
+}
+return Object.freeze({FORMAT,MAX,SCOPES,count,zone,validate,verify,next,pairTextFiles});
 });
