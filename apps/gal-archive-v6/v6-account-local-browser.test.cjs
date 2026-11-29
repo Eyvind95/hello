@@ -152,9 +152,20 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   await refuse(()=>api.auditLegacyPages({...auditArgs,pageCount:1}));await refuse(()=>api.auditLegacyPages({...auditArgs,readPage:async i=>[second,first][i]}));
   const empty=await api.preserveLegacyPage({...pageArgs,store:'deletes'});check(empty.receipt.partition.totalRows===0&&!empty.receipt.partition.hasMore,'empty page');
   const emptyAudit=await api.auditLegacyPages({...pageArgs,store:'deletes',pageCount:1,readPage:async()=>empty});check(emptyAudit.rows===0&&emptyAudit.coverageVerified,'empty coverage');
+  const inventoryAll=await api.inventoryLegacy({...preserveArgs,confirm:'READ-ONLY-LEGACY-INVENTORY'}),savedPages=new Map(),collectionPlan=[];
+  for(const db of inventoryAll.databases.filter(x=>x.state==='inventoried'))for(const st of db.stores){
+   let after=null;const pages=[];
+   do{const pack=await api.preserveLegacyPage({...preserveArgs,dbName:db.name,store:st.name,after,limit:2});pages.push(pack);after=pack.receipt.partition.nextAfter;if(!pack.receipt.partition.hasMore)break}while(pages.length<10);
+   savedPages.set(JSON.stringify([db.name,st.name]),pages);collectionPlan.push({dbName:db.name,store:st.name,pageCount:pages.length})
+  }
+  const collectionArgs={...preserveArgs,plan:collectionPlan,readPage:async(db,st,i)=>savedPages.get(JSON.stringify([db,st]))[i]},collection=await api.auditLegacyCollection(collectionArgs);
+  check(collection.coverageVerified&&collection.stores.length===collectionPlan.length&&!collection.pointInTimeProven&&!collection.migrationAllowed,'collection coverage');
+  await refuse(()=>api.auditLegacyCollection({...collectionArgs,plan:collectionPlan.slice(1)}));
+  await refuse(()=>api.auditLegacyCollection({...collectionArgs,plan:[...collectionPlan,collectionPlan[0]]}));
+  await refuse(()=>api.verifyLegacyPack({blob:first.blob,receipt:{...first.receipt,completeDatabase:true},lease:preserveArgs.lease}));
   const editDb=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-handovers-v1',3);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
   await new Promise((r,j)=>{const tx=editDb.transaction('entries','readwrite');tx.objectStore('entries').put({id:'page-2',threadId:'old-thread',blob:new Blob(['changed'])});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});editDb.close();
-  await refuse(()=>api.auditLegacyPages(auditArgs));
+  await refuse(()=>api.auditLegacyPages(auditArgs));await refuse(()=>api.auditLegacyCollection(collectionArgs));
   }
   uid='owner-B';await lifecycle.observe(uid);await refuse(()=>api.preserveLegacy(preserveArgs));uid='owner-A';await lifecycle.observe(uid);
   lifecycle.dispose();await refuse(()=>lifecycle.capture());check(errors.length===0,'unexpected lifecycle error');

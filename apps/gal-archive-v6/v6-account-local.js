@@ -417,6 +417,29 @@ function create({idb,currentUid,onClear}){
   return {format:'gal-archive-legacy-page-audit',version:1,dbName,dbVersion:version,store,pages:pageCount,rows:seen,fingerprints,coverageVerified:true,reReadMatched:true,pointInTimeProven:false,ownershipProven:false,migrationAllowed:false}
  }
 
+
+ // Collection audit is a coverage receipt, not an ownership or migration grant.
+ // The caller supplies saved page packs via a reader, one at a time.
+ async function auditLegacyCollection(args){
+  const {lease,plan,readPage}=args,guard=()=>lease.guard();guard();
+  check(args.confirm==='READ-ONLY-LEGACY-PRESERVE'&&uidOk(args.expectedOwnerUid)&&lease.uid===args.expectedOwnerUid&&Array.isArray(plan)&&typeof readPage==='function','整庫清冊授權不符');
+  const inventoryArgs={...args,confirm:'READ-ONLY-LEGACY-INVENTORY'},before=await inventoryLegacy(inventoryArgs);guard();
+  check(before.databases.every(db=>db.state==='absent'||db.state==='inventoried'),'含未支援的舊庫版本，禁止判定完整');
+  const required=before.databases.filter(db=>db.state==='inventoried').flatMap(db=>db.stores.map(st=>({dbName:db.name,dbVersion:db.version,store:st.name,rows:st.count})));
+  const lookup=(dbName,store)=>JSON.stringify([dbName,store]),byKey=new Map();
+  for(const p of plan){check(p&&typeof p.dbName==='string'&&typeof p.store==='string'&&Number.isInteger(p.pageCount)&&p.pageCount>=1&&p.pageCount<=100000,'分批清單不符');const k=lookup(p.dbName,p.store);check(!byKey.has(k),'清單含重複資料表');byKey.set(k,p.pageCount)}
+  check(required.length===byKey.size&&required.every(r=>byKey.has(lookup(r.dbName,r.store))),'分批清單未精確涵蓋全部現存資料表');
+  const receipts=[];
+  for(const r of required){
+   guard();const pageCount=byKey.get(lookup(r.dbName,r.store));
+   const audit=await auditLegacyPages({...args,dbName:r.dbName,store:r.store,pageCount,readPage:i=>readPage(r.dbName,r.store,i)});guard();
+   check(audit.dbVersion===r.dbVersion&&audit.rows===r.rows,'分批結果與舊庫清冊不符');receipts.push(audit)
+  }
+  const after=await inventoryLegacy(inventoryArgs);guard();
+  check(JSON.stringify(before)===JSON.stringify(after),'核對期間資料庫清冊發生變動');
+  return {format:'gal-archive-legacy-collection-audit',version:1,inventory:before,stores:receipts,rows:receipts.reduce((n,r)=>n+r.rows,0),coverageVerified:true,reReadMatched:true,pointInTimeProven:false,ownershipProven:false,migrationAllowed:false}
+ }
+
  // Reconstruct verified data in memory only; no database handle or write route.
  async function decodeLegacyPack({blob,receipt,lease}){
   const guard=()=>lease.guard();guard();const {manifest:m}=await verifyLegacyPack({blob,receipt,lease});guard();
@@ -478,5 +501,5 @@ function create({idb,currentUid,onClear}){
   }
   guard();check(names.size>0&&used.size===parts.length,'存在未使用的二進位資料');return {dbName:m.dbName,dbVersion:m.dbVersion,zone:m.zone,stores,...(m.partition?{partition:structuredClone(m.partition),completeDatabase:false}:{}),decoded:true,ownershipProven:false,migrationAllowed:false}
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages});
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection});
 });
