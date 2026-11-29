@@ -45,7 +45,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
    a.equal(await page.locator('.gallery-nav a').count(),4);
-   a.equal(await page.locator('.gallery-version').innerText(),'V6.1.2');
+   a.equal(await page.locator('.gallery-version').innerText(),'V6.1.3');
    a.equal(await page.locator('body').evaluate(e=>getComputedStyle(e).getPropertyValue('--bg').trim()),'#0b1020');
    const originalViewport=page.viewportSize();
    await page.setViewportSize({width:390,height:844});
