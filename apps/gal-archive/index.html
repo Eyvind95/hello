@@ -2847,6 +2847,7 @@ document.addEventListener('click',e=>{
  if(e.target.closest('#archiveAccountGate'))return;
  const save=e.target.closest('#saveDoc');
  if(save){e.preventDefault();e.stopImmediatePropagation();if(archiveScopedReadable()&&!archiveScopedDocBusy&&save===archiveScopedDocDraft?.button)void archiveScopedSaveDocument();return}
+ if(archiveScopedReadable()&&!archiveScopedDocBusy&&e.target===archiveScopedDocDraft?.editor)return;
  const safeTarget=e.target.closest('button[data-world],button[data-cycle],button[data-tab],#cycleSearch,#cycleSort');
  if(!archiveScopedReadable()||!safeTarget||archiveScopedDocBusy){e.preventDefault();e.stopImmediatePropagation()}
 },true);

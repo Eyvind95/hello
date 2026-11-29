@@ -41,6 +41,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal(await page.locator('#saveDoc').isVisible(),true);a.equal(await page.locator('#cloudBtn').isVisible(),false);
   const rejected=await page.evaluate(async()=>{try{await operation('readwrite',{type:'delete',id:'same'});return false}catch(e){return /唯讀/.test(e.message)}});a.equal(rejected,true);
   const before=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  await page.locator('#docEditor').click();a.equal(await page.locator('#docEditor').evaluate(el=>document.activeElement===el),true);
   await page.locator('#docEditor').fill('A_UPDATED_OPENING');await page.locator('#saveDoc').click();
   await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('內容已儲存'));
   const saved=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
