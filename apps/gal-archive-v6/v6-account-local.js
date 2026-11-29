@@ -841,6 +841,53 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    return {blob,receipt:result}
   })
  }
+ // Restore only a V6 backup belonging to the same authenticated UID.
+ // This does not open legacy stores or grant permission to migrate legacy data.
+ async function restoreScopedBundle(args){
+  const {blob,lease,expectedManifestSha256,dryRun=false}=args;
+  check(typeof lease?.withMigration==='function'&&/^[a-f0-9]{64}$/.test(expectedManifestSha256)&&args.confirm==='RESTORE-SAME-UID-SCOPED-BUNDLE'&&args.externalFreezeConfirmed===true&&args.externalBackupConfirmed===true,'缺少同帳號還原確認、外部備份或雜湊');
+  lease.guard();
+  return lease.withMigration(async l=>{
+   const guard=()=>l.guard(),base={blob,lease:l,expectedManifestSha256};
+   const pending=l.pendingHash();check(pending===null||pending===expectedManifestSha256,'已有其他未完成遷移或還原，拒絕混用');
+   const counts=new Map(),presentCounts=new Map(),expectedCounts=new Map(),key=(zone,store)=>zone+'/'+store;
+   for(const [zone,schema] of Object.entries(schemas)){
+    const stores=Object.keys(schema),values=await l.execute(zone,stores.map(store=>({store,type:'count'})));guard();
+    stores.forEach((store,i)=>{const k=key(zone,store);counts.set(k,values[i]);presentCounts.set(k,0);expectedCounts.set(k,0)})
+   }
+   check(pending!==null||[...counts.values()].every(n=>n===0),'目的帳號已有資料，拒絕覆寫或未核定合併');
+   const signature=async(zone,store,rows)=>{
+    const keyPath=schemas[zone][store],v=await encodeLegacyRows([{name:store,keyPath,indexes:[],rows:rows.map(value=>({key:value[keyPath],value}))}],guard);
+    guard();return JSON.stringify({stores:v.stores,parts:v.partMeta})
+   };
+   let added=0;
+   async function process(zone,store,rows,mode){
+    const k=key(zone,store),keyPath=schemas[zone][store],reads=rows.map(v=>({store,type:'get',key:v[keyPath]}));
+    const saved=await l.execute(zone,reads);guard();
+    const existing=[],original=[],missing=[];
+    rows.forEach((v,i)=>{if(saved[i]===undefined)missing.push(v);else{existing.push(saved[i]);original.push(v)}});
+    if(existing.length)check(await signature(zone,store,existing)===await signature(zone,store,original),'目的資料與備份不同，未覆寫');guard();
+    if(mode==='preflight'){presentCounts.set(k,presentCounts.get(k)+existing.length);expectedCounts.set(k,expectedCounts.get(k)+rows.length);return}
+    if(mode==='verify'){check(missing.length===0,'還原後資料缺漏');return}
+    if(missing.length){await l.execute(zone,missing.map(value=>({store,type:'add',value})));guard();added+=missing.length}
+    const reread=await l.execute(zone,reads);guard();check(reread.every(v=>v!==undefined)&&await signature(zone,store,reread)===await signature(zone,store,rows),'還原分頁回讀不符');guard()
+   }
+   const proof=await inspectScopedBundle({...base,onPage:(z,s,rows)=>process(z,s,rows,'preflight')});guard();
+   for(const [k,n] of counts)check(n===presentCounts.get(k),'目的庫含備份以外的紀錄');
+   const alreadyPresent=[...presentCounts.values()].reduce((a,b)=>a+b,0);
+   const tables=[...expectedCounts].map(([table,rows])=>({table,rows,alreadyPresent:presentCounts.get(table)}));
+   if(dryRun)return {format:'gal-archive-scoped-restore-preflight',version:2,manifestSha256:expectedManifestSha256,rows:proof.rows,alreadyPresent,tables,recordsWritten:0,complete:false};
+   guard();l.begin(expectedManifestSha256);
+   await inspectScopedBundle({...base,onPage:(z,s,rows)=>process(z,s,rows,'write')});guard();
+   await inspectScopedBundle({...base,onPage:(z,s,rows)=>process(z,s,rows,'verify')});guard();
+   for(const [zone,schema] of Object.entries(schemas)){
+    const stores=Object.keys(schema),values=await l.execute(zone,stores.map(store=>({store,type:'count'})));guard();
+    stores.forEach((store,i)=>check(values[i]===expectedCounts.get(key(zone,store)),'還原後總筆數不符'))
+   }
+   l.finish(expectedManifestSha256);guard();
+   return {format:'gal-archive-scoped-restore-receipt',version:2,manifestSha256:expectedManifestSha256,rows:proof.rows,alreadyPresent,added,tables,complete:true,destinationReadbackVerified:true,legacyChanged:false,cloudChanged:false}
+  })
+ }
  // The backup is not an ownership grant. This operation requires a separately
  // authorized UID + exact manifest digest, verified live source and external freeze.
  // The destination is initially empty; only an interrupted matching migration may resume.
@@ -929,5 +976,5 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    return {format:'gal-archive-v6-migration-receipt',version:1,manifestSha256,sourceRows,targetRows,alreadyPresent,added,tables,derivedCatalogRows:targetRows-sourceRows,liveSourceMatched:true,backupVerified:true,destinationReadbackVerified:true,complete:true,ownershipProven:false,pointInTimeProven:false,legacyDeleted:false,cloudChanged:false}
   })
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle});
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
 });
