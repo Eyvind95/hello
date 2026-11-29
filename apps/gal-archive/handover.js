@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const scoped=!!window.ArchiveScopedReadOnly;let lease=null,adapter=null;
+const scoped=!!window.ArchiveScopedReadOnly;let lease=null,adapter=null,renderedReviews=[],renderedSelf=null;
 /* Handover conversations are intentionally separate from canon cycles and Firebase sync.
    Files are stored as Blobs in IndexedDB; never embedded in public GitHub pages. */
 const DATABASE='gal-archive-handovers-v1',THREADS='threads',ENTRIES='entries',DELETES='deletes';
@@ -179,6 +179,7 @@ async function renderActive(w){
   const reviews=state.view==='reviews'?await listWorldReviews(w):null;
   if(token!==state.renderToken||!isActive(w)||scoped&&!lease)return true;lease?.guard();
   entries.sort((a,b)=>(a.order||0)-(b.order||0)||String(a.createdAt).localeCompare(String(b.createdAt)));
+  if(scoped){renderedReviews=structuredClone(reviews||[]);renderedSelf=structuredClone(entries.find(e=>e.kind==='self-review')||null)}
   const body=state.view==='reviews'?renderReviewSection(reviews):state.view==='self'?renderSelfSection(entries,thread):renderFilesSection(entries);
   const commonHeader='<div class="sectionhead"><div><div class="sub">交接稿・'+escapeHTML(worldName(w))+'</div><h2>💬 大家的評語（共用）</h2></div></div>';
   host.innerHTML=(thread?contentHeader(thread)+handoverTabBar():commonHeader)+body+
@@ -197,7 +198,7 @@ function openThread(id,scroll=true){
  window.ArchiveHandoverBridge?.rerender?.();
  if(scroll)$('content')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
-function close(){state.activeId=null;state.sharedWorldId=null;state.view='files';state.editingReviewId=null;state.renderToken++}
+function close(){renderedReviews=[];renderedSelf=null;state.activeId=null;state.sharedWorldId=null;state.view='files';state.editingReviewId=null;state.renderToken++}
 function createModal(){
  const modal=document.createElement('div');modal.className='modalback hidden';modal.id='handoverModal';
  modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');
@@ -287,7 +288,7 @@ async function removeEntry(t,entry){
  await reloadThreads();renderActive(worldId());
 }
 async function saveReviewRecord(t,entry,overwrite){
- if(scoped){if(overwrite)throw Error('既有自評更新尚未開放');await adapter.append(t.worldId,t.id,[entry]);await reloadThreads();await renderActive(worldId());return}
+ if(scoped){if(overwrite){if(renderedSelf?.id!==overwrite)throw Error('自評畫面已過期');await adapter.editReview(t.worldId,renderedSelf,{reviewer:entry.reviewer,text:entry.text})}else await adapter.append(t.worldId,t.id,[entry]);await reloadThreads();await renderActive(worldId());return}
  const currentEntries=await listEntries(t.id);
  const previous=overwrite?currentEntries.find(x=>x.id===overwrite&&x.kind===entry.kind):null;
  if(overwrite&&!previous)throw Error('原評語已不存在，請重新載入');
@@ -303,7 +304,7 @@ async function saveReviewRecord(t,entry,overwrite){
  await reloadThreads();await renderActive(worldId());
 }
 async function saveSharedReview(w,entry,overwrite){
- if(scoped){if(overwrite)throw Error('既有評語更新尚未開放');await adapter.addSharedReview(w,entry);return}
+ if(scoped){if(overwrite){const old=renderedReviews.find(e=>e.id===overwrite);if(!old)throw Error('評語畫面已過期');await adapter.editReview(w,old,{reviewer:entry.reviewer,subject:entry.subject,title:entry.title,text:entry.text})}else await adapter.addSharedReview(w,entry);return}
  const previous=overwrite?await findWorldReview(w,overwrite):null;
  if(overwrite&&!previous)throw Error('原評語不存在或不屬於目前世界觀');
  const owner=previous?state.threads.find(t=>t.id===previous.threadId&&t.worldId===w):null;
@@ -361,7 +362,7 @@ async function removeThread(t){
 }
 function downloadBlob(blob,name){
  if(scoped){if(!lease)throw Error('帳號已鎖定');lease.guard()}const url=URL.createObjectURL(blob),a=document.createElement('a');
- if(scoped)state.objectUrls.push(url);a.href=url;a.download=fileName(name);document.body.append(a);a.click();a.remove();
+ if(scoped)state.objectUrls.push(url);a.href=url;a.download=fileName(name);if(!scoped)document.body.append(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 function previewEntry(entry){
@@ -562,7 +563,7 @@ function bindActions(){
  $('handoverImportFile').onchange=e=>doSafe(async()=>{try{const file=e.target.files?.[0];if(file)await importPack(file)}finally{e.target.value=''}});
  $('content').addEventListener('click',e=>{
   const btn=e.target.closest('[data-ha-action]');if(!btn)return;
-  const action=btn.dataset.haAction;if(scoped&&!['back','switch-view','upload','note','add-review','save-self','download','download-review','download-reviews','download-self'].includes(action))return;const entryId=btn.dataset.haId,w=worldId(),t=activeThread(w);
+  const action=btn.dataset.haAction;if(scoped&&!['back','switch-view','upload','note','add-review','save-self','download','download-review','download-reviews','download-self','edit-review','cancel-review-edit','rename','edit-author'].includes(action))return;const entryId=btn.dataset.haId,w=worldId(),t=activeThread(w);
   if(!t&&!isSharedView(w))return;
   if(!t&&!['back','cancel-review-edit','add-review','edit-review','download-review','download-reviews','delete-entry'].includes(action))return;
   if(action==='back'){close();window.ArchiveHandoverBridge?.rerender?.();return}
@@ -615,7 +616,7 @@ function bindActions(){
     if(!reviewer||reviewer.length>180)throw Error('請填寫自評者（最多 180 字）');
     if(!text||text.length>100000)throw Error('請填寫自己的完整自評（最多 100,000 字）');
     if(t.author&&t.author!==reviewer)throw Error('自評者與這份交接稿的撰寫者「'+t.author+'」不一致；請先按「設定撰寫者」修正。');
-    const old=(await listEntries(t.id)).find(e=>e.kind==='self-review'),now=new Date().toISOString();
+    const old=scoped?renderedSelf:(await listEntries(t.id)).find(e=>e.kind==='self-review'),now=new Date().toISOString();
     const entry={id:old?.id||uuid(),threadId:t.id,kind:'self-review',reviewer,text,
      createdAt:old?.createdAt||now,updatedAt:now,order:old?.order||Date.now()};
     await saveReviewRecord(t,entry,old?.id||null);
@@ -629,7 +630,7 @@ function bindActions(){
     const answer=prompt('請輸入交接稿的實際撰寫者／副駕駛（可留空）：',t.author||'');
     if(answer===null)return;
     if(answer.trim().length>180)throw Error('撰寫者名稱最多 180 字');
-    await putThread({...t,author:answer.trim(),updatedAt:new Date().toISOString()});
+    if(scoped)await adapter.editThread(w,t,{author:answer.trim()});else await putThread({...t,author:answer.trim(),updatedAt:new Date().toISOString()});
     await reloadThreads();await renderActive(worldId());
    }else if(action==='download'||action==='preview'||action==='delete-entry'){
     const entry=action==='delete-entry'&&state.view==='reviews'?await findWorldReview(w,entryId):(await listEntries(t.id)).find(x=>x.id===entryId);
@@ -644,7 +645,7 @@ function bindActions(){
     const answer=prompt('重新命名這份交接對話：',t.title);
     if(answer===null)return;
     const title=answer.trim();if(!title||title.length>180)throw Error('對話名稱須為 1～180 字');
-    await putThread({...t,title,updatedAt:new Date().toISOString()});await reloadThreads();renderActive(worldId());
+    if(scoped)await adapter.editThread(w,t,{title});else await putThread({...t,title,updatedAt:new Date().toISOString()});await reloadThreads();renderActive(worldId());
    }else if(action==='backup-thread')await exportPack([t],t.title);
    else if(action==='delete-thread'){
     if(!confirm('永久刪除「'+t.title+'」及其中所有附件？這些資料目前只存在本機，請先下載對話備份。'))return;

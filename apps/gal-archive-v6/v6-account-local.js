@@ -215,7 +215,31 @@ function create({idb,currentUid,onClear}){
    guard();const id=shared(w),e=structuredClone(entry);validEntry(e,id);check(e.kind==='review','共同評語僅允許評語');
    const out=await lease.atomicUpdate(zone,[get('entries',e.id),get('deletes','entry:'+e.id)],([old,deleted])=>{check(!old&&!deleted,'共同評語身分已使用');return {writes:[add('entries',e)],result:e.id}});guard();return out.result
   }
-  return Object.freeze({uid:lease.uid,guard,snapshot,createThread,append,addSharedReview,sharedReviewId:shared});
+
+  const fieldsEqual=(a,b,fields)=>!!a&&!!b&&fields.every(k=>Object.hasOwn(a,k)===Object.hasOwn(b,k)&&a[k]===b[k]);
+  async function editThread(w,expected,changes){
+   guard();worldId(w);const old=structuredClone(expected),delta=structuredClone(changes);validId(old.id);
+   check(old.worldId===w&&Object.keys(delta).length>0&&Object.keys(delta).every(k=>['title','author'].includes(k)),'交接修改欄位不符');
+   if(Object.hasOwn(delta,'title'))check(typeof delta.title==='string'&&delta.title.trim()&&delta.title.length<=180,'名稱不符');
+   if(Object.hasOwn(delta,'author'))check(typeof delta.author==='string'&&delta.author.length<=180,'作者不符');
+   const out=await lease.atomicUpdate(zone,[get('threads',old.id),get('deletes','thread:'+old.id)],([latest,deleted])=>{
+    check(!deleted&&fieldsEqual(latest,old,['id','worldId','title','author','updatedAt']),'交接對話已變更，請重新載入');
+    return {writes:[put('threads',{...latest,...delta,updatedAt:stamp(latest)})]}
+   });guard();return out.changed
+  }
+  async function editReview(w,expected,changes){
+   guard();worldId(w);const old=structuredClone(expected),delta=structuredClone(changes);validId(old.id);
+   check(['review','self-review'].includes(old.kind)&&Object.keys(delta).every(k=>['reviewer','subject','title','text'].includes(k)),'評語修改欄位不符');
+   check(typeof delta.reviewer==='string'&&delta.reviewer.trim()&&delta.reviewer.length<=180,'評語者不符');
+   const out=await lease.atomicUpdate(zone,[get('entries',old.id),get('threads',old.threadId),get('deletes','entry:'+old.id),get('deletes','thread:'+old.threadId)],([latest,thread,deleted,deadThread])=>{
+    check(!deleted&&!deadThread&&fieldsEqual(latest,old,['id','threadId','kind','reviewer','subject','title','text','createdAt','updatedAt']),'原評語已變更，請重新載入');
+    check(thread?.worldId===w||(old.kind==='review'&&old.threadId===shared(w)),'評語不屬目前世界觀');
+    if(old.kind==='self-review')check(thread&&(!thread.author||thread.author===delta.reviewer),'自評者與作者不符');
+    const next={...latest,...delta,updatedAt:stamp(latest)};validEntry(next,old.threadId);
+    const writes=[put('entries',next)];if(thread)writes.push(put('threads',{...thread,updatedAt:stamp(thread)}));return {writes,result:next}
+   });guard();return out.result
+  }
+  return Object.freeze({uid:lease.uid,guard,snapshot,createThread,append,addSharedReview,editThread,editReview,sharedReviewId:shared});
  }
 
  // Read-only legacy inventory. Never called from login or the normal account UI.

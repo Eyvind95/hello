@@ -72,3 +72,6 @@ Explicit read-only preservation API takes one allowlisted old database, external
 
 ## Phase 6C: verified in-memory preservation decoding
 Added decodeLegacyPack after full receipt and binary verification. Reconstruct supported structured-clone graph with cycles/shared references, sparse arrays, exact Blob/File, typed views, Map/Set and scalar values; safe own-property definition, explicit constructors, depth and reference bounds, reject unreferenced nodes/chunks, duplicate keys and malformed records. No destination DB writes, no ownership grant. Synthetic roundtrip and rehashed malformed graph tests. Actual migration, partitioned large-store preservation and independent scratch database roundtrip remain pending.
+
+## Phase 5D: handover metadata and review edits
+Scoped adapter accepts explicit editable fields only, CAS against rendered identity/version/text, preserves original entry IDs, ownership, creation dates and unrelated fields. Thread metadata changes preserve current counts. Original UI supports rename/author and shared/self review edits, no delete or restore enabled. Scoped download uses detached anchor after lease guard to avoid legacy click fence. Browser tests add review update, rename, exact attachment download. Concurrent edits and author change require further tests.
