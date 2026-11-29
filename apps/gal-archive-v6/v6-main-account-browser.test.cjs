@@ -102,7 +102,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('button[data-tab="chat"]').click();await page.locator('[data-edit="0"]').click();await page.locator('.inline-message-editor textarea').fill('UNSAVED');await page.locator('[data-scoped-inline-cancel]').click();
   a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).messages[0].text,'A_EDITED_MESSAGE');
   // Actual scoped composer + inline append. Existing image data is never rewritten.
-  const mainPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=','base64');
+  const mainPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoSBEBAAJgAPmwrjrNAAAAAElFTkSuQmCC','base64');
   for(const [section,key,input,add] of [['chat','messages','messageInput','addMessage'],['pilotChat','pilotMessages','pilotInput','addPilotMessage'],['quiz','quizLogs','logInput','addLog'],['changes','changeLogs','logInput','addLog'],['events','events','eventInput','addEvent']]){
    await page.locator('button[data-tab="'+section+'"]').click();await page.locator('#archiveComposeImages input').setInputFiles({name:'main.png',mimeType:'image/png',buffer:mainPng});await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveComposeImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
    await page.locator('#'+input).fill('A_IMAGE_'+section);await page.locator('#'+add).click();await page.waitForFunction(()=>!archiveScopedDocBusy);
@@ -167,7 +167,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   page.once('dialog',dialog=>dialog.accept());await page.locator('[data-ha-action="delete-thread"]').click();await page.waitForFunction(id=>!ArchiveHandover.isBusy()&&!document.querySelector('[data-handover-id="'+id+'"]'),duplicateId);
   const afterDelete=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterDelete.threads.length,1);a.equal(afterDelete.threads[0].id,originalId);a.equal(afterDelete.entries.filter(e=>e.kind==='review').length,1);a.ok(afterDelete.deletes.some(e=>e.id==='thread:'+duplicateId));
   await page.locator('[data-handover-id="'+originalId+'"]').click();await page.waitForFunction(()=>document.querySelector('#handoverFiles')&&!ArchiveHandover.isBusy());
-  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=','base64');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoSBEBAAJgAPmwrjrNAAAAAElFTkSuQmCC','base64');
   await page.locator('#handoverFiles').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await page.locator('[data-ha-action="upload"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverEntries')?.textContent.includes('fixture.png'));
   await page.locator('[data-ha-action="preview"]').click();await page.waitForFunction(()=>document.querySelector('#handoverPreview img')?.naturalWidth===1);
   const previewUrl=await page.locator('#handoverPreview img').getAttribute('src');await page.evaluate(()=>{const revoke=URL.revokeObjectURL;window.__previewRevocations=[];URL.revokeObjectURL=function(u){__previewRevocations.push(u);return revoke.call(URL,u)}});
