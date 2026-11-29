@@ -168,6 +168,10 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   await refuse(()=>api.auditLegacyPages({...auditArgs,pageCount:1}));await refuse(()=>api.auditLegacyPages({...auditArgs,readPage:async i=>[second,first][i]}));
   const empty=await api.preserveLegacyPage({...pageArgs,store:'deletes'});check(empty.receipt.partition.totalRows===0&&!empty.receipt.partition.hasMore,'empty page');
   const emptyAudit=await api.auditLegacyPages({...pageArgs,store:'deletes',pageCount:1,readPage:async()=>empty});check(emptyAudit.rows===0&&emptyAudit.coverageVerified,'empty coverage');
+  // Old v1 candidate schema: migration must reconstruct only its deterministic catalog.
+  const oldCandidate=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-v6-cycles-candidates',1);q.onupgradeneeded=()=>q.result.createObjectStore('packages',{keyPath:'hash'});q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+  const candidateHash='a'.repeat(64),candidateBinding={sha256:candidateHash,zone:'cycles',bytes:5,metadata:'keep'};
+  await new Promise((r,j)=>{const tx=oldCandidate.transaction('packages','readwrite');tx.objectStore('packages').add({hash:candidateHash,binding:candidateBinding,bytes:new Uint8Array([1,2,3,4,5])});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});oldCandidate.close();
   const inventoryAll=await api.inventoryLegacy({...preserveArgs,confirm:'READ-ONLY-LEGACY-INVENTORY'}),savedPages=new Map(),collectionPlan=[];
   for(const db of inventoryAll.databases.filter(x=>x.state==='inventoried'))for(const st of db.stores){
    let after=null;const pages=[];
@@ -193,6 +197,38 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   const restore=await handle.createWritable();await restore.write(original);await restore.close();;await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});const offlineArgs={...diskArgs,idb:{databases:()=>{throw Error('offline must not access legacy DB')},open:()=>{throw Error('offline must not open legacy DB')}},directory:folder,manifestSha256:disk.manifestSha256};
   const offline=await api.verifySavedLegacyCollection(offlineArgs);check(offline.fileReadbackVerified&&offline.coverageVerified&&offline.rows===disk.rows&&!offline.currentSourceMatched&&!offline.migrationAllowed,'offline verification');
   await refuse(()=>api.verifySavedLegacyCollection({...offlineArgs,manifestSha256:'f'.repeat(64)}));
+  // Migration in real scoped IDB under a synthetic, isolated identity. No actual Google claim.
+  const migrationBase={...diskArgs,directory:folder,manifestSha256:disk.manifestSha256,confirm:'MIGRATE-VERIFIED-LEGACY-ADD-ONLY',externalFreezeConfirmed:true,externalBackupConfirmed:true,authorize:async()=>true};
+  await refuse(()=>api.migrateLegacyCollection({...migrationBase,dryRun:true})); // owner-A already has unrelated scoped data
+  let migUid='test-only-migration-owner';const mc=api.create({idb:indexedDB,currentUid:()=>migUid,onClear:()=>{}}),mt=mc.select(migUid);
+  const migLease={uid:migUid,guard:()=>mc.assertActive(mt),execute:(z,o)=>mc.execute(mt,z,o),withMigration:f=>mc.withMigration(mt,f)};
+  const migrate={...migrationBase,lease:migLease,expectedOwnerUid:migUid,authorize:async ({uid,manifestSha256})=>uid===migUid&&manifestSha256===disk.manifestSha256};
+  await refuse(()=>api.migrateLegacyCollection({...migrate,authorize:async()=>false,dryRun:true}));
+  await refuse(()=>api.migrateLegacyCollection({...migrate,expectedOwnerUid:'owner-B',dryRun:true}));
+  const plan=await api.migrateLegacyCollection({...migrate,dryRun:true});
+  check(plan.readyForAddOnly&&plan.recordsWritten===0&&plan.targetRows===disk.rows+1&&plan.derivedCatalogRows===1,'migration preflight');
+  check((await migLease.execute('cycles',[{store:'cycles',type:'count'}]))[0]===0,'preflight wrote records');
+  // Fail after the canonical pages committed, leaving a durable pending marker.
+  const originalAdd=IDBObjectStore.prototype.add;let interrupted=false;
+  IDBObjectStore.prototype.add=function(...args){if(this.name==='entries'&&!interrupted){interrupted=true;throw Error('synthetic interrupted migration')}return originalAdd.apply(this,args)};
+  try{await refuse(()=>api.migrateLegacyCollection(migrate))}finally{IDBObjectStore.prototype.add=originalAdd}
+  check(interrupted,'migration did not reach interruption');
+  await refuse(()=>migLease.execute('cycles',[{store:'cycles',type:'all'}]));
+  await migLease.withMigration(async locked=>{check(locked.pendingHash()===disk.manifestSha256,'pending marker lost');check((await locked.execute('cycles',[{store:'cycles',type:'count'}]))[0]===1,'previous page not committed');await refuse(()=>locked.execute('cycles',[{store:'cycles',type:'put',value:{id:'legacy'}}]))});
+  // A different account stays usable and empty while the first account is locked.
+  const otherUid='test-only-migration-other',otherController=api.create({idb:indexedDB,currentUid:()=>otherUid,onClear:()=>{}}),otherToken=otherController.select(otherUid);
+  check((await otherController.execute(otherToken,'cycles',[{store:'cycles',type:'count'}]))[0]===0,'migration exposed another account');
+  otherController.dispose();
+  const recovery=await api.migrateLegacyCollection({...migrate,dryRun:true});
+  check(recovery.alreadyPresent>0&&recovery.alreadyPresent<recovery.targetRows,'resume did not verify matching prefix');
+  const migrated=await api.migrateLegacyCollection(migrate);
+  check(migrated.complete&&migrated.destinationReadbackVerified&&migrated.added+migrated.alreadyPresent===migrated.targetRows&&!migrated.legacyDeleted&&!migrated.cloudChanged,'migration receipt');
+  const [migratedFile]=await migLease.execute('handovers',[{store:'entries',type:'get',key:'old-file'}]);
+  check(migratedFile.self===migratedFile&&migratedFile.blob instanceof File&&migratedFile.blob.lastModified===123&&await migratedFile.blob.text()==='raw bytes'&&migratedFile.view[1]===65535&&migratedFile.map.get('x')===3&&!(0 in migratedFile.sparse),'migrated typed data mismatch');
+  const [migratedPackage,migratedCatalog]=await migLease.execute('cycle-candidates',[{store:'packages',type:'get',key:candidateHash},{store:'catalog',type:'get',key:candidateHash}]);
+  check(eq([...migratedPackage.bytes],[1,2,3,4,5])&&eq(migratedCatalog,{hash:candidateHash,binding:candidateBinding}),'candidate migration mismatch');
+  await refuse(()=>api.migrateLegacyCollection(migrate)); // completed target is no longer empty
+  await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});mc.dispose();
   await folder.removeEntry('table-001-page-000001.galpreserve');await refuse(()=>api.verifySavedLegacyCollection(offlineArgs));
   await opfs.removeEntry(parent.name,{recursive:true});
   const editDb=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-handovers-v1',3);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
