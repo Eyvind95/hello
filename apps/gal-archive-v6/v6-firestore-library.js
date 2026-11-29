@@ -79,5 +79,13 @@ async function apply({lease,adapter,base,items,confirmed=false,assertPreserves,c
  }
  return {results,checked:items.length,updated:results.filter(x=>['uploaded','downloaded'].includes(x.status)).length,conflicts:[],stopped:false}
 }
-return Object.freeze({identity,validate,createAdapter,baseline,inspect,apply,PART,MAX});
+function formatProgress(x){
+ if(!x)return '等待開始核對';
+ if(x.phase==='remote-index')return '讀取雲端索引｜已讀 '+x.done+' 筆';
+ if(x.phase==='inspect')return '核對本機與雲端｜資料表 '+x.table+'/'+x.tables+'｜'+x.zone+'/'+x.store+'｜本表 '+x.row+(x.rows===null?'':'/'+x.rows)+'｜累計 '+x.done+' 筆';
+ const row='同步 '+x.done+'/'+x.total+' 筆｜'+x.zone+'/'+x.store;
+ const label={'upload-parts':'上傳片段','read-parts':'讀回片段','verify-row':'完整雜湊核對','publish-row':'確認雲端版本'}[x.phase];
+ return row+(label?'｜'+label+' '+x.part+'/'+x.parts:'');
+}
+return Object.freeze({identity,validate,createAdapter,baseline,inspect,apply,formatProgress,PART,MAX});
 });
