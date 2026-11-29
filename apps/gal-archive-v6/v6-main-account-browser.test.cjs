@@ -304,6 +304,22 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('button[data-tab="opening"]').click();a.equal(await page.locator('#docEditor').inputValue(),'A_PRIVATE_OPENING');
   await page.locator('#docEditor').fill('MIGRATED_NEW_EDIT');await page.locator('#saveDoc').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
   a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0])).opening,'MIGRATED_NEW_EDIT');
+  // Actual canonical backup UI: exact JSON download, no overwrite, all-or-nothing add.
+  const jsonDownload=page.waitForEvent('download');await page.locator('#exportCanonBtn').click();const exportedJson=JSON.parse(fs.readFileSync(await (await jsonDownload).path(),'utf8'));
+  a.equal(exportedJson.cycles[0].opening,'MIGRATED_NEW_EDIT');a.equal(exportedJson.format,'gal-ai-archive');
+  const canonicalBefore=await page.evaluate(()=>archiveScopedGuard().snapshot());
+  const newRecord={...exportedJson.cycles[0],id:'imported-exact',title:'EXACT_IMPORTED',opening:'imported opening',originMetadata:{keep:true}};
+  const conflicting={...exportedJson.cycles[0],opening:'DO_NOT_OVERWRITE'};
+  const pack=cycles=>JSON.stringify({format:'gal-ai-archive',version:8,cycles,worlds:[]});
+  await page.locator('#importBtn').click();await page.locator('#scopedImportPaste').fill(pack([newRecord,conflicting]));await page.locator('#scopedImportCheck').click();
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedImportStatus')?.textContent.includes('相同 ID'));
+  a.equal(await page.locator('#scopedImportApply').isDisabled(),true);a.deepEqual(await page.evaluate(()=>archiveScopedGuard().snapshot()),canonicalBefore);
+  await page.locator('#scopedImportPaste').fill(pack([newRecord,exportedJson.cycles[0]]));await page.locator('#scopedImportCheck').click();
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedImportStatus')?.textContent.includes('預檢通過'));
+  a.match(await page.locator('#scopedImportStatus').textContent(),/新增 1，一致 1/);a.deepEqual(await page.evaluate(()=>archiveScopedGuard().snapshot()),canonicalBefore);
+  page.once('dialog',d=>d.dismiss());await page.locator('#scopedImportApply').click();a.deepEqual(await page.evaluate(()=>archiveScopedGuard().snapshot()),canonicalBefore);
+  page.once('dialog',d=>d.accept());await page.locator('#scopedImportApply').click();await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#scopedImportModal').classList.contains('hidden'));
+  const afterCanonical=await page.evaluate(()=>archiveScopedGuard().snapshot());a.deepEqual(afterCanonical.cycles.find(x=>x.id==='imported-exact'),newRecord);a.deepEqual(afterCanonical.cycles.find(x=>x.id===canonicalBefore.cycles[0].id),canonicalBefore.cycles[0]);
   const afterMigrationNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-B'));await afterMigrationNav;
   await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
   a.equal(await page.locator('button[data-cycle]').count(),0);a.doesNotMatch(await page.locator('body').innerText(),/MIGRATED_NEW_EDIT|LEGACY_DO_NOT_READ/);
