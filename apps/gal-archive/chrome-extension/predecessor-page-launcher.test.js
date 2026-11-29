@@ -416,3 +416,22 @@ test('active scan panel defaults centered and stays inside viewport in compact, 
   verify('center');assert.equal(b.info.hidden,width<=640);compact.onclick();verify('center');move.onclick();verify('right');compact.onclick();verify('right');move.onclick();verify('left');b.showPanelDetails();verify('left');assert.equal(b.info.hidden,false);move.onclick();verify('center');
  }
 });
+
+test('V1.0 startup never enables the retired observer and rejects every retired command',async()=>{
+ const listeners=[],intervals=[],calls=[];const ctx={chrome:{runtime:{onMessage:{addListener:fn=>listeners.push(fn)}}},state:{},setInterval:fn=>intervals.push(fn),historyLauncher:()=>calls.push('launcher'),historyPopupCommand:async m=>({ok:true,type:m.type}),historyBegin:async()=>({ok:true})};
+ const tail=source.slice(source.indexOf('  chrome.runtime.onMessage.addListener'),source.lastIndexOf('})();'));
+ vm.runInNewContext(tail,ctx);assert.equal(intervals.length,1);intervals[0]();assert.deepEqual(calls,['launcher','launcher']);
+ for(const type of ['bulk-down','bulk-range','backfill-visible','begin-watch','end-watch','test-last-time','diagnostics']){
+  let response;listeners[0]({type},{},r=>response=r);assert.equal(response.ok,false);assert.match(response.error,/退役/);
+ }
+ const r=await new Promise(resolve=>listeners[0]({type:'predecessor-popup-status'},{},resolve));assert.equal(r.ok,true);
+ const scan=await new Promise(resolve=>listeners[0]({type:'predecessor-history-up',title:'fixture'},{},resolve));assert.equal(scan.ok,true);
+ const manifest=JSON.parse(fs.readFileSync(p.join(__dirname,'manifest.json'),'utf8'));
+ assert.equal(manifest.version,'1.0');assert.ok(!manifest.host_permissions.some(x=>x.includes('cloudfunctions.net')));
+ const background=fs.readFileSync(p.join(__dirname,'background.js'),'utf8'),handlers=[];
+ const sandbox={importScripts(){},installGalScanStatus(){},chrome:{runtime:{onMessage:{addListener:f=>handlers.push(f)}}},fetch(){throw Error('retired endpoint must never be called')}};
+ vm.runInNewContext(background,sandbox);for(const type of ['queue-message','get-status']){
+ const response=await new Promise(resolve=>handlers[0]({type},{},resolve));assert.equal(response.ok,false);assert.match(response.error,/退役/);
+ }
+ assert.doesNotMatch(background,/archiveIngest|Authorization.*Bearer/);
+});
