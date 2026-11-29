@@ -32,7 +32,7 @@ test('actual main HTML: auth-first scoped read-only, fresh account empty, legacy
    window.firebase={apps:[{auth:fn}],auth:fn,initializeApp:()=>({auth:fn})};
   });
   const url=base+'/apps/gal-archive/index.html';await page.goto(url);
-  await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus').textContent.includes('未登入時'));
+  await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
   a.match(await page.locator('#cycles').innerText(),/A_PRIVATE_TITLE/);
@@ -44,11 +44,11 @@ test('actual main HTML: auth-first scoped read-only, fresh account empty, legacy
   // Change account in the same document, synchronous clear before reload.
   const nav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
   const cleared=await page.evaluate(()=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0});
-  a.equal(cleared,true);await nav;await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus').textContent.includes('owner-B'));
+  a.equal(cleared,true);await nav;await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
   a.doesNotMatch(await page.locator('body').innerText(),/A_PRIVATE|LEGACY_DO_NOT_READ/);a.equal(await page.locator('button[data-cycle]').count(),0);
   a.ok((await page.evaluate(()=>__opens)).every(x=>x==='gal-archive-v6-account:owner-B:cycles'));
   const nav2=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.locator('#archiveAccountLogout').click();await nav2;
-  await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus').textContent.includes('未登入時'));
+  await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
   a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);a.doesNotMatch(await page.locator('body').innerText(),/LEGACY_DO_NOT_READ/);
