@@ -12,14 +12,14 @@ function fixture(){
   }}
  }});
  const auth=uid=>({uid,token:{galArchiveV6Cloud:true,firebase:{sign_in_provider:'google.com'}}});
- const invoke=(uid,data)=>handler({auth:auth(uid),data});
+ const invoke=(uid,data)=>handler({auth:auth(uid),data:{expectedUid:uid,...data}});
  const client=uid=>core.connect(transport.create({lease:{uid,guard:()=>{}},currentUid:()=>uid,call:async data=>({data:await invoke(uid,data)})}),{assertPreserves:fence.assertPreserves});
  return {handler,auth,invoke,client,get opens(){return opens},get writes(){return writes}}
 }
 const row=(n,text='甲😀乙'.repeat(20000))=>({id:'cycle',world:'world',updatedAt:'2026-11-29T00:00:0'+n+'Z',messages:[{text}],pilotMessages:[{id:'predecessor-v6:one',text:'保留'}]});
 test('callable contract binds trusted Google UID, rejects injection and unauthorized operations before opening storage',async()=>{
- const f=fixture(),data={op:'readPointer',cycleId:'cycle'};
- for(const request of [{data},{auth:f.auth('a'),data:{...data,uid:'b'}},{auth:f.auth('a'),data:{...data,cycleId:'../b'}},{auth:{uid:'a',token:{}},data},{auth:{uid:'a',token:{galArchiveV6Cloud:true,firebase:{sign_in_provider:'anonymous'}}},data},{auth:f.auth('a'),data:{op:'delete',cycleId:'cycle'}}])await a.rejects(f.handler(request));
+ const f=fixture(),data={op:'readPointer',cycleId:'cycle',expectedUid:'a'};
+ for(const request of [{data},{auth:f.auth('a'),data:{...data,uid:'b'}},{auth:f.auth('b'),data},{auth:f.auth('a'),data:{...data,cycleId:'../b'}},{auth:{uid:'a',token:{}},data},{auth:{uid:'a',token:{galArchiveV6Cloud:true,firebase:{sign_in_provider:'anonymous'}}},data},{auth:f.auth('a'),data:{op:'delete',cycleId:'cycle'}}])await a.rejects(f.handler(request));
  a.equal(f.opens,0);a.equal(f.writes,0)
 });
 test('real protocol client via callable service, distinct UIDs and server verification',async()=>{
@@ -38,4 +38,9 @@ test('lease revocation prevents follow-on calls and discards delayed response',a
 test('strict cloud JSON and staged 4 MiB cap fail closed',async()=>{
  const f=fixture(),r=row(1,'x');for(const bad of [{...r,x:new Blob(['x'])},{...r,x:undefined},{...r,x:NaN},{...r,x:[,1]},{...r,x:r.messages}])await a.rejects(core.build(bad));
  const large=await core.build(row(1,'x'.repeat(svc.MAX_BYTES)));await a.rejects(f.invoke('a',{op:'comparePublish',cycleId:'cycle',prior:null,next:large.pointer}),/4 MiB/);a.equal(f.opens,0)
+});
+
+test('callable auth token acquired after account switch cannot address the new UID',async()=>{
+ const f=fixture(),adapter=transport.create({lease:{uid:'a',guard:()=>{}},currentUid:()=> 'a',call:async data=>({data:await f.handler({auth:f.auth('b'),data})})});
+ await a.rejects(adapter.readPointer('cycle'),/UID/);a.equal(f.opens,0);a.equal(f.writes,0)
 });

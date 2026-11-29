@@ -24,9 +24,10 @@ function createService({adapterForUid}){
   check(auth&&safeId(auth.uid)&&auth.token?.galArchiveV6Cloud===true&&auth.token?.firebase?.sign_in_provider==='google.com','缺少 Google 帳號雲端試行授權');
   check(d&&safeId(d.cycleId),'輪迴識別不符');
   const uid=auth.uid,c=d.cycleId;
+  check(d.expectedUid===uid,'請求帳號與已驗證 Google UID 不一致');
   // Exact request shape prevents accidental UID / path injection.
   const shapes={readPointer:['op','cycleId'],readParts:['op','cycleId','generation'],createPart:['op','cycleId','generation','part'],comparePublish:['op','cycleId','prior','next']};
-  check(Object.hasOwn(shapes,d.op)&&fields(d,shapes[d.op]),'不支援的雲端操作或額外欄位');
+  check(Object.hasOwn(shapes,d.op)&&fields(d,[...shapes[d.op],'expectedUid']),'不支援的雲端操作或額外欄位');
   if(d.op==='readParts'||d.op==='createPart')check(uuid(d.generation),'版本識別不符');
   let p,old,part;
   if(d.op==='createPart')part=await verifyPart(d.part,d.generation);

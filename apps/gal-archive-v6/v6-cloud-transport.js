@@ -8,7 +8,7 @@ function create({lease,call,currentUid}){
  const uid=lease.uid;
  function guard(){lease.guard();check(currentUid()===uid,'雲端帳號已變更')}
  async function request(data){
-  guard();const response=await call(data);guard();check(response&&response.data&&typeof response.data==='object','雲端回應格式不符');return response.data
+  guard();const response=await call({...data,expectedUid:uid});guard();check(response&&response.data&&typeof response.data==='object','雲端回應格式不符');return response.data
  }
  return Object.freeze({
   readPointer:async cycleId=>{const r=await request({op:'readPointer',cycleId});check(Object.hasOwn(r,'pointer'),'缺少雲端索引');return r.pointer},

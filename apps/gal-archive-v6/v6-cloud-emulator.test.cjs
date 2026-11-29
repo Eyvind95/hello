@@ -30,3 +30,34 @@ test('Firestore emulator trusted publication, isolation, concurrent transactions
   await a.rejects(trusted.comparePublish('cycle',winner.pointer,bad.pointer),/遺失/);a.deepEqual(await c.read('cycle'),winner);
  }finally{await env.cleanup()}
 });
+
+test('Admin SDK callable service on actual Firestore emulator, owner isolation and trusted transactional publication',async()=>{
+ const {initializeApp,deleteApp}=require('firebase-admin/app'),{getFirestore}=require('firebase-admin/firestore');
+ const svc=require('./v6-cloud-service.cjs'),{createAdminAdapter}=require('./v6-cloud-admin-adapter.cjs'),transport=require('./v6-cloud-transport.js');
+ a.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8189');
+ const env=await initializeTestEnvironment({projectId:api.PROJECT,firestore:{host:'127.0.0.1',port:8189,rules:fs.readFileSync(path.join(__dirname,'v6-cloud-emulator.rules'),'utf8')}});
+ const app=initializeApp({projectId:api.PROJECT},'v6-admin-emulator-only'),db=getFirestore(app);
+ try{
+  await env.clearFirestore();
+  const handler=svc.createService({adapterForUid:uid=>createAdminAdapter({db,uid})});
+  const auth=uid=>({uid,token:{galArchiveV6Cloud:true,firebase:{sign_in_provider:'google.com'}}});
+  const client=uid=>core.connect(transport.create({lease:{uid,guard:()=>{}},currentUid:()=>uid,call:async data=>({data:await handler({auth:auth(uid),data})})}),{assertPreserves:fence.assertPreserves});
+  const c=client('admin-owner'),b=client('admin-other'),row=(n,text='甲😀乙'.repeat(25000))=>({id:'cycle',world:'world',updatedAt:'2026-11-29T00:00:0'+n+'Z',messages:[{text}],pilotMessages:[{id:'predecessor-v6:one',text:'保留'}]});
+  const p=await c.prepare(row(1));a.ok(p.pointer.partCount>1);a.equal((await c.publish(p.token,{confirmed:true})).verified,true);
+  const first=await c.read('cycle');a.deepEqual(first.record,row(1));a.equal(await b.read('cycle'),null);
+  await a.rejects(handler({auth:auth('admin-other'),data:{op:'readPointer',cycleId:'cycle',expectedUid:'admin-owner'}}),/UID/);
+  const owner=env.authenticatedContext('admin-owner').firestore(),other=env.authenticatedContext('admin-other').firestore();
+  const ptr=x=>sdk.doc(x,'galArchiveV6Isolated','admin-owner','cycles','cycle');
+  await assertSucceeds(sdk.getDocFromServer(ptr(owner)));await assertFails(sdk.getDocFromServer(ptr(other)));await assertFails(sdk.setDoc(ptr(owner),first.pointer));
+  const staged=await core.build(row(2));const trusted=createAdminAdapter({db,uid:'admin-owner'});
+  await trusted.createPart('cycle',staged.pointer.generation,staged.parts[0]);await a.rejects(trusted.createPart('cycle',staged.pointer.generation,staged.parts[0]));
+  await a.rejects(trusted.comparePublish('cycle',first.pointer,staged.pointer),/片段/);a.deepEqual(await c.read('cycle'),first);
+  const next=await core.build({...row(2,'bad'),pilotMessages:[]});for(const part of next.parts)await trusted.createPart('cycle',next.pointer.generation,part);
+  await a.rejects(trusted.comparePublish('cycle',first.pointer,next.pointer),/遺失/);
+  const make=async r=>{const v=await core.build(r);for(const part of v.parts)await trusted.createPart('cycle',v.pointer.generation,part);return v.pointer};
+  const [u,v]=await Promise.all([make(row(2,'two')),make(row(3,'three'))]);
+  const results=await Promise.all([trusted.comparePublish('cycle',first.pointer,u),trusted.comparePublish('cycle',first.pointer,v)]);
+  a.equal(results.filter(Boolean).length,1);a.ok(['two','three'].includes((await c.read('cycle')).record.messages[0].text));
+  a.deepEqual(await core.hydrate(first.pointer,await trusted.readParts('cycle',first.pointer.generation),'cycle'),first.record)
+ }finally{await db.terminate();await deleteApp(app);await env.cleanup()}
+});
