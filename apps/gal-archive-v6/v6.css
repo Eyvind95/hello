@@ -12,7 +12,7 @@ textarea{display:block;width:100%;max-width:100%;font:inherit;line-height:1.65;c
 
 #galleryAuthGate{max-width:1050px;margin:16px auto;padding:14px 18px}#galleryAuthStatus{overflow-wrap:anywhere}
 
-/* V6.1.2 — shared visual language of the original Chronicle main hall. */
+/* V6.1.3 — shared visual language of the original Chronicle main hall. */
 :root{
  --bg:#0b1020;--panel:#151d32;--panel2:#1b2740;--border:#31405c;
  --text:#eef2ff;--muted:#a8b4cd;--accent:#aa9cff;--control:#303a59;
