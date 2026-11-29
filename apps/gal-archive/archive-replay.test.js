@@ -194,3 +194,11 @@ test('emergency road checkpoint identity may be derived for forensic proof only'
  assert.equal(api.restoreHiddenPlayerRows(cp,[proof],core).rows.length,4);assert.equal(cp.target.archiveKey,undefined);
  assert.throws(()=>api.restoreHiddenPlayerRows({...cp,worldKey:'adventure'},[proof],core));
 });
+
+test('V1.0 accepts unchanged old evidence and exact new evidence, rejects unknown versions',()=>{
+ for(const version of ['0.8.47','0.10.108','1.0','0.10.109','0.11.0','1.1','1.0.1']){
+  const f=fixture();f.cp.scannerVersion=f.cp.coreVersion=f.diag.scannerVersion=f.diag.coreVersion=f.state.scannerVersion=version;
+  if(['0.8.47','0.10.108','1.0'].includes(version)){const r=run(f);assert.ok(r.canonical);assert.equal(r.canonical.scannerVersion,version)}
+  else assert.throws(()=>run(f),/不支援/);
+ }
+});
