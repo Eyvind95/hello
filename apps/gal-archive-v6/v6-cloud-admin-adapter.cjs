@@ -15,6 +15,7 @@ function createAdminAdapter({db,uid}){
  const readPointer=async c=>{const s=await ref(c).get();return s.exists?service.pointer(s.data(),c):null};
  const readParts=async(c,g)=>{const s=await parts(c,g).limit(service.MAX_PARTS+1).get();check(s.size<=service.MAX_PARTS,'雲端片段超限');return s.docs.map(d=>{const p=d.data();check(d.id===String(p.index),'片段文件 ID 不符');return p})};
  const seal=(c,g)=>parts(c,g).parent;
+ const sealMatches=(snapshot,p)=>{if(!snapshot.exists)return false;const v=snapshot.data();return v?.version===1&&Object.keys(v).length===2&&eq(service.pointer(v.pointer,p.cycleId),p)};
  const readPartPage=async(c,g,start,limit)=>{
   const s=await parts(c,g).orderBy('index').startAt(start).limit(limit).get();
   return s.docs.map(d=>{const p=d.data();check(d.id===String(p.index),'片段文件 ID 不符');return p})
@@ -35,14 +36,14 @@ function createAdminAdapter({db,uid}){
   const frozen=await db.runTransaction(async tx=>{
    const [s,f]=await Promise.all([tx.get(pointerRef),tx.get(sealRef)]),actual=s.exists?service.pointer(s.data(),c):null;
    if(!eq(actual,old))return false;
-   if(f.exists)check(eq(f.data(),{version:1,pointer:p}),'封存版本索引不符');
+   if(f.exists)check(sealMatches(f,p),'封存版本索引不符');
    else tx.create(sealRef,{version:1,pointer:p});
    return true
   });
   if(!frozen)return false;
   async function readVersion(v){
    const frozen=await seal(c,v.generation).get();
-   check(frozen.exists&&eq(frozen.data(),{version:1,pointer:v}),'雲端版本缺少可信封存');
+   check(sealMatches(frozen,v),'雲端版本缺少可信封存');
    const rows=[];
    for(let start=0;start<v.partCount;start+=service.PAGE_PARTS){
     const page=await readPartPage(c,v.generation,start,Math.min(service.PAGE_PARTS,v.partCount-start));
@@ -62,7 +63,7 @@ function createAdminAdapter({db,uid}){
   return db.runTransaction(async tx=>{
    const [s,f]=await Promise.all([tx.get(pointerRef),tx.get(sealRef)]),actual=s.exists?service.pointer(s.data(),c):null;
    if(!eq(actual,old))return false;
-   check(f.exists&&eq(f.data(),{version:1,pointer:p}),'封存索引已變更');tx.set(pointerRef,p);return true
+   check(sealMatches(f,p),'封存索引已變更');tx.set(pointerRef,p);return true
   })
  };
 
