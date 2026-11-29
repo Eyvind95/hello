@@ -35,17 +35,17 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
-  a.match(await page.title(),/V6\.1\.5/);a.match(await page.locator('h1').innerText(),/V6\.1\.5/);
+  a.match(await page.title(),/V6\.1\.6/);a.match(await page.locator('h1').innerText(),/V6\.1\.6/);
   a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
   a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/離線館藏尚未開放/);
   // Actual click navigation, not just visible anchors. Auth must persist across galleries.
-  for(const [href,dest] of [['../gal-archive-v6/people.html','/apps/gal-archive-v6/people.html'],['../gal-archive-v6/index.html','/apps/gal-archive-v6/index.html'],['../gal-archive-v6/acknowledgements.html','/apps/gal-archive-v6/acknowledgements.html'],['../gal-archive-v6/tributes.html?zone=all','/apps/gal-archive-v6/tributes.html?zone=all']]){
+  for(const [href,dest] of [['../gal-archive-v6/people.html','/apps/gal-archive-v6/people.html'],['../gal-archive-v6/index.html','/apps/gal-archive-v6/index.html'],['../gal-archive-v6/acknowledgements.html','/apps/gal-archive-v6/acknowledgements.html'],['../gal-archive-v6/tributes.html?zone=all','/apps/gal-archive-v6/tributes.html?zone=all'],['../gal-archive-v6/live-central.html','/apps/gal-archive-v6/live-central.html']]){
    const link=page.locator('a[data-v6-nav][href="'+href+'"]').last();a.equal(await link.isVisible(),true);
    await Promise.all([page.waitForURL(base+dest),link.click()]);
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
    a.equal(await page.locator('.gallery-nav a').count(),4);
-   a.equal(await page.locator('.gallery-version').innerText(),'V6.1.5');
+   a.equal(await page.locator('.gallery-version').innerText(),'V6.1.6');
    a.equal(await page.locator('body').evaluate(e=>getComputedStyle(e).getPropertyValue('--bg').trim()),'#0b1020');
    const originalViewport=page.viewportSize();
    await page.setViewportSize({width:390,height:844});
@@ -156,7 +156,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('#docEditor').fill('A_STALE_EDIT');await page.locator('#saveDoc').click();await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('儲存停止'));
   const latest=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
   a.equal(latest.opening,'A_UPDATED_OPENING');a.equal(latest.personality,'A_CONCURRENT_CHANGE');a.equal(await page.locator('#docEditor').inputValue(),'A_STALE_EDIT');
-  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-A:cycles','gal-archive-v6-account:owner-A:snapshots','gal-archive-v6-account:owner-A:handovers'].includes(x)));
+  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-A:cycles','gal-archive-v6-account:owner-A:snapshots','gal-archive-v6-account:owner-A:handovers','gal-archive-v6-account:owner-A:predecessor-raw'].includes(x)));
   // Other text sections use the identical protected route, but each must actually render and save.
   for(const [section,value] of [['personality','A_UPDATED_PERSONALITY'],['easterEggs','A_UPDATED_EASTER']]){
    await page.locator('button[data-tab="'+section+'"]').click();await page.evaluate(()=>refresh());
@@ -352,7 +352,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const cleared=await page.evaluate(url=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0&&!document.querySelector('#handoverPreview')&&__previewRevocations.includes(url)},livePreview);
   a.equal(cleared,true);await nav;await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
   a.doesNotMatch(await page.locator('body').innerText(),/A_PRIVATE|LEGACY_DO_NOT_READ|A_HANDOVER_RENAMED/);a.equal(await page.locator('button[data-cycle]').count(),0);a.equal(await page.locator('[data-handover-id]').count(),0);
-  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-B:cycles','gal-archive-v6-account:owner-B:handovers'].includes(x)));
+  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-B:cycles','gal-archive-v6-account:owner-B:handovers','gal-archive-v6-account:owner-B:predecessor-raw'].includes(x)));
   const nav2=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.locator('#archiveAccountLogout').click();await nav2;
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
