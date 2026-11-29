@@ -541,9 +541,9 @@ async function importPack(file,forcedWorld=null){
 }
 async function doSafe(fn){
  if(scoped&&!lease)return;if(state.busy){message('上一項交接操作仍在執行');return}
- state.busy=true;
+ state.busy=true;const host=scoped?$('content'):null;if(host)host.inert=true;
  try{lease?.guard();await fn()}catch(e){if(scoped&&!lease)return;console.error('[交接稿]',e);message('⛔ '+String(e?.message||e))}
- finally{state.busy=false}
+ finally{state.busy=false;if(host)host.inert=false}
 }
 function bindActions(){
  $('handoverSharedReviews').onclick=()=>openSharedReviews(worldId());
