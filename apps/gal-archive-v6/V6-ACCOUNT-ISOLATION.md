@@ -97,3 +97,6 @@ removeEntry and removeThread require the original rendered metadata/version and 
 
 ## Phase 5G: staged delete UI and raster preview
 Delete actions use the rendered entry/thread snapshot and transactional deletion adapter with confirmation; cancel leaves rows unchanged. Keep shared peer reviews and tombstones. Raster PNG/JPEG/GIF/WebP only, declared MIME and magic checked before blob URL, modal blocks other routes, closes/revokes on close and account revoke. PDF/SVG/HTML remain download-only pending safe isolated renderer. Synthetic actual-page tests cancel and delete only imported duplicates, preserve original and shared reviews, preview PNG. No production deletion.
+
+## Phase 5H: scoped main message image additions
+New composer and existing-message editor use dedicated draft-bound image controls for five sections; conversion uses existing bounded compressed WebP/JPEG routine, no original byte preservation claim. Fixed record/lease, conversion guarded before/after each file, only atomic CAS append with original image metadata untouched, cancel/remove only staged additions. Old hidden legacy image writes remain blocked. Clipboard/drop route captures files only for active scoped draft; other file routes blocked. Added actual HTML five-section append and inline/cancel regression. Existing saved-image deletion/full viewer and real device tests remain pending.

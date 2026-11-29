@@ -88,7 +88,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('[data-note-body]').fill('A_NOTE_EDITED');await page.locator('[data-note-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
   const nr=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
   a.equal(nr.notes,'LEGACY_NOTE_KEEP');a.deepEqual(nr.noteSections[0].origin,{source:'original'});a.equal(nr.noteSections[0].text,'A_NOTE_EDITED');
-  await page.locator('button[data-tab="chat"]').click();a.equal(await page.locator('#archiveComposeImages').count(),0);
+  await page.locator('button[data-tab="chat"]').click();a.equal(await page.locator('#archiveComposeImages').count(),1);
   // Existing message editing must preserve identity, exact unmodified fields and other rows.
   for(const [section,key,selector,value] of [['chat','messages','[data-edit="0"]','A_EDITED_MESSAGE'],['pilotChat','pilotMessages','[data-pilotedit="0"]','A_EDITED_PILOT'],['quiz','quizLogs','[data-logedit="0"]','A_EDITED_QUIZ'],['changes','changeLogs','[data-logedit="0"]','A_EDITED_CHANGE'],['events','events','[data-eventedit="0"]','A_EDITED_EVENT']]){
    await page.locator('button[data-tab="'+section+'"]').click();
@@ -101,6 +101,19 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   }
   await page.locator('button[data-tab="chat"]').click();await page.locator('[data-edit="0"]').click();await page.locator('.inline-message-editor textarea').fill('UNSAVED');await page.locator('[data-scoped-inline-cancel]').click();
   a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).messages[0].text,'A_EDITED_MESSAGE');
+  // Actual scoped composer + inline append. Existing image data is never rewritten.
+  const mainPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=','base64');
+  for(const [section,key,input,add] of [['chat','messages','messageInput','addMessage'],['pilotChat','pilotMessages','pilotInput','addPilotMessage'],['quiz','quizLogs','logInput','addLog'],['changes','changeLogs','logInput','addLog'],['events','events','eventInput','addEvent']]){
+   await page.locator('button[data-tab="'+section+'"]').click();await page.locator('#archiveComposeImages input').setInputFiles({name:'main.png',mimeType:'image/png',buffer:mainPng});await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveComposeImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
+   await page.locator('#'+input).fill('A_IMAGE_'+section);await page.locator('#'+add).click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const saved=await page.evaluate(async({key,section})=>(await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')[key].find(x=>x.text==='A_IMAGE_'+section),{key,section});
+   a.equal(saved.images.length,1);a.match(saved.images[0].data,/^data:image\/(webp|jpeg);base64,/);
+  }
+  await page.locator('button[data-tab="chat"]').click();await page.locator('[data-edit="0"]').click();await page.locator('#archiveScopedInlineImages input').setInputFiles({name:'inline.png',mimeType:'image/png',buffer:mainPng});await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveScopedInlineImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
+  await page.locator('[data-scoped-inline-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const inlineSaved=await page.evaluate(async()=>(await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same').messages[0]);a.equal(inlineSaved.text,'A_EDITED_MESSAGE');a.equal(inlineSaved.images.length,1);
+  await page.locator('[data-edit="0"]').click();await page.locator('#archiveScopedInlineImages input').setInputFiles({name:'cancel.png',mimeType:'image/png',buffer:mainPng});await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveScopedInlineImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
+  await page.locator('[data-scoped-image-remove]').click();await page.locator('[data-scoped-inline-cancel]').click();a.deepEqual(await page.evaluate(async()=>(await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same').messages[0]),inlineSaved);
   // Time machine uses a separate scoped snapshot zone, never the old fixed database.
   await page.locator('button[data-world="sentinel"]').click();await page.locator('#timeMachineOpen').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('0 份'));
   await page.locator('#tmSave').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('1 份'));
