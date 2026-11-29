@@ -1,5 +1,5 @@
 (function(root){'use strict';
-const labels={original:'原始聊天後續',supplement:'補充聊天後續',tea:'茶話會後續'};
+const labels={original:'原始聊天後續',supplement:'補充聊天後續',tea:'茶話會後續',heart:'聊心裡後續'};
 function mount(host,{auth,getLease}){let epoch=0,urls=[],rows=[],page=0,images=new Map(),generationList=[],selected='';
 const el=(t,v)=>{const n=host.ownerDocument.createElement(t);if(v!==undefined)n.textContent=v;return n};
 function release(){for(const u of urls)try{auth.revokeUrl(u)}catch(_){}urls=[]}
