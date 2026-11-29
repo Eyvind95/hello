@@ -35,7 +35,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
-  a.match(await page.title(),/V6\.0\.3/);a.match(await page.locator('h1').innerText(),/V6\.0\.3/);
+  a.match(await page.title(),/V6\.0\.4/);a.match(await page.locator('h1').innerText(),/V6\.0\.4/);
   a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
   a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/雲端同步與離線館藏尚未開放/);
   // Actual click navigation, not just visible anchors. Auth must persist across galleries.
@@ -45,7 +45,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
    a.equal(await page.locator('.gallery-nav a').count(),4);
-   a.equal(await page.locator('.gallery-version').innerText(),'V6.0.3');
+   a.equal(await page.locator('.gallery-version').innerText(),'V6.0.4');
    a.equal(await page.locator('body').evaluate(e=>getComputedStyle(e).getPropertyValue('--bg').trim()),'#0b1020');
    const originalViewport=page.viewportSize();
    await page.setViewportSize({width:390,height:844});
@@ -59,6 +59,15 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.match(await page.locator('#cycles').innerText(),/A_PRIVATE_TITLE/);
   a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);
   // Restore the original V5 audit rail on authenticated V6: all six kinds, clicks and scoped blue-point persistence.
+  // Real WHIF clipboard buttons must remain usable without changing records.
+  const copyBefore=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  await page.evaluate(()=>{window.__copiedBinding=null;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedBinding=text}}})});
+  await page.locator('#copyCycleId').click();a.equal(await page.evaluate(()=>__copiedBinding),'same');
+  await page.locator('#copyScanBinding').click();
+  const copiedBinding=JSON.parse(await page.evaluate(()=>__copiedBinding));
+  a.deepEqual(copiedBinding,await page.evaluate(()=>({format:'gal-archive-binding',worldName:WORLDS.find(w=>w.id===current().world)?.name||'',worldKey:current().world,cycleId:current().id,cycleTitle:current().title,cycleNumber:cycleOrdinal(current())})));
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]),copyBefore);
+  await page.evaluate(()=>{delete navigator.clipboard;delete window.__copiedBinding});
   const auditOriginal=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
   await page.evaluate(async()=>{
    const api=archiveScopedGuard(),text='Synthetic audit fixture. '.repeat(45);
