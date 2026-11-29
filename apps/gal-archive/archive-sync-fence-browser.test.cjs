@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{chromium}=require('playwright');
 test('Chromium shared lock across pages and persisted snapshot CAS',async()=>{
- const server=http.createServer((req,res)=>{if(req.url==='/fence.js'){res.setHeader('Content-Type','application/javascript');return res.end(fs.readFileSync(path.join(__dirname,'archive-sync-fence.js')))}res.setHeader('Content-Type','text/html');res.end('<!doctype html><script src="/fence.js"></script>')});
+ const server=http.createServer((req,res)=>{if(req.url==='/fence.js'){res.setHeader('Content-Type','application/javascript; charset=utf-8');return res.end(fs.readFileSync(path.join(__dirname,'archive-sync-fence.js')))}res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><meta charset="utf-8"><script src="/fence.js"></script>')});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
  try{browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext(),p=await ctx.newPage(),q=await ctx.newPage(),url='http://127.0.0.1:'+server.address().port;await Promise.all([p.goto(url),q.goto(url)]);
   await p.evaluate(()=>{window.pending=ArchiveSyncFence.run(navigator.locks,'a',()=>new Promise(r=>{window.release=r}));return true});await p.waitForFunction(()=>typeof window.release==='function');
