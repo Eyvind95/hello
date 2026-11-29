@@ -148,7 +148,11 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=','base64');
   await page.locator('#handoverFiles').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await page.locator('[data-ha-action="upload"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverEntries')?.textContent.includes('fixture.png'));
   await page.locator('[data-ha-action="preview"]').click();await page.waitForFunction(()=>document.querySelector('#handoverPreview img')?.naturalWidth===1);
-  await page.locator('#handoverPreviewClose').click();a.equal(await page.locator('#handoverPreview').count(),0);
+  const previewUrl=await page.locator('#handoverPreview img').getAttribute('src');await page.evaluate(()=>{const revoke=URL.revokeObjectURL;window.__previewRevocations=[];URL.revokeObjectURL=function(u){__previewRevocations.push(u);return revoke.call(URL,u)}});
+  await page.locator('#handoverPreviewClose').click();a.equal(await page.locator('#handoverPreview').count(),0);a.ok((await page.evaluate(()=>__previewRevocations)).includes(previewUrl));
+  await page.locator('#handoverFiles').setInputFiles([{name:'forged.png',mimeType:'image/png',buffer:Buffer.from('not an image')},{name:'download-only.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF synthetic')}]);await page.locator('[data-ha-action="upload"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverEntries')?.textContent.includes('download-only.pdf'));
+  a.equal(await page.locator('.handover-entry').filter({hasText:'download-only.pdf'}).locator('[data-ha-action="preview"]').count(),0);
+  await page.locator('.handover-entry').filter({hasText:'forged.png'}).locator('[data-ha-action="preview"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverStatus')?.textContent.includes('圖片檔頭與宣告格式不符'));a.equal(await page.locator('#handoverPreview').count(),0);
   await page.locator('[data-ha-action="back"]').click();
   // Restore the original visible record before switching.
   await page.locator('button[data-world="sentinel"]').click();

@@ -163,7 +163,7 @@ function renderFilesSection(entries){
   '<div class="divider"></div><h3>新增交接內容</h3>'+
   '<label for="handoverFiles">上傳檔案（可一次選取多份）</label>'+
   '<input type="file" id="handoverFiles" multiple accept=".pdf,.doc,.docx,.txt,.md,.json,.png,.jpg,.jpeg,.webp,.zip,.odt,.rtf" />'+
-  '<p class="note">支援 PDF、Word、文字、JSON、圖片、ZIP 等；單檔最多 50 MB，依序儲存以減輕手機負擔。上傳後可查看 PDF／圖片，其他檔案可下載。上傳只會寫入本機，不會改動任何輪迴正史。</p>'+
+  '<p class="note">支援 PDF、Word、文字、JSON、圖片、ZIP 等；單檔最多 50 MB，依序儲存以減輕手機負擔。'+(scoped?'上傳後可查看 PNG、JPEG、GIF、WebP 圖片；PDF 與其他檔案請下載原檔。':'上傳後可查看 PDF／圖片，其他檔案可下載。')+'上傳只會寫入本機，不會改動任何輪迴正史。</p>'+
   '<button type="button" class="btn primary" data-ha-action="upload">上傳所選檔案</button>'+
   '<label for="handoverNote">新增文字備註（選填）</label>'+
   '<textarea id="handoverNote" placeholder="例如：第 1～11 份的整理順序、交接注意事項…"></textarea>'+
@@ -394,6 +394,7 @@ async function previewEntry(entry){
  closeButton.type='button';closeButton.id='handoverPreviewClose';closeButton.textContent='關閉預覽';
  heading.append(title,closeButton);card.append(heading);
  const viewer=document.createElement(entry.mime==='application/pdf'?'iframe':'img');
+ if(scoped)viewer.addEventListener('error',()=>{if(previewUrl===url){closePreview();message('⛔ 圖片無法解碼，請下載原檔核對')}},{once:true});
  viewer.src=url;viewer.style.display='block';viewer.style.marginTop='12px';
  viewer.style.width='100%';viewer.style.maxHeight='75vh';
  if(entry.mime==='application/pdf'){
