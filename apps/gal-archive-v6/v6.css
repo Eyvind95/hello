@@ -9,3 +9,5 @@
 textarea{display:block;width:100%;max-width:100%;font:inherit;line-height:1.65;color:var(--text);background:#141c24;border:1px solid var(--border);border-radius:8px;padding:10px;resize:vertical}#bodyReview,#bodyReflection{white-space:pre-wrap;overflow-wrap:anywhere}#reviewCount,#reflectionCount{color:var(--muted);font-size:14px}
 
 .heart-image-preview{display:block;max-width:100%;max-height:80vh;object-fit:contain;margin:1rem auto;}#preview p{overflow-wrap:anywhere;}
+
+#galleryAuthGate{max-width:1050px;margin:16px auto;padding:14px 18px}#galleryAuthStatus{overflow-wrap:anywhere}

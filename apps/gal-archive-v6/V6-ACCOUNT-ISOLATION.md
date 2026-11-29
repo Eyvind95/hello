@@ -45,3 +45,6 @@ New dedicated inline editor accepts only rendered unique row identity and immuta
 
 ## Phase 4A (D014): gallery scoped storage adapters (staged)
 Heart raw, candidate (two zones), tribute (two zones) now expose explicit scoped(lease,...) APIs, retaining original verification, exact identity, atomic catalog/head checks and additive semantics. Existing gallery pages still use the old APIs until authentication/UI lifecycle integration; do not deploy. Added actual Chromium scoped adapter tests using original fixture bytes, duplicates, backup/restore, version race, stale lease and empty B account. No legacy migration. Handover and snapshots still pending.
+
+## Phase 4B (D014): real authenticated gallery pages
+Heart, candidate and tribute pages now load Firebase Auth only, no Firestore SDK or archive upload. Authentication-specific CSP hosts replace connect-src none; no inline scripts, external images or arbitrary destinations. Main content starts hidden/inert, no legacy DB opened. A single pinned UID per document, revoke/detach/clear before reload, guarded download and object URL revocation. Each UI uses scoped adapters. Other file-only gallery pages and old predecessor raw page still need auth gating; actual Google sign-in and CSP compatibility require real validation, no production release.
