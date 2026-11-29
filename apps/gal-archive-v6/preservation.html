@@ -12,6 +12,12 @@
 <label><input id="migrationFreeze" type="checkbox" disabled> 我已關閉其他館區與舊版分頁，停止同步及擴充功能寫入，保持來源與目的庫靜止。</label>
 <label><input id="migrationBackup" type="checkbox" disabled> 獨立私人備份已完整回讀，總清冊 SHA-256 已另存，我接受只新增、不覆寫及中途鎖定的處理方式。</label>
 <button id="migrationPreflight" disabled>選擇備份並檢查遷移條件</button> <button id="migrationApply" disabled>確認新增式遷移／續行</button><p class="note">預檢可能建立空白的新帳號資料庫，但不會寫入任何館藏紀錄。正式遷移不會刪除舊資料、覆寫已有資料或修改 Firebase。</p></section>
+<section><h2>四、同帳號 V6 完整備份還原／續行</h2><p>只接受此登入 UID 自己的完整 .gab v2 與獨立保存的清冊 SHA-256；不能用此路徑取得舊共用資料庫或其他帳號資料。空白目的庫才能首次還原，未完成的同一備份可續行。原備份、舊庫及雲端不變。</p>
+<label>選擇完整 .gab v2 <input type="file" id="restoreFile" accept=".gab,application/octet-stream" disabled></label>
+<label>另存的清冊 SHA-256 <input id="restoreHash" type="text" maxlength="64" autocomplete="off" spellcheck="false" disabled></label>
+<label><input id="restoreOwner" type="checkbox" disabled> 我已核對目前登入的帳號與備份所有權，並將原備份獨立保存。</label>
+<label><input id="restoreFreeze" type="checkbox" disabled> 我已關閉其他館區、停止所有同步及外部寫入，接受新增式還原及中途鎖定。</label>
+<button id="restorePreflight" disabled>還原預檢</button> <button id="restoreApply" disabled>確認還原／續行</button></section>
 <p id="status" role="status" aria-live="polite">尚未開始。</p><pre id="result"></pre><button id="downloadReceipt" disabled>保存核對收據</button>
 <p>若保全中止，部分輸出檔會留在新資料夾，但沒有完成收據，不得當成完整備份。關閉舊寫入需由操作者確認，本頁無法證明全庫同一時點或歷史所有權。</p><p><a href="./index.html">返回開發預覽</a></p></main>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script><script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script><script src="./v6-account-local.js"></script><script src="./gallery-auth.js"></script><script src="./preservation-ui.js"></script></body></html>

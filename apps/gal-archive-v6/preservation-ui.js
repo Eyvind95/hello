@@ -1,6 +1,6 @@
 (()=>{'use strict';
 const auth=GalArchiveV6GalleryAuth,api=GalArchiveV6AccountLocal,root=document.querySelector('main'),$=id=>root.querySelector('#'+id);
-let lease=null,operator=false,busy=false,receipt=null,migrationPlan=null;
+let lease=null,operator=false,busy=false,receipt=null,migrationPlan=null,restorePlan=null;
 const active=()=>auth.isActive(lease),picker=()=>typeof window.showDirectoryPicker==='function';
 const status=msg=>{if(active())$('status').textContent=msg};
 function controls(){
@@ -11,7 +11,10 @@ function controls(){
  $('manifestHash').disabled=busy||!ok;$('downloadReceipt').disabled=!ok||busy||!receipt;
  for(const id of ['migrationOwner','migrationFreeze','migrationBackup'])$(id).disabled=!ok||busy;
  const migrationReady=ok&&!busy&&picker()&&/^[a-f0-9]{64}$/.test($('manifestHash').value.trim())&&['migrationOwner','migrationFreeze','migrationBackup'].every(id=>$(id).checked);
- $('migrationPreflight').disabled=!migrationReady;$('migrationApply').disabled=!migrationReady||migrationPlan?.hash!==$('manifestHash').value.trim()
+ $('migrationPreflight').disabled=!migrationReady;$('migrationApply').disabled=!migrationReady||migrationPlan?.hash!==$('manifestHash').value.trim();
+ for(const id of ['restoreFile','restoreHash','restoreOwner','restoreFreeze'])$(id).disabled=!ok||busy;
+ const restoreReady=ok&&!busy&&!!$('restoreFile').files?.[0]&&/^[a-f0-9]{64}$/.test($('restoreHash').value.trim())&&$('restoreOwner').checked&&$('restoreFreeze').checked;
+ $('restorePreflight').disabled=!restoreReady;$('restoreApply').disabled=!restoreReady||restorePlan?.hash!==$('restoreHash').value.trim()||restorePlan?.file!==$('restoreFile').files?.[0]
 }
 async function run(fn){if(busy||!active())return;const handle=lease;busy=true;receipt=null;$('result').textContent='';status('正在處理本次操作…');controls();
  try{await fn(handle);handle.guard()}catch(e){if(active())status('停止：'+String(e.message||e))}finally{busy=false;controls()}}
@@ -60,7 +63,23 @@ async function migration(handle,dryRun){
 }
 $('migrationPreflight').onclick=()=>run(handle=>migration(handle,true));
 $('migrationApply').onclick=()=>run(handle=>migration(handle,false));
+const invalidateRestore=()=>{restorePlan=null;controls()};
+$('restoreFile').onchange=$('restoreOwner').onchange=$('restoreFreeze').onchange=$('restoreHash').oninput=invalidateRestore;
+async function restore(handle,dryRun){
+ const blob=$('restoreFile').files?.[0],expectedManifestSha256=$('restoreHash').value.trim();
+ if(!blob||!/^[a-f0-9]{64}$/.test(expectedManifestSha256)||!$('restoreOwner').checked||!$('restoreFreeze').checked)throw Error('還原前置條件未完成');
+ if(!dryRun&&(restorePlan?.file!==blob||restorePlan?.hash!==expectedManifestSha256))throw Error('請先完成此份備份的預檢');
+ if(!dryRun&&!window.confirm('確認還原目前帳號的完整備份？目的庫非空將拒絕，中途停止須續行同一備份。')){status('已取消本次還原，未寫入資料。');return}
+ restorePlan=null;
+ status(dryRun?'正在核對完整備份與目的庫，尚未寫入。':'正在逐頁還原及回讀，勿關閉頁面或恢復其他寫入。');
+ const result=await api.restoreScopedBundle({blob,lease:handle,expectedManifestSha256,confirm:'RESTORE-SAME-UID-SCOPED-BUNDLE',externalFreezeConfirmed:true,externalBackupConfirmed:true,dryRun});handle.guard();
+ receipt={...result,operation:dryRun?'scoped-restore-preflight':'scoped-restore',ownershipAndExternalBackupConfirmedByOperator:true};
+ if(dryRun)restorePlan={file:blob,hash:expectedManifestSha256};
+ $('result').textContent=JSON.stringify(receipt,null,2);status(dryRun?'還原預檢通過；尚未寫入館藏。':'同帳號完整備份還原及回讀完成。')
+}
+$('restorePreflight').onclick=()=>run(h=>restore(h,true));
+$('restoreApply').onclick=()=>run(h=>restore(h,false));
 $('downloadReceipt').onclick=()=>{if(active()&&!busy&&receipt)auth.download(lease,JSON.stringify(receipt,null,2),'gal-archive-preservation-receipt.json')};
 root.addEventListener('gallery:ready',()=>{controls();if(!picker())status('此瀏覽器沒有資料夾選擇介面，保全與回讀停用。')},{once:true});
-controls();auth.start(root,async handle=>{lease=handle},()=>{lease=null;operator=false;receipt=null;migrationPlan=null;$('result').replaceChildren()},{migrationAccess:true});
+controls();auth.start(root,async handle=>{lease=handle},()=>{lease=null;operator=false;receipt=null;migrationPlan=null;restorePlan=null;$('restoreFile').value='';$('restoreHash').value='';$('result').replaceChildren()},{migrationAccess:true});
 })();
