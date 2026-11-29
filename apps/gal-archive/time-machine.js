@@ -101,7 +101,7 @@ function compare(a,b){
   oldVersion:{id:a.id,kind:a.kind,createdAt:a.createdAt,comment:a.comment},newVersion:{id:b.id,kind:b.kind,createdAt:b.createdAt,comment:b.comment},
   counts:{old:before,new:after},issues,changes,notice:'疑點屬自動篩查，並非已確認錯誤。內含變動的完整原文，請人工核對。'};
 }
-function download(filename,payload,type='application/json'){const body=typeof payload==='string'?payload:(scoped?exactJson(payload):JSON.stringify(payload,null,2));if(scoped){scope?.lease.guard();if(!scope)throw Error('時光機工作階段已關閉')}const blob=new Blob([body],{type:type+';charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');urls.add(url);link.href=url;link.download=filename.replace(/[\\/:*?"<>|]/g,'_');document.body.append(link);link.click();link.remove();setTimeout(()=>{URL.revokeObjectURL(url);urls.delete(url)},5000);}
+function download(filename,payload,type='application/json'){const body=typeof payload==='string'?payload:(scoped?exactJson(payload):JSON.stringify(payload,null,2));if(scoped){scope?.lease.guard();if(!scope)throw Error('時光機工作階段已關閉')}const blob=new Blob([body],{type:type+';charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');urls.add(url);link.href=url;link.download=filename.replace(/[\\/:*?"<>|]/g,'_');if(scoped)link.click();else{document.body.append(link);link.click();link.remove()}setTimeout(()=>{URL.revokeObjectURL(url);urls.delete(url)},5000);}
 function status(text){if(!scoped||scope)el('tmStatus').textContent=text;}
 function activeSnapshot(id){return snapshots.find(s=>s.id===id);}
 function fmtTime(s){return new Date(s).toLocaleString('zh-TW',{hour12:false});}
@@ -187,8 +187,8 @@ function setup(){
   if(!b)throw Error('請選擇版本 B');if(b.id===a.id)throw Error('請選擇不同版本');
   comparison=compare(a,b);showReport(comparison);
  });
- el('tmDownloadJSON').onclick=()=>{if(comparison)download('正史時光機_完整差異_'+comparison.cycleTitle+'.json',comparison)};
- el('tmDownloadTXT').onclick=()=>{if(comparison)download('正史時光機_差異報告_'+comparison.cycleTitle+'.txt',reportText(comparison),'text/plain')};
+ el('tmDownloadJSON').onclick=()=>safeAction(async()=>{if(comparison)download('正史時光機_完整差異_'+comparison.cycleTitle+'.json',comparison)});
+ el('tmDownloadTXT').onclick=()=>safeAction(async()=>{if(comparison)download('正史時光機_差異報告_'+comparison.cycleTitle+'.txt',reportText(comparison),'text/plain')});
 }
 async function captureScopedNative(lease,record,kind,comment){
  if(!scoped||!lease||!['before-native','after-native'].includes(kind)||!record?.id)throw Error('原生快照工作階段不符');
