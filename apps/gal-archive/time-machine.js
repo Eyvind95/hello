@@ -9,7 +9,9 @@ function uniqueId(){return globalThis.crypto?.randomUUID?.()||String(Date.now())
 function openStore(){if(storeDb)return Promise.resolve(storeDb);return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE,{keyPath:'id'});};req.onsuccess=()=>{storeDb=req.result;resolve(storeDb)};req.onerror=()=>reject(req.error);});}
 async function transact(type,value){if(scoped){const lease=scope?.lease;if(!lease)throw Error('時光機尚未開啟帳號工作階段');lease.guard();const [result]=await lease.execute('snapshots',[type==='readonly'?{store:STORE,type:'all'}:{store:STORE,type:'add',value}]);lease.guard();return result}const db=await openStore();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,type),store=tx.objectStore(STORE);let req;if(type==='readonly')req=store.getAll();else req=store.put(value);tx.oncomplete=()=>resolve(req?.result);tx.onerror=()=>reject(tx.error||req?.error);tx.onabort=()=>reject(tx.error||Error('快照交易中斷'));});}
 function readCycle(){if(scoped){scope?.lease.guard();if(!scope||!scope.cycle)throw Error('時光機工作階段已關閉');return structuredClone(scope.cycle)}const r=typeof current==='function'?current():null;if(!r||!r.id)throw Error('請先選擇輪迴');return r;}
-// JSON reports must not silently lose non-JSON values; full typed records belong in GAB v2.
+// Source snapshots must be exact JSON trees; full typed records belong in GAB v2.
+// Derived reports may intentionally reuse the same already validated statistics object;
+// serializing their display representation must not reject that harmless alias.
 function exactJson(value){
  const seen=new Set();let n=0;
  function visit(v,depth){
@@ -187,7 +189,7 @@ function setup(){
   if(!b)throw Error('請選擇版本 B');if(b.id===a.id)throw Error('請選擇不同版本');
   comparison=compare(a,b);showReport(comparison);
  });
- el('tmDownloadJSON').onclick=()=>safeAction(async()=>{if(comparison)download('正史時光機_完整差異_'+comparison.cycleTitle+'.json',comparison)});
+ el('tmDownloadJSON').onclick=()=>safeAction(async()=>{if(comparison)download('正史時光機_完整差異_'+comparison.cycleTitle+'.json',JSON.stringify(comparison,null,2))});
  el('tmDownloadTXT').onclick=()=>safeAction(async()=>{if(comparison)download('正史時光機_差異報告_'+comparison.cycleTitle+'.txt',reportText(comparison),'text/plain')});
 }
 async function captureScopedNative(lease,record,kind,comment){
