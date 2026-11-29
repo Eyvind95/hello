@@ -63,3 +63,6 @@ Account-scoped handovers(lease) exposes world-filtered consistent snapshot, addi
 
 ## Phase 6A (D016): explicit legacy inventory prerequisite
 inventoryLegacy is a staged, read-only metadata/count operation for the nine exact old database names and known versions. Requires an active lease matching an independently authorized expected UID plus explicit inventory confirmation; it cannot itself establish historical ownership. No normal UI/startup call, no payload extraction, missing DBs not opened, race-to-create aborted, unexpected schema rejected, no upgrades or deletes. Receipt explicitly says no backup created, no migration allowed and no proof of ownership. Browser test uses seeded synthetic legacy store and verifies namespace/version preservation and stale/mismatched UID refusal. Full byte-preserving backup, verification, approval and import still pending.
+
+## Phase 5C: staged actual handover UI
+Re-enable original handover view with account lease, additive create/file/note/shared/self review and guarded downloads. Existing edit/delete/preview/backup/import/cloud remain gated. All legacy IDB opens blocked in scoped mode; thread counts derive from transactional adapter, not stale UI. Actual main HTML test exercises create, file bytes, note and review additions. No release until full regression and real auth.

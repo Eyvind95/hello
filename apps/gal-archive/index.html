@@ -125,9 +125,9 @@ input[type="datetime-local"]{display:block;max-width:320px;width:100%;color-sche
 <style>
 html:not([data-archive-account="ready"]) body > :not(#archiveAccountGate):not(script){display:none!important}
 #archiveAccountGate{max-width:1400px;margin:12px auto;padding:12px 18px;border:1px solid #526184;border-radius:12px;background:#151d32;color:#eef2ff}
-html[data-archive-account="ready"] .app button:not([data-world]):not([data-cycle]):not([data-tab]):not(#saveDoc):not(#timeMachineOpen):not(#newCycle):not(#editCycle):not(#newWorld):not(#editWorld):not(#saveWorld):not(#renameWorld):not(#backFromWorld):not(#addMessage):not(#addPilotMessage):not(#addLog):not(#addEvent):not([data-speaker]):not([data-pilotspeaker]):not([data-logspeaker]):not([data-event-status]):not(#addNoteSection):not(#saveAllNotes):not([data-note-save]):not([data-note-move]):not([data-edit]):not([data-time]):not([data-pilotedit]):not([data-pilottime]):not([data-logedit]):not([data-eventedit]):not([data-eventtime]):not([data-scoped-inline-save]):not([data-scoped-inline-cancel]),html[data-archive-account="ready"] .app a,html[data-archive-account="ready"] .app input:not(#cycleSearch):not(#messageSourceTime):not(#pilotSourceTime):not(#eventSourceTime):not(#eventTitle):not(#pilotManager):not(#logManager):not([data-note-title]):not([data-scoped-inline-field]),html[data-archive-account="ready"] .app select:not(#cycleSort):not(#eventInitialStatus){display:none!important}
+html[data-archive-account="ready"] .app button:not([data-world]):not([data-cycle]):not([data-tab]):not(#saveDoc):not(#timeMachineOpen):not(#newHandover):not(#handoverSharedReviews):not([data-handover-id]):not([data-ha-action="back"]):not([data-ha-action="switch-view"]):not([data-ha-action="upload"]):not([data-ha-action="note"]):not([data-ha-action="add-review"]):not([data-ha-action="save-self"]):not([data-ha-action="download"]):not([data-ha-action="download-review"]):not([data-ha-action="download-reviews"]):not([data-ha-action="download-self"]):not(#newCycle):not(#editCycle):not(#newWorld):not(#editWorld):not(#saveWorld):not(#renameWorld):not(#backFromWorld):not(#addMessage):not(#addPilotMessage):not(#addLog):not(#addEvent):not([data-speaker]):not([data-pilotspeaker]):not([data-logspeaker]):not([data-event-status]):not(#addNoteSection):not(#saveAllNotes):not([data-note-save]):not([data-note-move]):not([data-edit]):not([data-time]):not([data-pilotedit]):not([data-pilottime]):not([data-logedit]):not([data-eventedit]):not([data-eventtime]):not([data-scoped-inline-save]):not([data-scoped-inline-cancel]),html[data-archive-account="ready"] .app a,html[data-archive-account="ready"] .app input:not(#cycleSearch):not(#handoverFiles):not(#handoverReviewer):not(#handoverReviewSubject):not(#handoverReviewTitle):not(#handoverSelfAuthor):not(#messageSourceTime):not(#pilotSourceTime):not(#eventSourceTime):not(#eventTitle):not(#pilotManager):not(#logManager):not([data-note-title]):not([data-scoped-inline-field]),html[data-archive-account="ready"] .app select:not(#cycleSort):not(#eventInitialStatus){display:none!important}
 html[data-archive-account="ready"] .composer .archive-attachment-zone,html[data-archive-account="ready"] .composer #bulkBox,html[data-archive-account="ready"] .composer #logBulkBox{display:none!important}
-html[data-archive-account="ready"] .modalback:not(#modal):not(#tmModal),html[data-archive-account="ready"] dialog{display:none!important}
+html[data-archive-account="ready"] .modalback:not(#modal):not(#tmModal):not(#handoverModal),html[data-archive-account="ready"] dialog{display:none!important}
 </style>
 <script>window.ArchiveScopedReadOnly=true;</script>
 <script src="../gal-archive-v6/v6-account-local.js"></script>
@@ -2774,7 +2774,7 @@ let archiveLocalResolve,archiveLocalReject;
 const archiveLocalLoaded=new Promise((resolve,reject)=>{archiveLocalResolve=resolve;archiveLocalReject=reject});
 // Account-scoped startup is driven exclusively by the authenticated observer.
 function archiveScopedClear(){
- document.documentElement.dataset.archiveAccount='locked';window.ArchiveTimeMachine?.clearScope?.();
+ document.documentElement.dataset.archiveAccount='locked';window.ArchiveTimeMachine?.clearScope?.();window.ArchiveHandover?.clearScoped?.();
  archiveScopedLease=null;archiveScopedCanonical=null;archiveScopedDocDraft=null;archiveScopedDocBusy=false;archiveScopedCycleDraft=null;archiveScopedWorldDraft=null;archiveScopedSectionDraft=null;archiveScopedInline=null;editCycleId=null;records=[];worldDocs={};WORLDS=worldsForRecords({},[]);selected=null;world='sentinel';tab='chat';
  for(const id of ['worlds','cycles','content','handoverThreads'])$(id)?.replaceChildren();
  for(const node of document.querySelectorAll('body input:not(#archiveAccountGate input),body textarea')){if(node.type==='checkbox'||node.type==='radio')node.checked=false;else node.value=''}
@@ -2792,7 +2792,7 @@ async function archiveScopedStart(){
   controller=GalArchiveV6AccountLocal.createLifecycle({idb:indexedDB,currentUid:()=>auth.currentUser?.uid||null,onClear:archiveScopedClear,onError:fail,onReady:(lease,data)=>{
    archiveScopedLease=lease;archiveScopedCanonical=GalArchiveV6AccountLocal.canonical(lease,{mergeCycle:(item,prior)=>{if(prior?.specialReviews||item.specialReviews)item.specialReviews=archiveSpecialMerge(prior?.specialReviews,item.specialReviews);archiveMergeExtras(item,prior)}});
    records=data.cycles;worldDocs=Object.fromEntries(data.worlds.map(w=>[w.id,w]));WORLDS=worldsForRecords(worldDocs,records);world=WORLDS[0]?.id||'sentinel';selected=records.find(r=>r.world===world)?.id||null;
-   document.documentElement.dataset.archiveAccount='ready';
+   document.documentElement.dataset.archiveAccount='ready';void window.ArchiveHandover?.activateScoped(lease).catch(e=>{if(archiveScopedReadable())notify('交接稿載入停止：'+e.message)});
    renderSide();renderContent();status.textContent='已登入：'+(auth.currentUser?.email||'Google 帳號')+'。此開發版只使用本帳號的獨立正史，開放三個文字分頁與輪迴／世界觀基本編輯；舊資料仍保留，未遷移。';
    archiveLocalResolve();window.dispatchEvent(new Event('archive:local-ready'));
   }});
@@ -2897,6 +2897,7 @@ function archiveScopedBindSection(record){
  archiveScopedSectionDraft=(archiveScopedSections[tab]||tab==='notes')?{api:archiveScopedGuard(),record:structuredClone(record),section:tab}:null;
 }
 function archiveScopedInputAllowed(node){
+ if(archiveScopedReadable()&&!window.ArchiveHandover?.isBusy()&&((!$('handoverModal')?.classList.contains('hidden')&&node.closest('#handoverModal')&&['handoverTitle','handoverAuthor','handoverDescription'].includes(node.id))||(window.ArchiveHandover?.isActive(world)&&node.closest('#content')&&['handoverFiles','handoverNote','handoverReviewer','handoverReviewSubject','handoverReviewTitle','handoverReviewText','handoverSelfAuthor','handoverSelfText'].includes(node.id))))return true;
  if(!archiveScopedReadable()||archiveScopedDocBusy||!archiveScopedSectionDraft||archiveScopedSectionDraft.section!==tab)return false;
  if(archiveScopedInline)return archiveScopedInline.fields.includes(node);
  const cfg=archiveScopedSections[tab];
@@ -3005,6 +3006,10 @@ document.addEventListener('click',e=>{
  const tm=window.ArchiveTimeMachine;
  if(e.target.closest('#timeMachineOpen')){e.preventDefault();e.stopImmediatePropagation();if(archiveScopedReadable()&&!archiveScopedDocBusy&&!archiveScopedCycleDraft&&!archiveScopedInline&&!tm?.isOpen()&&current())tm?.openScoped(archiveScopedLease,current());return}
  if(tm?.isOpen()){if(archiveScopedReadable()&&!tm.isBusy()&&e.target.closest('#tmModal')&&e.target.closest('#tmClose,#tmSave,#tmDownloadLive,#tmDownloadSnapshot,#tmImport,#tmFile,#tmOld,#tmNew,#tmCompare,#tmDownloadJSON,#tmDownloadTXT'))return;e.preventDefault();e.stopImmediatePropagation();return}
+ const ha=window.ArchiveHandover,hm=$('handoverModal'),haModal=hm&&!hm.classList.contains('hidden');
+ if(ha?.isBusy()){e.preventDefault();e.stopImmediatePropagation();return}
+ if(haModal){if(archiveScopedReadable()&&e.target.closest('#handoverModal')&&e.target.closest('#handoverTitle,#handoverAuthor,#handoverDescription,#handoverCreate,#handoverModalClose'))return;e.preventDefault();e.stopImmediatePropagation();return}
+ if(archiveScopedReadable()&&!archiveScopedDocBusy&&!archiveScopedCycleDraft&&!archiveScopedInline){if(e.target.closest('#newHandover,#handoverSharedReviews,[data-handover-id]'))return;if(ha?.isActive(world)&&e.target.closest('#content')&&e.target.closest('[data-ha-action="back"],[data-ha-action="switch-view"],[data-ha-action="upload"],[data-ha-action="note"],[data-ha-action="add-review"],[data-ha-action="save-self"],[data-ha-action="download"],[data-ha-action="download-review"],[data-ha-action="download-reviews"],[data-ha-action="download-self"],#handoverFiles,#handoverNote,#handoverReviewer,#handoverReviewSubject,#handoverReviewTitle,#handoverReviewText,#handoverSelfAuthor,#handoverSelfText,.handover-review-details summary'))return}
  const inline=e.target.closest('[data-edit],[data-time],[data-pilotedit],[data-pilottime],[data-logedit],[data-eventedit],[data-eventtime],[data-scoped-inline-save],[data-scoped-inline-cancel]');
  if(inline){e.preventDefault();e.stopImmediatePropagation();if(!archiveScopedReadable()||archiveScopedDocBusy||archiveScopedCycleDraft)return;if(inline===archiveScopedInline?.save)void archiveScopedSaveInline();else if(inline===archiveScopedInline?.cancel)archiveScopedCloseInline();else if(!archiveScopedInline)archiveScopedOpenInline(inline);return}
  if(archiveScopedInline){if(archiveScopedInputAllowed(e.target))return;e.preventDefault();e.stopImmediatePropagation();return}

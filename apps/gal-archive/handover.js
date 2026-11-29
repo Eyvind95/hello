@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-if(typeof window!=='undefined'&&window.ArchiveScopedReadOnly)return;
+const scoped=!!window.ArchiveScopedReadOnly;let lease=null,adapter=null;
 /* Handover conversations are intentionally separate from canon cycles and Firebase sync.
    Files are stored as Blobs in IndexedDB; never embedded in public GitHub pages. */
 const DATABASE='gal-archive-handovers-v1',THREADS='threads',ENTRIES='entries',DELETES='deletes';
@@ -15,8 +15,8 @@ const escapeHTML=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 function fmtDate(x){try{return new Date(x).toLocaleString('zh-TW',{hour12:false})}catch{return String(x||'')}}
 function fmtSize(n){const bytes=Number(n)||0;return bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':bytes>=1024?(bytes/1024).toFixed(1)+' KB':bytes+' B'}
 function fileName(s){return String(s||'交接稿').replace(/[\\/:*?"<>|\r\n]/g,'_').slice(0,120)}
-function message(s){const target=$('handoverStatus');if(target){target.textContent=s;return}alert(s)}
-function getDb(){if(state.db)return Promise.resolve(state.db);return new Promise((resolve,reject)=>{
+function message(s){if(scoped&&!lease)return;const target=$('handoverStatus');if(target){target.textContent=s;return}alert(s)}
+function getDb(){if(scoped)return Promise.reject(Error('舊交接稿資料庫已停用'));if(state.db)return Promise.resolve(state.db);return new Promise((resolve,reject)=>{
  const req=indexedDB.open(DATABASE,3);
  req.onupgradeneeded=()=>{
   const db=req.result;
@@ -48,9 +48,9 @@ async function transaction(stores,mode,work){
   tx.onabort=()=>reject(tx.error||Error('交接稿儲存中斷'));
  });
 }
-function listStore(name){return transaction([name],'readonly',tx=>tx.objectStore(name).getAll())}
-function listEntries(id){return transaction([ENTRIES],'readonly',tx=>tx.objectStore(ENTRIES).index('threadId').getAll(id))}
-function putThread(thread){return transaction([THREADS],'readwrite',tx=>tx.objectStore(THREADS).put(thread))}
+async function listStore(name){if(scoped){const l=lease;if(!l)throw Error('交接稿帳號尚未確認');l.guard();const [rows]=await l.execute('handovers',[{store:name,type:'all'}]);l.guard();return rows}return transaction([name],'readonly',tx=>tx.objectStore(name).getAll())}
+async function listEntries(id){if(scoped)return (await listStore(ENTRIES)).filter(e=>e.threadId===id);return transaction([ENTRIES],'readonly',tx=>tx.objectStore(ENTRIES).index('threadId').getAll(id))}
+function putThread(thread){if(scoped)return adapter.createThread(thread);return transaction([THREADS],'readwrite',tx=>tx.objectStore(THREADS).put(thread))}
 function deleteMarker(kind,id,worldId){
  return {id:kind+':'+id,kind,targetId:id,worldId,
    deletedAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
@@ -61,7 +61,7 @@ function isSharedView(w){return state.sharedWorldId===w&&state.view==='reviews'&
 async function listWorldReviews(w){
  const allowed=new Set(state.threads.filter(t=>t.worldId===w).map(t=>t.id));
  allowed.add(sharedReviewId(w));
- const all=await transaction([ENTRIES],'readonly',tx=>tx.objectStore(ENTRIES).index('kind').getAll('review'));
+ const all=scoped?(await listStore(ENTRIES)).filter(e=>e.kind==='review'):await transaction([ENTRIES],'readonly',tx=>tx.objectStore(ENTRIES).index('kind').getAll('review'));
  return all.filter(e=>allowed.has(e.threadId));
 }
 async function findWorldReview(w,id){return (await listWorldReviews(w)).find(e=>e.id===id)||null}
@@ -76,12 +76,13 @@ function activeThread(w){const t=useThread(state.activeId);return t&&t.worldId==
 function isActive(w){return !!activeThread(w)||isSharedView(w)}
 function revokeUrls(){for(const url of state.objectUrls)try{URL.revokeObjectURL(url)}catch(_){}state.objectUrls=[]}
 async function reloadThreads(){
- state.threads=await listStore(THREADS);
+ const rows=await listStore(THREADS);if(scoped){if(!lease)return;lease.guard()}state.threads=rows;
  state.loading=false;
  renderList(worldId());
 }
 function renderList(w){
  const host=$('handoverThreads');if(!host)return;
+ if(scoped&&!lease){host.replaceChildren();return}
  if(state.loading){host.innerHTML='<p class="note">正在讀取交接稿…</p>';return}
  const threads=state.threads.filter(t=>t.worldId===w).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
  const commonButton=$('handoverSharedReviews');if(commonButton)commonButton.classList.toggle('active',isSharedView(w));
@@ -91,7 +92,7 @@ function renderList(w){
  ).join(''):'<p class="note">這個世界觀還沒有交接對話。</p>';
 }
 function viewFooter(){
- return '<p class="note handover-warning">交接稿、評語、自評及附件會透過私人 Firestore 自動同步，也可使用「交接稿立即同步」獨立核對。<strong>現在也包含在檔案館上方「📦 完整備份（.gab）」內</strong>；下方「備份此世界觀（.ghb）」仍可單獨備份。雲端操作可能因網路或配額失敗，請務必保存本機完整備份。</p>';
+ if(scoped)return '<p class="note">帳號專屬本機交接稿；雲端、刪除與備份匯入尚未開放。</p>';return '<p class="note handover-warning">交接稿、評語、自評及附件會透過私人 Firestore 自動同步，也可使用「交接稿立即同步」獨立核對。<strong>現在也包含在檔案館上方「📦 完整備份（.gab）」內</strong>；下方「備份此世界觀（.ghb）」仍可單獨備份。雲端操作可能因網路或配額失敗，請務必保存本機完整備份。</p>';
 }
 function contentHeader(thread){
  return '<div class="sectionhead"><div><div class="sub">交接稿・'+escapeHTML(worldName(thread.worldId))+'</div><h2>'+escapeHTML(thread.title)+'</h2>'+
@@ -169,14 +170,14 @@ function renderFilesSection(entries){
 }
 async function renderActive(w){
  const thread=activeThread(w),shared=isSharedView(w);
- if(!thread&&!shared)return false;
+ if(scoped&&!lease)return false;if(!thread&&!shared)return false;
  const token=++state.renderToken,host=$('content');
  if(!host)return true;
  host.innerHTML=thread?contentHeader(thread)+'<p class="note">正在載入交接檔案…</p>':'<p class="note">正在讀取共用評語…</p>';
  try{
   const entries=thread?await listEntries(thread.id):[];
   const reviews=state.view==='reviews'?await listWorldReviews(w):null;
-  if(token!==state.renderToken||!isActive(w))return true;
+  if(token!==state.renderToken||!isActive(w)||scoped&&!lease)return true;lease?.guard();
   entries.sort((a,b)=>(a.order||0)-(b.order||0)||String(a.createdAt).localeCompare(String(b.createdAt)));
   const body=state.view==='reviews'?renderReviewSection(reviews):state.view==='self'?renderSelfSection(entries,thread):renderFilesSection(entries);
   const commonHeader='<div class="sectionhead"><div><div class="sub">交接稿・'+escapeHTML(worldName(w))+'</div><h2>💬 大家的評語（共用）</h2></div></div>';
@@ -224,7 +225,7 @@ function createModal(){
  });
 }
 async function addEntries(t,entries){
- if(!entries.length)return;
+ if(!entries.length)return;if(scoped){await adapter.append(t.worldId,t.id,entries);await reloadThreads();await renderActive(worldId());return}
  const next={...t,updatedAt:new Date().toISOString(),fileCount:(t.fileCount||0)+entries.filter(e=>e.kind==='file').length,
   noteCount:(t.noteCount||0)+entries.filter(e=>e.kind==='note').length,
   reviewCount:(t.reviewCount||0)+entries.filter(e=>e.kind==='review').length,
@@ -255,7 +256,7 @@ async function uploadFilesSafely(thread,files){
    const entry={id:uuid(),threadId:thread.id,kind:'file',name:String(file.name||'未命名檔案').slice(0,250),
     mime:file.type||'application/octet-stream',size:file.size,blob:file,createdAt:new Date(stamp+completed).toISOString(),order:stamp+completed};
    const next={...current,fileCount:(current.fileCount||0)+1,updatedAt:new Date().toISOString()};
-   await transaction([THREADS,ENTRIES],'readwrite',tx=>{
+   if(scoped)await adapter.append(thread.worldId,thread.id,[entry]);else await transaction([THREADS,ENTRIES],'readwrite',tx=>{
     tx.objectStore(ENTRIES).put(entry);
     tx.objectStore(THREADS).put(next);
    });
@@ -286,6 +287,7 @@ async function removeEntry(t,entry){
  await reloadThreads();renderActive(worldId());
 }
 async function saveReviewRecord(t,entry,overwrite){
+ if(scoped){if(overwrite)throw Error('既有自評更新尚未開放');await adapter.append(t.worldId,t.id,[entry]);await reloadThreads();await renderActive(worldId());return}
  const currentEntries=await listEntries(t.id);
  const previous=overwrite?currentEntries.find(x=>x.id===overwrite&&x.kind===entry.kind):null;
  if(overwrite&&!previous)throw Error('原評語已不存在，請重新載入');
@@ -301,6 +303,7 @@ async function saveReviewRecord(t,entry,overwrite){
  await reloadThreads();await renderActive(worldId());
 }
 async function saveSharedReview(w,entry,overwrite){
+ if(scoped){if(overwrite)throw Error('既有評語更新尚未開放');await adapter.addSharedReview(w,entry);return}
  const previous=overwrite?await findWorldReview(w,overwrite):null;
  if(overwrite&&!previous)throw Error('原評語不存在或不屬於目前世界觀');
  const owner=previous?state.threads.find(t=>t.id===previous.threadId&&t.worldId===w):null;
@@ -357,11 +360,12 @@ async function removeThread(t){
  close();await reloadThreads();window.ArchiveHandoverBridge?.rerender?.();
 }
 function downloadBlob(blob,name){
- const url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download=fileName(name);document.body.append(a);a.click();a.remove();
+ if(scoped){if(!lease)throw Error('帳號已鎖定');lease.guard()}const url=URL.createObjectURL(blob),a=document.createElement('a');
+ if(scoped)state.objectUrls.push(url);a.href=url;a.download=fileName(name);document.body.append(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 function previewEntry(entry){
+ if(scoped)throw Error('附件預覽尚未開放，請下載原始檔');
  if(!(entry.blob instanceof Blob))throw Error('這筆附件遺失檔案內容，請由備份還原');
  if(!String(entry.mime||'').startsWith('image/')&&entry.mime!=='application/pdf')throw Error('此類型請下載後開啟');
  const previous=$('handoverPreview');
@@ -535,9 +539,9 @@ async function importPack(file,forcedWorld=null){
  message('✅ 已匯入 '+restored.length+' 個交接對話及 '+newSharedReviews.length+' 則新的共用評語（文字相同的評論不重複新增，沒有覆蓋正史）。');
 }
 async function doSafe(fn){
- if(state.busy){message('上一項交接操作仍在執行');return}
+ if(scoped&&!lease)return;if(state.busy){message('上一項交接操作仍在執行');return}
  state.busy=true;
- try{await fn()}catch(e){console.error('[交接稿]',e);message('⛔ '+String(e?.message||e))}
+ try{lease?.guard();await fn()}catch(e){if(scoped&&!lease)return;console.error('[交接稿]',e);message('⛔ '+String(e?.message||e))}
  finally{state.busy=false}
 }
 function bindActions(){
@@ -558,7 +562,7 @@ function bindActions(){
  $('handoverImportFile').onchange=e=>doSafe(async()=>{try{const file=e.target.files?.[0];if(file)await importPack(file)}finally{e.target.value=''}});
  $('content').addEventListener('click',e=>{
   const btn=e.target.closest('[data-ha-action]');if(!btn)return;
-  const action=btn.dataset.haAction,entryId=btn.dataset.haId,w=worldId(),t=activeThread(w);
+  const action=btn.dataset.haAction;if(scoped&&!['back','switch-view','upload','note','add-review','save-self','download','download-review','download-reviews','download-self'].includes(action))return;const entryId=btn.dataset.haId,w=worldId(),t=activeThread(w);
   if(!t&&!isSharedView(w))return;
   if(!t&&!['back','cancel-review-edit','add-review','edit-review','download-review','download-reviews','delete-entry'].includes(action))return;
   if(action==='back'){close();window.ArchiveHandoverBridge?.rerender?.();return}
@@ -651,7 +655,7 @@ function bindActions(){
 }
 async function setup(){
  createModal();bindActions();
- try{await reloadThreads()}catch(err){state.loading=false;message('⛔ 無法初始化交接稿：'+String(err?.message||err))}
+ if(scoped)return;try{await reloadThreads()}catch(err){state.loading=false;message('⛔ 無法初始化交接稿：'+String(err?.message||err))}
 }
 async function handoverAllWorldBundles(){
  await reloadThreads();
@@ -676,9 +680,9 @@ async function handoverInspectBundle(file){
  return {worldId:raw.worldId,version:raw.version,threads:raw.conversations.length,
   sharedReviews:Array.isArray(raw.worldReviews)?raw.worldReviews.length:0,bytes:file.size};
 }
-window.ArchiveHandover={renderList,isActive,renderActive,close,
+window.ArchiveHandover={renderList,isActive,renderActive,close,isBusy:()=>state.busy,activateScoped:async l=>{l.guard();lease=l;adapter=GalArchiveV6AccountLocal.handovers(l);await reloadThreads();l.guard()},clearScoped:()=>{close();lease=null;adapter=null;state.threads=[];state.loading=true;revokeUrls();$('handoverPreview')?.remove();$('handoverThreads')?.replaceChildren();$('handoverModal')?.classList.add('hidden')},
  reload:async()=>{await reloadThreads();if(isActive(worldId()))await renderActive(worldId())},
- bundleAll:handoverAllWorldBundles,inspectBundle:handoverInspectBundle,importBundle:importPack
+ bundleAll:scoped?()=>Promise.reject(Error('交接稿完整備份尚未開放')):handoverAllWorldBundles,inspectBundle:handoverInspectBundle,importBundle:scoped?()=>Promise.reject(Error('交接稿備份匯入尚未開放')):importPack
 };
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup,{once:true});
 else setup();
