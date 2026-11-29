@@ -63,24 +63,20 @@ test('Admin SDK callable service on actual Firestore emulator, owner isolation a
  }finally{await db.terminate();await deleteApp(app);await env.cleanup()}
 });
 
-test('Admin staging quota counts orphaned bytes, concurrent writes and no refund; request budget rolls by UTC day',async()=>{
+test('private archive does not impose accumulated upload or daily request quotas; parts remain immutable',async()=>{
  const {initializeApp,deleteApp}=require('firebase-admin/app'),{getFirestore}=require('firebase-admin/firestore'),{createAdminAdapter}=require('./v6-cloud-admin-adapter.cjs');
  a.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8189');
- const app=initializeApp({projectId:api.PROJECT},'v6-quota-emulator-only'),db=getFirestore(app);
+ const app=initializeApp({projectId:api.PROJECT},'v6-no-quota-emulator-only'),db=getFirestore(app);
  try{
-  let clock=Date.parse('2026-11-29T23:59:00Z');const uid='quota-synthetic-owner',limits={retainedRawBytes:250000,retainedParts:2,requestsPerUtcDay:2},adapter=createAdminAdapter({db,uid,limits,now:()=>clock});
-  const record={id:'cycle',world:'world',updatedAt:'2026-11-29T00:00:01Z',messages:[{text:'x'.repeat(140000)}]};
-  const g=await core.build(record),h=await core.build({...record,updatedAt:'2026-11-29T00:00:02Z'});
-  a.equal(g.parts.length,2);
-  const results=await Promise.allSettled([adapter.createPart('cycle',g.pointer.generation,g.parts[0]),adapter.createPart('cycle',h.pointer.generation,h.parts[0]),adapter.createPart('cycle',g.pointer.generation,g.parts[1])]);
-  a.equal(results.filter(r=>r.status==='fulfilled').length,2);
-  const ledger=db.doc('galArchiveV6Isolated/'+uid+'/internal/quota-v1'),state=(await ledger.get()).data();
-  a.equal(state.retainedParts,2);a.ok(state.retainedRawBytes<=limits.retainedRawBytes);
-  await a.rejects(adapter.createPart('cycle',h.pointer.generation,h.parts[1]),/容量上限/);
-  a.equal(await adapter.readPointer('cycle'),null);a.deepEqual((await ledger.get()).data(),state);
-  await adapter.chargeRequest();await adapter.chargeRequest();await a.rejects(adapter.chargeRequest(),/每日/);
-  clock+=120000;await adapter.chargeRequest();const after=(await ledger.get()).data();a.equal(after.requests,1);a.equal(after.retainedRawBytes,state.retainedRawBytes);
-  clock-=120000;await a.rejects(adapter.chargeRequest(),/倒退/);
-  await ledger.set({...after,retainedParts:-1});await a.rejects(adapter.chargeRequest(),/清冊損壞/);
+  const uid='no-quota-synthetic-owner',adapter=createAdminAdapter({db,uid});
+  const ledger=db.doc('galArchiveV6Isolated/'+uid+'/internal/quota-v1');
+  // Prior pilot bookkeeping is retained but no longer used as a gate.
+  const former={version:1,retainedRawBytes:64*1024*1024,retainedParts:2048,day:'2026-11-29',requests:2000};await ledger.set(former);
+  const g=await core.build({id:'cycle',world:'world',updatedAt:'2026-11-29T00:00:01Z',messages:[{text:'x'.repeat(140000)}]});
+  await Promise.all(g.parts.map(p=>adapter.createPart('cycle',g.pointer.generation,p)));
+  a.equal(await adapter.comparePublish('cycle',null,g.pointer),true);
+  a.deepEqual(await core.hydrate(g.pointer,await adapter.readParts('cycle',g.pointer.generation),'cycle'),{id:'cycle',world:'world',updatedAt:'2026-11-29T00:00:01Z',messages:[{text:'x'.repeat(140000)}]});
+  await a.rejects(adapter.createPart('cycle',g.pointer.generation,g.parts[0]));
+  a.deepEqual((await ledger.get()).data(),former);a.equal(adapter.chargeRequest,undefined);
  }finally{await db.terminate();await deleteApp(app)}
 });

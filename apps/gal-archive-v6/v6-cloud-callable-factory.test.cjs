@@ -16,5 +16,5 @@ test('disabled callable factory and verified App Check, revocation and live cust
  f.setUser({uid:'owner',disabled:false,customClaims:{},tokensValidAfterTime:'2026-01-01T00:00:00Z'});await a.rejects(f.handle(f.request),e=>e.code==='permission-denied');
  a.equal(f.quota,0);
  f.setUser({uid:'owner',disabled:false,customClaims:{galArchiveV6Cloud:true},tokensValidAfterTime:'2026-01-01T00:00:00Z'});
- a.deepEqual(await f.handle(f.request),{pointer:null});a.equal(f.quota,1);a.equal(f.reads,1)
+ a.deepEqual(await f.handle(f.request),{pointer:null});a.equal(f.quota,0);a.equal(f.reads,1)
 });

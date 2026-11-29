@@ -5,9 +5,7 @@
 const service=require('./v6-cloud-service.cjs'),{createAdminAdapter}=require('./v6-cloud-admin-adapter.cjs');
 function createPilotCallable({onCall,HttpsError,db,adminAuth,region,enabled=false}){
  if(typeof onCall!=='function'||typeof HttpsError!=='function'||typeof adminAuth?.getUser!=='function'||typeof region!=='string'||! /^[a-z]+-[a-z]+[0-9]$/.test(region))throw Error('缺少已核定的雲端部署介面');
- const handler=service.createService({adapterForUid:async uid=>{
-  const a=createAdminAdapter({db,uid});await a.chargeRequest();return a
- }});
+ const handler=service.createService({adapterForUid:uid=>createAdminAdapter({db,uid})});
  return onCall({region,enforceAppCheck:true,maxInstances:2,concurrency:4,timeoutSeconds:60,memory:'512MiB'},async request=>{
   if(enabled!==true)throw new HttpsError('failed-precondition','雲端試行未啟用');
   const a=request?.auth;
@@ -20,7 +18,7 @@ function createPilotCallable({onCall,HttpsError,db,adminAuth,region,enabled=fals
   try{return await handler(request)}
   catch(e){
    // Do not leak private document content, paths or raw SDK errors.
-   if(/配額|容量上限|每日雲端/.test(String(e?.message)))throw new HttpsError('resource-exhausted','雲端試行配額不足；原有版本保留');
+   if(e?.code===8||e?.code==='resource-exhausted')throw new HttpsError('resource-exhausted','雲端服務資源暫時不足；原有版本保留');
    throw new HttpsError('failed-precondition','雲端操作未完成，請重新核對版本；若曾發布，結果可能已提交')
   }
  })
