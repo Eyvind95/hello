@@ -1,11 +1,11 @@
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./v6-core'):root.GalArchiveV6);if(typeof module==='object'&&module.exports)module.exports=api;else root.GalArchiveV6HeartEvidence=api})(globalThis,function(core){
 'use strict';
 const FORMAT='gal-archive-v6-heart-reading-approval',NAMES=Object.freeze(['睡前題','聊天','事件分類','他對我出的題與我的回答','我對他出的題與他的回答','錨相關獨立清冊']),TYPES=Object.freeze({'heart-original':'integrated-rows','heart-diagnostic':'diagnostic-sections','heart-newborn':'newborn-category'}),MAX=8*1024*1024;
-const QA='4o-exact-questions';
+const QA='4o-exact-questions',ANCHOR='4o-anchor-topic';
 const check=(v,m)=>{if(!v)throw Error(m)},hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),str=x=>typeof x==='string'&&x.trim().length>0,int=x=>Number.isSafeInteger(x)&&x>=0;
 function validateApproval(m){
  check(m?.format===FORMAT&&m.version===1&&m.reviewOnly===true&&m.canonical===false&&m.importable===false&&Array.isArray(m.entries)&&m.entries.length>0&&m.entries.length<=1000,'不是私人閱讀核定清冊');
- const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&a.adapter===QA))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&a.bytes<=MAX&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
+ const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&[QA,ANCHOR].includes(a.adapter)))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&a.bytes<=MAX&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
  return m;
 }
 const digestText=t=>core.digest(new TextEncoder().encode(t));
@@ -24,7 +24,7 @@ async function exactRef(source,r,kind,field){
  const boundary=i=>i===0||i===row.text.length||!(/[\uDC00-\uDFFF]/.test(row.text[i])&&/[\uD800-\uDBFF]/.test(row.text[i-1]));
  check(utf.every(boundary)&&cp[0]===[...row.text.slice(0,utf[0])].length&&cp[1]===[...row.text.slice(0,utf[1])].length&&hex(h)&&await digestText(row.text)===h,'精切雙範圍或完整正文雜湊不符');
  const text=row.text.slice(...utf),restricted=Object.hasOwn(r,'storage');
- if(restricted)check(!Object.hasOwn(r,'text')&&r.storage==='本批rows原文；私人敏感內容不另複製','限制定位格式不符');
+ if(restricted)check(!Object.hasOwn(r,'text')&&r.storage===(kind===ANCHOR?'僅原件定位；不另複製正文':'本批rows原文；私人敏感內容不另複製'),'限制定位格式不符');
  else check(typeof r.text==='string'&&r.text===text,'精切正文不符');
  return {index:row.index,sourceId:row.id,role:row.role,sourceSha256:source.summary.hash,chatId:source.binding.chatId,textSha256:h,rangeUtf16:utf.slice(),rangeCodePoint:cp.slice(),scope:restricted?'locator-only':'exact-span',fragmentSha256:await digestText(text),field,...(restricted?{storage:r.storage}:{})};
 }
@@ -48,6 +48,28 @@ async function exactQuestions(p,a,source){
  }
  return out;
 }
+async function exactAnchors(p,a,source){
+ check(p.format==='independent-chat-anchor-topic'&&p.version===2&&p.status==='technical-reconciliation'&&p.canonical===false&&p.importable===false&&p.topic==='錨與支點','錨專題格式不符');
+ const b=source.binding,s=p.source;
+ check(s?.chatId===b.chatId&&s.runId===b.runId&&s.sha256===source.summary.hash&&s.count===source.raw.rows.length&&s.view==='rows','錨專題原件身分不符');
+ const range=p.coverage?.reviewedSourceRange;
+ const validRange=r=>Array.isArray(r)&&r.length===2&&r.every(int)&&r[0]<=r[1];
+ check(validRange(range),'錨專題審讀範圍不符');range.forEach(i=>inScope(source,i));
+ check(p.coverage.nextSourceIndex===(range[1]===b.end?null:range[1]+1)&&Array.isArray(p.chronologicalGroups)&&p.chronologicalGroups.length>0&&Array.isArray(p.primaryUserFragments)&&Array.isArray(p.limitations)&&p.limitations.every(str),'錨專題清冊結構不符');
+ const out=[],ids=new Set(),within=i=>int(i)&&i>=range[0]&&i<=range[1],meta={coverage:p.coverage,limitations:p.limitations,verification:p.verification,topic:p.topic};
+ const ref=async(r,field)=>{check(within(r.index),'錨專題引用超出審讀分片');return exactRef(source,r,ANCHOR,field)};
+ for(const g of p.chronologicalGroups){
+  check(/^ANCHOR-\d+$/.test(g.id)&&!ids.has(g.id)&&str(g.label)&&Array.isArray(g.evidence)&&g.evidence.length>0,'錨專題群組身分不符');ids.add(g.id);
+  if(Object.hasOwn(g,'sourceRanges'))check(Array.isArray(g.sourceRanges)&&g.sourceRanges.length>0&&g.sourceRanges.every(r=>validRange(r)&&r.every(within))&&g.evidence.every(e=>g.sourceRanges.some(r=>e.index>=r[0]&&e.index<=r[1])),'錨專題群組範圍不符');
+  const refs=[];for(const e of g.evidence)refs.push(await ref(e,'anchorEvidence'));
+  out.push(unit(a,NAMES[5],g.id+'｜'+g.label,refs,{...meta,group:g},'歷史錨專題／原始上下文，非現在心理判定'));
+ }
+ for(const r of p.primaryUserFragments){
+  check(r.role==='user'&&str(r.temporalStatus)&&str(r.label??r.subcategory??r.category),'本人片段角色或歷史標記不符');
+  out.push(unit(a,NAMES[5],r.label??r.subcategory??r.category,[await ref(r,'anchorPrimary')],{...meta,fragment:r},'本人精切片段／保留原歷史標記，非新增訊息'));
+ }
+ return out;
+}
 function sectionName(n){if(n==='錨與支點')return NAMES[5];check(NAMES.includes(n),'未知閱讀分類');return n}
 function unit(a,section,title,refs,metadata,qualifier=''){
  check(NAMES.includes(section)&&Array.isArray(refs),'閱讀分類不符');
@@ -60,8 +82,9 @@ async function verifyFile(bytes,approval,source){
  const copy=bytes instanceof ArrayBuffer?new Uint8Array(bytes.slice(0)):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice(),hash=await core.digest(copy),a=approval.entries.find(e=>e.sha256===hash);
  check(a&&a.bytes===copy.byteLength&&a.slot===source.binding.slot&&a.sourceSha256===source.summary.hash,'文件未核定、大小或來源不符');
  const p=core.parse(copy),out=[];
- check(p.sourceSha256===source.summary.hash,'閱讀文件原件雜湊不符');
- if(a.adapter===QA){out.push(...await exactQuestions(p,a,source))}
+ check((a.adapter===ANCHOR?p.source?.sha256:p.sourceSha256)===source.summary.hash,'閱讀文件原件雜湊不符');
+ if(a.adapter===ANCHOR){out.push(...await exactAnchors(p,a,source))}
+ else if(a.adapter===QA){out.push(...await exactQuestions(p,a,source))}
  else if(a.adapter==='integrated-rows'){
   check(p.format==='independent-chat-integrated-review'&&p.version===2&&p.status==='technical-reconciliation'&&Array.isArray(p.rows)&&p.sections?.canonical===false&&p.sections?.importable===false,'4o整合文件格式不符');
   verifyRange(source,p.range,p.rows);
@@ -101,12 +124,12 @@ async function resolve(source,ref){
  check(ref.sourceSha256===source.summary.hash&&ref.chatId===source.binding.chatId,'禁止跨原件定位');
  if(ref.scope==='exact-span'||ref.scope==='locator-only'){
   const row=inScope(source,ref.index),text=row.text.slice(...ref.rangeUtf16),restricted=ref.scope==='locator-only';
-  const v=await exactRef(source,{...ref,...(restricted?{storage:ref.storage}:{text})},QA,ref.field);
+  const v=await exactRef(source,{...ref,...(restricted?{storage:ref.storage}:{text})},['anchorEvidence','anchorPrimary'].includes(ref.field)?ANCHOR:QA,ref.field);
   check(v.fragmentSha256===ref.fragmentSha256&&v.scope===ref.scope,'精切定位雜湊不符');
   return {index:row.index,role:row.role,id:row.id,text:restricted?null:text,locatorOnly:restricted,exactSpan:true,nonTextOmitted:row.nonTextOmitted,appCardObservation:row.appCardObservation}
  }
  check(ref.scope==='whole-visible-context','未知來源定位類別');
  return rowRef(source,{...ref,rangeCodePoint:ref.rangeCodePoint,rangeUtf16:ref.rangeUtf16},'integrated').then(()=>inScope(source,ref.index));
 }
-return Object.freeze({FORMAT,NAMES,TYPES,QA,MAX,validateApproval,verifyFile,resolve});
+return Object.freeze({FORMAT,NAMES,TYPES,QA,ANCHOR,MAX,validateApproval,verifyFile,resolve});
 });

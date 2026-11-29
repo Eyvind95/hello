@@ -33,6 +33,11 @@ test('actual Chromium Heart six tabs and original locator, no DB or external net
   await page.locator('#tabs button[data-index="4"]').click();await page.locator('#units article button').first().click();await page.waitForFunction(()=>document.querySelector('#units .evidence-fragment pre')?.textContent==='😀');
   await page.locator('#units article button').nth(1).click();await page.waitForFunction(()=>document.querySelector('#units .evidence-fragment pre')?.textContent.includes('僅核對'));
   a.doesNotMatch(await page.locator('#units').textContent(),/GPT reply/);
+  const anchor={format:'independent-chat-anchor-topic',version:2,status:'technical-reconciliation',canonical:false,importable:false,source:{chatId:s.chatId,runId:s.runId,sha256:h,count:s.count,view:'rows'},coverage:{reviewedSourceRange:[2,3],nextSourceIndex:null},topic:'錨與支點',chronologicalGroups:[{id:'ANCHOR-01',label:'Synthetic anchor',evidence:[qa.questionPairs[0].question,{...qa.questionPairs[0].responses[0],storage:'僅原件定位；不另複製正文'}]}],primaryUserFragments:[{...qa.questionPairs[0].question,label:'Synthetic primary',temporalStatus:'historical'}],limitations:['Synthetic limitation'],verification:{}};
+  const ab=buf(anchor),aa={...ap,entries:[{...ap.entries[0],adapter:c.ANCHOR,filename:'anchor.json',bytes:ab.length,sha256:hash(ab)}]};
+  await upload('approval',buf(aa));await upload('files',ab);await page.locator('#open').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已核對 1 份'));
+  await page.locator('#tabs button[data-index="5"]').click();a.equal(await page.locator('#units article').count(),2);await page.locator('#units article').first().locator('button').first().click();await page.waitForFunction(()=>document.querySelector('#units .evidence-fragment pre')?.textContent==='😀');
+  await page.locator('#units article').first().locator('button').nth(1).click();await page.waitForFunction(()=>document.querySelector('#units .evidence-fragment pre')?.textContent.includes('僅核對'));a.doesNotMatch(await page.locator('#units').textContent(),/GPT reply/);
   a.deepEqual(await page.evaluate(()=>indexedDB.databases()),[]);a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
