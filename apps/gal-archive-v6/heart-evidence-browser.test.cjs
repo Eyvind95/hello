@@ -11,7 +11,7 @@ function fixture(){
  const docs=[p,bad].map(buf),approval={format:c.FORMAT,version:1,...flags,entries:docs.map((b,i)=>({slot:base.SLOTS[1],adapter:c.TYPES[base.SLOTS[1]],filename:'doc'+i+'.json',reviewId:'synthetic',bytes:b.length,sha256:hash(b),sourceSha256:bindings[1].sha256}))};
  return{bytes,docs,approval,manifest:{format:base.CONTRACT,version:1,...flags,bindings}}
 }
-const allowed=new Set(['/apps/gal-archive-v6/gallery-auth.js','/apps/gal-archive-v6/v6-account-local.js','/apps/gal-archive-v6/heart-evidence.html','/apps/gal-archive-v6/v6.css','/apps/gal-archive-v6/v6-core.js','/apps/gal-archive-v6/heart-evidence.js','/apps/gal-archive-v6/heart-evidence-ui.js','/apps/gal-archive-v6/heart-evidence-library.js','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']);
+const allowed=new Set(['/apps/gal-archive-v6/index.html','/apps/gal-archive-v6/v6-ui.js','/apps/gal-archive-v6/heart-store.js','/apps/gal-archive-v6/gallery-auth.js','/apps/gal-archive-v6/v6-account-local.js','/apps/gal-archive-v6/heart-evidence.html','/apps/gal-archive-v6/v6.css','/apps/gal-archive-v6/v6-core.js','/apps/gal-archive-v6/heart-evidence.js','/apps/gal-archive-v6/heart-evidence-ui.js','/apps/gal-archive-v6/heart-evidence-library.js','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']);
 test('actual Chromium Heart six tabs and original locator, persistent scoped batch and no external network',async()=>{
  const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(!allowed.has(p)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)))});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
@@ -48,5 +48,17 @@ test('actual Chromium Heart six tabs and original locator, persistent scoped bat
   await page.locator('#evidencePeople button').nth(1).click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已重新核對 1 份'));await page.locator('#tabs button[data-index="1"]').click();a.equal(await page.locator('#units article').count(),2);
   await authTest.switchTo(page,'test-B');a.equal(await page.locator('#units article').count(),0);a.equal(await page.locator('#manifest').inputValue(),'');
   a.deepEqual((await page.evaluate(()=>indexedDB.databases())).map(x=>x.name).sort(),['gal-archive-v6-account:test-A:heart','gal-archive-v6-account:test-B:heart']);a.deepEqual(errors,[]);a.ok(requests.every(x=>authTest.allowed(x,origin)));await ctx.close();
+ }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
+});
+
+test('original chat intake directs a misplaced reading approval to batch archaeology without discarding a valid binding',async()=>{
+ const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(!allowed.has(p)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)))});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+ try{browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext(),page=await ctx.newPage(),origin='http://127.0.0.1:'+server.address().port,f=fixture(),errors=[];page.on('pageerror',e=>errors.push(String(e)));
+  await authTest.install(page,origin);await page.goto(origin+'/apps/gal-archive-v6/index.html');await authTest.login(page);await page.waitForFunction(()=>document.querySelector('#rawImportStatus').textContent.includes('已開啟'));
+  const upload=(b)=>page.locator('#manifest').setInputFiles({name:'manifest.json',mimeType:'application/json',buffer:b});
+  await upload(buf(f.manifest));await page.waitForFunction(()=>document.querySelector('#rawImportStatus').textContent.includes('清冊已載入'));a.equal(await page.locator('#slot option').count(),3);
+  await upload(buf(f.approval));await page.waitForFunction(()=>document.querySelector('#rawImportStatus').textContent.includes('這是私人閱讀核定清冊'));a.equal(await page.locator('#slot option').count(),3);a.equal(await page.locator('#raw').isDisabled(),false);a.equal(await page.locator('#manifest').inputValue(),'');
+  await page.locator('#heartArchaeologyImport').click();await page.waitForURL('**/heart-evidence.html?import=batch');await authTest.ready(page,'test-A');await page.waitForFunction(()=>document.querySelector('#batchImportStatus').textContent.includes('缺少完整三位原始聊天'));a.equal(await page.locator('#batchTools').evaluate(el=>el.open),true);a.deepEqual(errors,[]);await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
