@@ -670,7 +670,7 @@ function bindActions(){
    }else if(action==='backup-thread')await exportPack([t],t.title);
    else if(action==='delete-thread'){
     if(!confirm('永久刪除「'+t.title+'」及其中所有附件？共用評語會保留。這些資料目前只存在本機，請先下載對話備份。'))return;
-    await removeThread(t);message('已刪除交接對話與其附件。');
+    await removeThread(t);if(scoped){lease.guard();$('handoverStorageStatus').textContent='已刪除交接對話與其附件，共用評語仍保留。'}else message('已刪除交接對話與其附件。');
    }
   });
  });

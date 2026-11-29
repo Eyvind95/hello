@@ -142,6 +142,12 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal((await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'))).threads.length,2);
   page.once('dialog',dialog=>dialog.accept());await page.locator('[data-ha-action="delete-entry"]').filter({hasText:'刪除此備註'}).click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&!document.querySelector('#handoverEntries')?.textContent.includes('A_HANDOVER_NOTE'));
   const afterNote=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterNote.threads.find(x=>x.id===duplicateId).noteCount,0);
+  await page.locator('[data-ha-action="switch-view"][data-ha-view="self"]').click();await page.waitForFunction(()=>document.querySelector('#handoverSelfText')?.value==='A_SELF_UPDATED');
+  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-ha-action="delete-self"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverSelfText')?.value==='');
+  const afterSelf=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterSelf.threads.find(x=>x.id===duplicateId).selfReviewCount,0);a.equal(afterSelf.entries.filter(e=>e.kind==='self-review').length,1);
+  await page.locator('[data-ha-action="switch-view"][data-ha-view="reviews"]').click();await page.locator('#handoverReviewer').fill('temporary fixture');await page.locator('#handoverReviewText').fill('TEMP_DELETE_REVIEW');await page.locator('[data-ha-action="add-review"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#content')?.textContent.includes('TEMP_DELETE_REVIEW'));
+  page.once('dialog',dialog=>dialog.accept());await page.locator('.handover-entry').filter({hasText:'TEMP_DELETE_REVIEW'}).locator('[data-ha-action="delete-entry"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&!document.querySelector('#content')?.textContent.includes('TEMP_DELETE_REVIEW'));
+  const afterReview=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterReview.entries.filter(e=>e.kind==='review').length,1);a.equal(afterReview.entries.find(e=>e.kind==='review').text,'A_SHARED_UPDATED');
   page.once('dialog',dialog=>dialog.accept());await page.locator('[data-ha-action="delete-thread"]').click();await page.waitForFunction(id=>!ArchiveHandover.isBusy()&&!document.querySelector('[data-handover-id="'+id+'"]'),duplicateId);
   const afterDelete=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterDelete.threads.length,1);a.equal(afterDelete.threads[0].id,originalId);a.equal(afterDelete.entries.filter(e=>e.kind==='review').length,1);a.ok(afterDelete.deletes.some(e=>e.id==='thread:'+duplicateId));
   await page.locator('[data-handover-id="'+originalId+'"]').click();await page.waitForFunction(()=>document.querySelector('#handoverFiles')&&!ArchiveHandover.isBusy());
@@ -153,14 +159,13 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('#handoverFiles').setInputFiles([{name:'forged.png',mimeType:'image/png',buffer:Buffer.from('not an image')},{name:'download-only.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF synthetic')}]);await page.locator('[data-ha-action="upload"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverEntries')?.textContent.includes('download-only.pdf'));
   a.equal(await page.locator('.handover-entry').filter({hasText:'download-only.pdf'}).locator('[data-ha-action="preview"]').count(),0);
   await page.locator('.handover-entry').filter({hasText:'forged.png'}).locator('[data-ha-action="preview"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverStatus')?.textContent.includes('圖片檔頭與宣告格式不符'));a.equal(await page.locator('#handoverPreview').count(),0);
-  await page.locator('[data-ha-action="back"]').click();
-  // Restore the original visible record before switching.
-  await page.locator('button[data-world="sentinel"]').click();
+  await page.locator('.handover-entry').filter({hasText:'fixture.png'}).locator('[data-ha-action="preview"]').click();await page.waitForFunction(()=>document.querySelector('#handoverPreview img')?.naturalWidth===1);
+  const livePreview=await page.locator('#handoverPreview img').getAttribute('src');
   // Change account in the same document, synchronous clear before reload.
   const nav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
-  const cleared=await page.evaluate(()=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0});
+  const cleared=await page.evaluate(url=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0&&!document.querySelector('#handoverPreview')&&__previewRevocations.includes(url)},livePreview);
   a.equal(cleared,true);await nav;await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
-  a.doesNotMatch(await page.locator('body').innerText(),/A_PRIVATE|LEGACY_DO_NOT_READ/);a.equal(await page.locator('button[data-cycle]').count(),0);
+  a.doesNotMatch(await page.locator('body').innerText(),/A_PRIVATE|LEGACY_DO_NOT_READ|A_HANDOVER_RENAMED/);a.equal(await page.locator('button[data-cycle]').count(),0);a.equal(await page.locator('[data-handover-id]').count(),0);
   a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-B:cycles','gal-archive-v6-account:owner-B:handovers'].includes(x)));
   const nav2=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.locator('#archiveAccountLogout').click();await nav2;
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
