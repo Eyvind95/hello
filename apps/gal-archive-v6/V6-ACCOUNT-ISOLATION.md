@@ -42,3 +42,6 @@ D013D hardening: text-only composer does not mount hidden image handlers; input/
 
 ## Phase 3E (D013): scoped existing message text editor
 New dedicated inline editor accepts only rendered unique row identity and immutable account/record snapshot, CAS on full cycle, preserves images/source metadata and unmodified precise timestamps, retains special review original provenance; deliberate time changes use existing manual-time and sorting rules. Covers story, pilot, quiz, changes, event text/title/time. No legacy attachment handlers or deletion enabled. Added synthetic actual HTML tests for all five text edits and cancel; further time/title/manager and concurrent conflict tests pending.
+
+## Phase 4A (D014): gallery scoped storage adapters (staged)
+Heart raw, candidate (two zones), tribute (two zones) now expose explicit scoped(lease,...) APIs, retaining original verification, exact identity, atomic catalog/head checks and additive semantics. Existing gallery pages still use the old APIs until authentication/UI lifecycle integration; do not deploy. Added actual Chromium scoped adapter tests using original fixture bytes, duplicates, backup/restore, version race, stale lease and empty B account. No legacy migration. Handover and snapshots still pending.

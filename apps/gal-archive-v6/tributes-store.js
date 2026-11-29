@@ -12,5 +12,23 @@ async function save(db,z,bytes){const v=await c.verify(bytes,z);return transact(
  });old.onsuccess=done;meta.onsuccess=done;head.onsuccess=done})}
 function list(db,z){return transact(db,z,'readonly',(a,m,h,ok,safe)=>{const q=m.getAll();q.onsuccess=safe(()=>ok(q.result))})}
 async function load(db,z,hash){const r=await transact(db,z,'readonly',(a,m,h,ok,safe)=>{const q=a.get(hash),p=m.get(hash);let left=2;const done=safe(()=>{if(--left)return;if(!q.result||!p.result||!same(q.result.summary,p.result))throw Error('文章或索引缺失');ok(q.result)});q.onsuccess=done;p.onsuccess=done});const v=await c.verify(r.bytes,z);if(v.hash!==hash||!same(r.summary,v.summary))throw Error('文章回讀雜湊不符');return v}
-return Object.freeze({DB,open,save,list,load});
+
+function scoped(lease,z){
+ name(z);const zone=z==='heart'?'heart-tributes':'tributes',guard=()=>lease.guard();
+ const read=(store,key)=>({store,type:'get',key});
+ async function list(){guard();const [rows]=await lease.execute(zone,[{store:'catalog',type:'all'}]);guard();return rows}
+ async function save(bytes){
+  guard();const v=await c.verify(bytes,z);guard();
+  const out=await lease.atomicUpdate(zone,[read('articles',v.hash),read('catalog',v.hash),read('heads',v.summary.assignmentId)],([old,meta,head])=>{
+   if(old||meta){if(!old||!meta||!same(meta,v.summary)||!same(old.summary,v.summary))throw Error('文章索引衝突');const x=new Uint8Array(old.bytes);if(x.length!==v.bytes.length||!x.every((b,i)=>b===v.bytes[i]))throw Error('既有文章位元組衝突');return {writes:[],result:{added:false,hash:v.hash}}}
+   c.next(head,v);return {writes:[{store:'articles',type:'add',value:{hash:v.hash,bytes:v.bytes,summary:v.summary}},{store:'catalog',type:'add',value:v.summary},{store:'heads',type:'put',value:v.summary}],result:{added:true,hash:v.hash}}
+  });guard();return out.result
+ }
+ async function load(hash){
+  guard();const [r,p]=await lease.execute(zone,[read('articles',hash),read('catalog',hash)]);guard();if(!r||!p||!same(r.summary,p))throw Error('文章或索引缺失');
+  const v=await c.verify(r.bytes,z);guard();if(v.hash!==hash||!same(r.summary,v.summary))throw Error('文章回讀雜湊不符');return v
+ }
+ return Object.freeze({list,save,load});
+}
+return Object.freeze({DB,open,save,list,load,scoped});
 });

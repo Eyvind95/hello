@@ -24,6 +24,14 @@ test('Chromium tribute intake, exact export, immutable version chains, race and 
  await upload(p);await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('停止：'));a.equal(await page.locator('#save').isDisabled(),true);
  await upload({...p,scope:'heart'});await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('原始投稿核對通過'));page.once('dialog',d=>d.accept());await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存新版本');a.equal(await page.locator('#catalog button').count(),1);
  await page.reload();await page.waitForFunction(()=>document.querySelector('#catalog').querySelectorAll('button').length===3);await page.locator('#catalog button').last().click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('重新核對保存版本'));a.equal(await page.locator('#bodyReflection').textContent(),p.reflection);
- a.deepEqual((await page.evaluate(()=>indexedDB.databases())).map(x=>x.name).sort(),['gal-archive-v6-tributes','gal-archive-v6-heart-tributes'].sort());a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
+ a.deepEqual((await page.evaluate(()=>indexedDB.databases())).map(x=>x.name).sort(),['gal-archive-v6-tributes','gal-archive-v6-heart-tributes'].sort());a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await page.addScriptTag({content:fs.readFileSync(path.join(__dirname,'v6-account-local.js'),'utf8')});
+ const scopedResult=await page.evaluate(async({p})=>{const account=GalArchiveV6AccountLocal;let uid='scoped-A';const ctl=account.createLifecycle({idb:indexedDB,currentUid:()=>uid,onClear:()=>{},onReady:()=>{},onError:()=>{}}),a=await ctl.observe(uid);
+  const first=GalArchiveV6TributeStore.scoped(a,'general'),make=x=>new TextEncoder().encode(JSON.stringify(x));
+  const v=await first.save(make(p));if(!v.added||(await first.save(make(p))).added)throw Error('duplicate');
+  const race=await Promise.allSettled(['A','B'].map(reflection=>first.save(make({...p,revision:2,previousSha256:v.hash,reflection}))));
+  if(race.filter(x=>x.status==='fulfilled').length!==1||(await first.list()).length!==2||!(await first.load(v.hash)))throw Error('revision');
+  uid='scoped-B';const b=await ctl.observe(uid);let stale=false;try{await first.list()}catch(e){stale=true};const empty=(await GalArchiveV6TributeStore.scoped(b,'general').list()).length===0;ctl.dispose();return {ok:true,stale,empty};
+ },{p});a.deepEqual(scopedResult,{ok:true,stale:true,empty:true});
+  await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });

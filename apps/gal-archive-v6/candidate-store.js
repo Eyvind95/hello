@@ -44,5 +44,34 @@ function snapshot(db,zone,hashes=null){return tx(db,zone,'readonly',(s,m,ok,g)=>
  const records=[];let i=0;const next=()=>{if(i===selected.length){ok(records);return}const x=selected[i++],r=s.get(x.hash);r.onsuccess=g(()=>{if(!r.result||!same(meta(r.result,zone),x))throw Error('備份索引與正文不符');records.push(r.result);next()})};next();
  })})}
 async function exportBackup(db,zone,approval,heart,hashes=null){const records=await snapshot(db,zone,hashes),b=core.backup(zone,records);await core.verifyBackup(b,approval,heart,zone);return b}
-return Object.freeze({DB,VERSION,open,guard,list,get,save,restore,exportBackup});
+
+function scoped(lease,zone){
+ name(zone);const localZone=zone==='cycles'?'cycle-candidates':'predecessor-candidates',guard=()=>lease.guard();
+ const read=(store,key)=>({store,type:'get',key}),add=(store,value)=>({store,type:'add',value});
+ async function list(){guard();const [rows]=await lease.execute(localZone,[{store:META,type:'all'}]);guard();return rows.map(r=>meta(r,zone))}
+ async function get(hash){guard();const [r,m]=await lease.execute(localZone,[read(STORE,hash),read(META,hash)]);guard();if(!r&&!m)return null;if(!r||!m||!same(meta(r,zone),m))throw Error('候選索引與正文不符');return r}
+ async function commit(records){
+  guard();if(!records.length)return {added:0,unchanged:0};
+  if(new Set(records.map(r=>r.hash)).size!==records.length)throw Error('候選清冊重複');
+  const reads=records.flatMap(r=>[read(STORE,r.hash),read(META,r.hash)]);
+  const out=await lease.atomicUpdate(localZone,reads,previous=>{
+   const writes=[];let added=0;
+   records.forEach((r,i)=>{const expected=meta(r,zone),old=previous[2*i],m=previous[2*i+1];
+    if(old||m){if(!old||!m||!same(old,r)||!same(m,expected))throw Error('同候選身分資料或核定衝突，整批中止')}
+    else{writes.push(add(STORE,r),add(META,expected));added++}
+   });return {writes,result:{added,unchanged:records.length-added}}
+  });guard();return out.result
+ }
+ async function save(bytes,approval,heart){guard();const v=await core.verify(bytes,approval,heart,zone);guard();return commit([v.record])}
+ async function restore(backup,approval,heart){guard();const rows=await core.verifyBackup(backup,approval,heart,zone);guard();return commit(rows)}
+ async function exportBackup(approval,heart,hashes=null){
+  guard();const all=await list(),selected=hashes===null?all:hashes.map(h=>{const r=all.find(x=>x.hash===h);if(!r)throw Error('備份候選不存在');return r});
+  if(new Set(selected.map(x=>x.hash)).size!==selected.length||selected.length>core.APPROVAL_LIMIT||selected.reduce((n,x)=>n+x.binding.bytes,0)>core.BACKUP_MAX)throw Error('單批備份超限，請選取候選分批備份');
+  const records=selected.length?await lease.execute(localZone,selected.flatMap(x=>[read(STORE,x.hash),read(META,x.hash)])):[];
+  guard();const rows=selected.map((x,i)=>{const r=records[2*i],m=records[2*i+1];if(!r||!m||!same(meta(r,zone),x)||!same(m,x))throw Error('備份索引與正文不符');return r});
+  const b=core.backup(zone,rows);await core.verifyBackup(b,approval,heart,zone);guard();return b
+ }
+ return Object.freeze({list,get,save,restore,exportBackup});
+}
+return Object.freeze({DB,VERSION,open,guard,list,get,save,restore,exportBackup,scoped});
 });

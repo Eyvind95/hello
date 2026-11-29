@@ -67,6 +67,15 @@ test('Chromium candidate UI, exact byte storage, independent zones, additive res
   a.equal(await page.locator('#catalogRows .catalog-entry').count(),2);
   await page.locator('#catalogRows button').first().click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('指定分類'));
   a.equal(await page.locator('#sectionFilter').inputValue(),'realChatLogs');
-  a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
+  a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await page.addScriptTag({content:fs.readFileSync(path.join(__dirname,'v6-account-local.js'),'utf8')});
+  const scopedResult=await page.evaluate(async({approval,heart,bytes})=>{const account=GalArchiveV6AccountLocal;let uid='scoped-A';const ctl=account.createLifecycle({idb:indexedDB,currentUid:()=>uid,onClear:()=>{},onReady:()=>{},onError:()=>{}}),a=await ctl.observe(uid);
+   const first=GalArchiveV6CandidateStore.scoped(a,'predecessors'),raw=Uint8Array.from(bytes);
+   if((await first.save(raw,approval,heart)).added!==1||(await first.save(raw,approval,heart)).unchanged!==1)throw Error('duplicate');
+   const list=await first.list();if(list.length!==1||!(await first.get(list[0].hash)))throw Error('record');
+   const backup=await first.exportBackup(approval,heart);if(backup.records.length!==1)throw Error('backup');
+   if((await first.restore(backup,approval,heart)).unchanged!==1)throw Error('restore');
+   uid='scoped-B';const b=await ctl.observe(uid);let stale=false;try{await first.list()}catch(e){stale=true};const empty=(await GalArchiveV6CandidateStore.scoped(b,'predecessors').list()).length===0;ctl.dispose();return {ok:true,stale,empty};
+  },{approval:f.approval,heart,bytes:[...f.files[0]]});a.deepEqual(scopedResult,{ok:true,stale:true,empty:true});
+  await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
