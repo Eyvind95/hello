@@ -1,11 +1,11 @@
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./v6-core'):root.GalArchiveV6);if(typeof module==='object'&&module.exports)module.exports=api;else root.GalArchiveV6HeartEvidence=api})(globalThis,function(core){
 'use strict';
 const FORMAT='gal-archive-v6-heart-reading-approval',NAMES=Object.freeze(['睡前題','聊天','事件分類','他對我出的題與我的回答','我對他出的題與他的回答','錨相關獨立清冊']),TYPES=Object.freeze({'heart-original':'integrated-rows','heart-diagnostic':'diagnostic-sections','heart-newborn':'newborn-category'}),MAX=8*1024*1024;
-const QA='4o-exact-questions',ANCHOR='4o-anchor-topic';
+const QA='4o-exact-questions',ANCHOR='4o-anchor-topic',DIAG='diagnostic-exact-evidence';
 const check=(v,m)=>{if(!v)throw Error(m)},hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),str=x=>typeof x==='string'&&x.trim().length>0,int=x=>Number.isSafeInteger(x)&&x>=0;
 function validateApproval(m){
  check(m?.format===FORMAT&&m.version===1&&m.reviewOnly===true&&m.canonical===false&&m.importable===false&&Array.isArray(m.entries)&&m.entries.length>0&&m.entries.length<=1000,'不是私人閱讀核定清冊');
- const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&[QA,ANCHOR].includes(a.adapter)))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&a.bytes<=MAX&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
+ const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&[QA,ANCHOR].includes(a.adapter))||(a.slot==='heart-diagnostic'&&a.adapter===DIAG))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&a.bytes<=MAX&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
  return m;
 }
 const digestText=t=>core.digest(new TextEncoder().encode(t));
@@ -24,7 +24,7 @@ async function exactRef(source,r,kind,field){
  const boundary=i=>i===0||i===row.text.length||!(/[\uDC00-\uDFFF]/.test(row.text[i])&&/[\uD800-\uDBFF]/.test(row.text[i-1]));
  check(utf.every(boundary)&&cp[0]===[...row.text.slice(0,utf[0])].length&&cp[1]===[...row.text.slice(0,utf[1])].length&&hex(h)&&await digestText(row.text)===h,'精切雙範圍或完整正文雜湊不符');
  const text=row.text.slice(...utf),restricted=Object.hasOwn(r,'storage');
- if(restricted)check(!Object.hasOwn(r,'text')&&r.storage===(kind===ANCHOR?'僅原件定位；不另複製正文':'本批rows原文；私人敏感內容不另複製'),'限制定位格式不符');
+ if(restricted)check(!Object.hasOwn(r,'text')&&r.storage===(kind===ANCHOR?'僅原件定位；不另複製正文':kind===DIAG?'診斷限制定位；不另複製正文':'本批rows原文；私人敏感內容不另複製'),'限制定位格式不符');
  else check(typeof r.text==='string'&&r.text===text,'精切正文不符');
  return {index:row.index,sourceId:row.id,role:row.role,sourceSha256:source.summary.hash,chatId:source.binding.chatId,textSha256:h,rangeUtf16:utf.slice(),rangeCodePoint:cp.slice(),scope:restricted?'locator-only':'exact-span',fragmentSha256:await digestText(text),field,...(restricted?{storage:r.storage}:{})};
 }
@@ -70,6 +70,32 @@ async function exactAnchors(p,a,source){
  }
  return out;
 }
+async function exactDiagnostic(p,a,source){
+ const variants={'V3-question-spans':['entries','diagnosticQuestion'],'V3-quoted-author-spans':['excerpts','diagnosticAuthor'],'V3-author-and-restrictions':['excerpts','diagnosticAuthor'],'V3-sleep-exact-evidence':['entries','diagnosticSleep'],'V3-historical-qa-exact-pairs':['entries','diagnosticHistorical'],'V2-core-excerpts':['excerpts','diagnosticCore']};
+ const v=variants[p.version];
+ check(p.task==='DIAG-CHAT-ARCH-001'&&p.sourceStatus==='failed'&&source.summary.status==='failed'&&p.reviewOnly===true&&p.canonical===false&&p.importable===false&&v&&Array.isArray(p.errors)&&p.errors.length===0&&Array.isArray(p[v[0]])&&p[v[0]].length>0,'診斷精切文件格式或狀態不符');
+ const range=p.range;
+ if(range!==undefined){check(Array.isArray(range)&&range.length===2&&range.every(int)&&range[0]<=range[1],'診斷精切分片範圍不符');range.forEach(i=>inScope(source,i))}
+ const field=v[1],out=[],groups=new Map(),formal=p.formalCandidateGroups,boundary=p.boundaryGroups;
+ if(field==='diagnosticSleep')check(Array.isArray(formal)&&Array.isArray(boundary)&&formal.every(str)&&boundary.every(str)&&new Set([...formal,...boundary]).size===formal.length+boundary.length,'睡前題群組不符');
+ for(const r of p[v[0]]){
+  check(r&&typeof r==='object'&&(!range||(int(r.index)&&r.index>=range[0]&&r.index<=range[1])),'診斷精切引用超出分片');
+  check(!Object.hasOwn(r,'storage'),'診斷限制定位不得替換標記');
+  const restricted=r.restrictedReferenceOnly===true;
+  if(Object.hasOwn(r,'restrictedReferenceOnly'))check(restricted&&p.version==='V3-author-and-restrictions'&&!Object.hasOwn(r,'text'),'診斷限制定位格式不符');
+  const ref=await exactRef(source,restricted?{...r,storage:'診斷限制定位；不另複製正文'}:r,DIAG,field);
+  let section=NAMES[1],qualifier='歷史引文／作者歸屬依原清冊，非新問答',title='#'+r.index;
+  if(field==='diagnosticQuestion'){section=r.role==='assistant'?NAMES[3]:NAMES[4];qualifier='精切題目候選，非正式題數或完整問答鏈'}
+  else if(field==='diagnosticSleep'){check(str(r.group)&&str(r.kind)&&(formal.includes(r.group)||boundary.includes(r.group)),'睡前題引用未核定群組');section=NAMES[0];qualifier=formal.includes(r.group)?'正式睡前題候選之精切證據':'邊界候選之精切證據';title=r.group}
+  else if(field==='diagnosticHistorical'){check(str(r.group)&&str(r.kind)&&str(r.originalAuthor),'歷史問答證據缺少作者或群組');qualifier='歷史轉述問答，保留原作者及更正；不以搬運角色判定方向';title=r.group}
+  else if(field==='diagnosticCore'){section=sectionName(r.category);check(str(r.group),'核心精切群組不符');qualifier='核心精切證據，非全列窄切';title=r.group}
+  const grouped=['diagnosticSleep','diagnosticHistorical','diagnosticCore'].includes(field),key=section+'|'+title;
+  if(grouped){let g=groups.get(key);if(!g){g={section,title,refs:[],entries:[],qualifier};groups.set(key,g)}g.refs.push(ref);g.entries.push(r)}
+  else out.push(unit(a,section,title,[ref],r,qualifier));
+ }
+ for(const g of groups.values())out.push(unit(a,g.section,g.title,g.refs,{version:p.version,entries:g.entries,formalCandidateGroups:formal,boundaryGroups:boundary,notes:p.notes??p.note},g.qualifier));
+ return out;
+}
 function sectionName(n){if(n==='錨與支點')return NAMES[5];check(NAMES.includes(n),'未知閱讀分類');return n}
 function unit(a,section,title,refs,metadata,qualifier=''){
  check(NAMES.includes(section)&&Array.isArray(refs),'閱讀分類不符');
@@ -85,6 +111,7 @@ async function verifyFile(bytes,approval,source){
  check((a.adapter===ANCHOR?p.source?.sha256:p.sourceSha256)===source.summary.hash,'閱讀文件原件雜湊不符');
  if(a.adapter===ANCHOR){out.push(...await exactAnchors(p,a,source))}
  else if(a.adapter===QA){out.push(...await exactQuestions(p,a,source))}
+ else if(a.adapter===DIAG){out.push(...await exactDiagnostic(p,a,source))}
  else if(a.adapter==='integrated-rows'){
   check(p.format==='independent-chat-integrated-review'&&p.version===2&&p.status==='technical-reconciliation'&&Array.isArray(p.rows)&&p.sections?.canonical===false&&p.sections?.importable===false,'4o整合文件格式不符');
   verifyRange(source,p.range,p.rows);
@@ -124,12 +151,12 @@ async function resolve(source,ref){
  check(ref.sourceSha256===source.summary.hash&&ref.chatId===source.binding.chatId,'禁止跨原件定位');
  if(ref.scope==='exact-span'||ref.scope==='locator-only'){
   const row=inScope(source,ref.index),text=row.text.slice(...ref.rangeUtf16),restricted=ref.scope==='locator-only';
-  const v=await exactRef(source,{...ref,...(restricted?{storage:ref.storage}:{text})},['anchorEvidence','anchorPrimary'].includes(ref.field)?ANCHOR:QA,ref.field);
+  const v=await exactRef(source,{...ref,...(restricted?{storage:ref.storage}:{text})},['anchorEvidence','anchorPrimary'].includes(ref.field)?ANCHOR:typeof ref.field==='string'&&ref.field.startsWith('diagnostic')?DIAG:QA,ref.field);
   check(v.fragmentSha256===ref.fragmentSha256&&v.scope===ref.scope,'精切定位雜湊不符');
   return {index:row.index,role:row.role,id:row.id,text:restricted?null:text,locatorOnly:restricted,exactSpan:true,nonTextOmitted:row.nonTextOmitted,appCardObservation:row.appCardObservation}
  }
  check(ref.scope==='whole-visible-context','未知來源定位類別');
  return rowRef(source,{...ref,rangeCodePoint:ref.rangeCodePoint,rangeUtf16:ref.rangeUtf16},'integrated').then(()=>inScope(source,ref.index));
 }
-return Object.freeze({FORMAT,NAMES,TYPES,QA,ANCHOR,MAX,validateApproval,verifyFile,resolve});
+return Object.freeze({FORMAT,NAMES,TYPES,QA,ANCHOR,DIAG,MAX,validateApproval,verifyFile,resolve});
 });
