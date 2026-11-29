@@ -3030,7 +3030,7 @@ async function archiveScopedBulkAction(button){
 }
 function archiveScopedImportActive(d){return !!d&&d===archiveScopedImportDraft&&archiveScopedReadable()&&d.api===archiveScopedCanonical&&!$('scopedImportModal').classList.contains('hidden')}
 function archiveScopedImportReset(){
- $('scopedImportFile').value='';$('scopedImportPaste').value='';$('scopedImportApply').disabled=true;$('scopedImportStatus').textContent='請選擇或貼上 JSON，先檢查再確認。'
+ $('scopedImportFile').value='';$('scopedImportPaste').value='';$('scopedImportFile').disabled=false;$('scopedImportPaste').disabled=false;$('scopedImportCheck').disabled=false;$('scopedImportApply').disabled=true;$('scopedImportStatus').textContent='請選擇或貼上 JSON，先檢查再確認。'
 }
 function archiveScopedOpenImport(){archiveScopedImportDraft={api:archiveScopedGuard(),fileText:'',plan:null};archiveScopedImportReset();$('scopedImportModal').classList.remove('hidden')}
 function archiveScopedCloseImport(){archiveScopedImportDraft=null;archiveScopedImportReset();$('scopedImportModal').classList.add('hidden')}
