@@ -14,7 +14,7 @@ async function run(){
  running=true;paint('☁ 正在核對全館本機與雲端版本','working');
  try{
   const outcome=await navigator.locks.request('gal-archive-v6-direct-sync:'+s.uid,{mode:'exclusive',ifAvailable:true},async lock=>{
-   if(!lock)return null;const adapter=lib.createAdapter({db:firebase.firestore(),lease:s,currentUid:()=>firebase.auth().currentUser?.uid||null}),base=lib.baseline(localStorage,s.uid),canContinue=()=>active(s)&&enabled&&uiIdle();
+   if(!lock)return null;const adapter=lib.createAdapter({db:firebase.firestore(),documentId:firebase.firestore.FieldPath.documentId(),lease:s,currentUid:()=>firebase.auth().currentUser?.uid||null}),base=lib.baseline(localStorage,s.uid),canContinue=()=>active(s)&&enabled&&uiIdle();
    const items=await lib.inspect({lease:s,adapter,base,canContinue});return lib.apply({lease:s,adapter,base,items,confirmed:true,assertPreserves:ArchiveSyncFence.assertPreserves,canContinue})
   });
   if(!active(s))return;if(!outcome){paint('☁ 其他分頁同步中');return}
