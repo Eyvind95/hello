@@ -205,7 +205,60 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    if(!c.length){await lease.execute(zone,writes);guard();return {cycles:0,worlds:w.length}}
    const out=await lease.atomicUpdate(zone,c.map(v=>get('cycles',v.id)),prior=>({writes:[...writes,...c.map((v,i)=>put('cycles',merged(v,prior[i])))],result:{cycles:c.length,worlds:w.length}}));guard();return out.result;
   }
-  return Object.freeze({uid:lease.uid,guard,snapshot,operation,comparePut,updateCycle,importBatch});
+  // Lossless JSON subset: never normalize IDs/roles, strip metadata, or silently
+  // coerce a typed value. Non-JSON historical values require the binary backup.
+  const maxJsonChars=64*1024*1024;
+  function jsonExact(value){
+   let count=0;const seen=new Set();
+   function walk(v,depth){
+    check(depth<=128&&++count<=4000000,'正史 JSON 結構超限');
+    if(v===null||typeof v==='string'||typeof v==='boolean')return;
+    if(typeof v==='number'){check(Number.isFinite(v)&&!Object.is(v,-0),'正史含非無損 JSON 數值');return}
+    check(typeof v==='object'&&(Array.isArray(v)||Object.getPrototypeOf(v)===Object.prototype)&&!seen.has(v),'正史含循環、共享參照或非 JSON 型別，請使用二進位保全');
+    seen.add(v);
+    if(Array.isArray(v))check(Object.keys(v).length===v.length&&Object.keys(v).every((k,i)=>k===String(i)),'正史含稀疏陣列或非標準欄位');
+    for(const k of Object.keys(v))walk(v[k],depth+1)
+   }
+   walk(value,0);const out=JSON.stringify(value);check(out.length<=maxJsonChars,'正史 JSON 超過 64 MiB 字元上限，請使用分批二進位保全');return out
+  }
+  function inspectJson(text){
+   guard();check(typeof text==='string'&&text.length<=maxJsonChars,'正史 JSON 文字超限');
+   const p=JSON.parse(text.replace(/^\uFEFF/,''));check(p&&p.format==='gal-ai-archive'&&Number.isInteger(p.version)&&p.version>=1&&p.version<=8&&Array.isArray(p.cycles)&&(p.worlds===undefined||Array.isArray(p.worlds)),'不支援的正史 JSON 備份版本或格式');
+   const cycles=p.cycles,worlds=p.worlds||[],worldId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{2,128}$/.test(id);
+   check(cycles.length+worlds.length<=100000,'正史清冊超限');
+   for(const rows of [cycles,worlds])check(rows.every(v=>v&&Object.getPrototypeOf(v)===Object.prototype&&typeof v.id==='string'&&v.id.trim())&&new Set(rows.map(v=>v.id)).size===rows.length,'正史清冊有重複或無效 ID');
+   for(const w of worlds)check(worldId(w.id)&&typeof w.text==='string','世界觀 ID 或原文不符');
+   for(const c of cycles){
+    check(worldId(c.world)&&typeof c.title==='string'&&c.title.trim(),'輪迴世界觀或名稱不符');
+    for(const k of ['messages','events','pilotMessages','quizLogs','changeLogs','casinoLogs','realChatLogs','rejectedEvents']){
+     if(c[k]===undefined)continue;
+     check(Array.isArray(c[k])&&c[k].every(r=>r&&Object.getPrototypeOf(r)===Object.prototype&&typeof r.id==='string'&&r.id.trim()&&typeof r.text==='string')&&new Set(c[k].map(r=>r.id)).size===c[k].length,'正史訊息身分或文字不符：'+k)
+    }
+   }
+   jsonExact({cycles,worlds});return {cycles,worlds}
+  }
+  async function exportJson(){
+   const {cycles,worlds}=await snapshot();guard();
+   const text=jsonExact({format:'gal-ai-archive',version:8,exportedAt:new Date().toISOString(),worlds,cycles});
+   inspectJson(text);guard();return {text,cycles:cycles.length,worlds:worlds.length}
+  }
+  async function importJson(text,{dryRun=false}={}){
+   const {cycles,worlds}=inspectJson(text),rows=[...worlds.map(value=>({store:'worlds',value})),...cycles.map(value=>({store:'cycles',value}))];
+   if(!rows.length)return {cycles:0,worlds:0,added:0,unchanged:0,dryRun};
+   const reads=rows.map(({store,value})=>get(store,value.id));
+   const out=await lease.atomicUpdate(zone,reads,prior=>{
+    const writes=[];
+    rows.forEach(({store,value},i)=>{
+     const old=prior[i];
+     if(old!==undefined){check(jsonExact(old)===jsonExact(value),'相同 ID 的內容不同，整批停止，未覆寫');return}
+     writes.push({store,type:'add',value})
+    });
+    return {writes:dryRun?[]:writes,result:{cycles:cycles.length,worlds:worlds.length,added:dryRun?0:writes.length,plannedAdds:writes.length,unchanged:rows.length-writes.length,dryRun}}
+   });guard();
+   if(!dryRun){const saved=await lease.execute(zone,reads);guard();check(saved.every((v,i)=>v!==undefined&&jsonExact(v)===jsonExact(rows[i].value)),'正史匯入後回讀不符，請保留原件')}
+   return out.result
+  }
+  return Object.freeze({uid:lease.uid,guard,snapshot,operation,comparePut,updateCycle,importBatch,exportJson,importJson});
  }
 
  // Handover adapter: all changes derive counts from the current transaction, not a stale UI thread.
