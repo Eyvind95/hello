@@ -100,6 +100,22 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   check((await hand.snapshot('sentinel')).threads[0].fileCount===1,'rename lost count');
   uid='owner-B';const bHand=api.handovers(await lifecycle.observe(uid));check((await bHand.snapshot('sentinel')).entries.length===0,'B handover leak');await refuse(()=>hand.snapshot('sentinel'));await refuse(()=>hand.append('sentinel',th.id,[{...note,id:'late-A'}]));
   uid='owner-A';const restoredHand=api.handovers(await lifecycle.observe(uid));check((await restoredHand.snapshot('sentinel')).entries.length===4,'A handover lost');
+  // Separate synthetic deletion fixture: preserve legacy per-thread peer reviews.
+  {
+   const hd=restoredHand,thread={...th,id:'delete-fixture',title:'delete fixture'};
+   await hd.createThread(thread);await hd.append('sentinel',thread.id,[{...note,id:'delete-note',threadId:thread.id},{...note,id:'legacy-peer',threadId:thread.id,kind:'review',reviewer:'peer'}]);
+   const before=await hd.snapshot('sentinel'),row=before.threads.find(x=>x.id===thread.id),items=before.entries.filter(x=>x.threadId===thread.id);
+   await refuse(()=>hd.removeThread('other-world',row,items));await refuse(()=>hd.removeThread('sentinel',row,items.slice(1)));
+   await hd.removeEntry('sentinel',items.find(x=>x.id==='delete-note'));await refuse(()=>hd.removeEntry('sentinel',items.find(x=>x.id==='delete-note')));
+   await refuse(()=>hd.removeThread('sentinel',row,items));
+   const latest=await hd.snapshot('sentinel'),current=latest.threads.find(x=>x.id===thread.id),remaining=latest.entries.filter(x=>x.threadId===thread.id);
+   check(current.noteCount===0&&current.reviewCount===1,'delete counters');
+   const deleted=await hd.removeThread('sentinel',current,remaining),after=await hd.snapshot('sentinel');
+   check(deleted.preserved===1&&deleted.removed===0&&!after.threads.some(x=>x.id===thread.id)&&after.entries.some(x=>x.id==='legacy-peer'&&x.threadId===hd.sharedReviewId('sentinel')),'delete peer preservation');
+   check(after.deletes.some(x=>x.id==='thread:delete-fixture')&&after.deletes.some(x=>x.id==='entry:delete-note')&&!after.deletes.some(x=>x.id==='entry:legacy-peer'),'tombstone semantics');
+   await refuse(()=>hd.createThread(thread));
+   await refuse(()=>hd.removeThread('sentinel',current,remaining));
+  }
   // Explicit migration inventory counts only, does not create, upgrade, claim or read payloads.
   const invArgs={idb:{...idb,databases:()=>indexedDB.databases()},lease:lifecycle.capture(),expectedOwnerUid:'owner-A',confirm:'READ-ONLY-LEGACY-INVENTORY'};
   const beforeInventory=await indexedDB.databases();

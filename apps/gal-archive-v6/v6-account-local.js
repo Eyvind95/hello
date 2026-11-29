@@ -260,7 +260,34 @@ function create({idb,currentUid,onClear}){
     return {writes,result:{threads:batch.groups.length,reviews:addedReviews}}
    });guard();return out.result
   }
-  return Object.freeze({uid:lease.uid,guard,snapshot,createThread,append,addSharedReview,editThread,editReview,importNew,sharedReviewId:shared});
+
+  const del=(store,key)=>({store,type:'delete',key}),entryFields=['id','threadId','kind','name','mime','size','text','reviewer','subject','title','createdAt','updatedAt','order'];
+  function marker(kind,id,w){const now=new Date().toISOString();return {id:kind+':'+id,kind,targetId:id,worldId:w,deletedAt:now,updatedAt:now}}
+  // File bytes are immutable in the supported handover operations. Version and
+  // visible metadata CAS reject stale deletes; this is not adversarial DB integrity.
+  async function removeEntry(w,expected){
+   guard();worldId(w);const old=structuredClone(expected);validId(old.id);validId(old.threadId);
+   const out=await lease.atomicUpdate(zone,[get('entries',old.id),get('threads',old.threadId),all('entries'),get('deletes','entry:'+old.id),get('deletes','thread:'+old.threadId)],([e,t,rows,dead,deadThread])=>{
+    check(!dead&&!deadThread&&fieldsEqual(e,old,entryFields),'交接內容已變更或刪除，請重新載入');
+    check(t?.worldId===w||(old.kind==='review'&&old.threadId===shared(w)),'交接內容不屬目前世界觀');
+    const writes=[del('entries',e.id),add('deletes',marker('entry',e.id,w))];
+    if(t)writes.push(put('threads',counts({...t,updatedAt:stamp(t)},rows.filter(x=>x.id!==e.id))));
+    return {writes,result:e.id}
+   });guard();return out.result
+  }
+  async function removeThread(w,expected,expectedEntries){
+   guard();worldId(w);const old=structuredClone(expected),before=structuredClone(expectedEntries);validId(old.id);
+   check(old.worldId===w&&Array.isArray(before)&&before.every(e=>e.threadId===old.id)&&new Set(before.map(e=>e.id)).size===before.length,'交接刪除範圍不符');
+   const out=await lease.atomicUpdate(zone,[get('threads',old.id),all('entries'),all('deletes')],([t,allRows,deletes])=>{
+    const dead=new Set(deletes.map(e=>e.id));check(!dead.has('thread:'+old.id)&&fieldsEqual(t,old,['id','worldId','title','author','description','updatedAt']),'交接對話已變更，請重新載入');
+    const rows=allRows.filter(e=>e.threadId===t.id),byId=new Map(before.map(e=>[e.id,e]));
+    check(rows.length===before.length&&rows.every(e=>fieldsEqual(e,byId.get(e.id),entryFields)&&!dead.has('entry:'+e.id)),'交接附件已變更，拒絕刪除');
+    const writes=[del('threads',t.id),add('deletes',marker('thread',t.id,w))];let preserved=0,removed=0;
+    for(const e of rows){if(e.kind==='review'){writes.push(put('entries',{...e,threadId:shared(w),updatedAt:stamp(e)}));preserved++}else{writes.push(del('entries',e.id),add('deletes',marker('entry',e.id,w)));removed++}}
+    return {writes,result:{preserved,removed}}
+   });guard();return out.result
+  }
+  return Object.freeze({uid:lease.uid,guard,snapshot,createThread,append,addSharedReview,editThread,editReview,importNew,removeEntry,removeThread,sharedReviewId:shared});
  }
 
  // Read-only legacy inventory. Never called from login or the normal account UI.
