@@ -26,6 +26,13 @@ test('actual Chromium Heart six tabs and original locator, no DB or external net
   await page.locator('#tabs button[data-index="2"]').click();a.equal(await page.locator('#units article button').count(),2);
   await upload('files',f.docs[1]);await page.locator('#open').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('停止：'));a.equal(await page.locator('#units article').count(),0);
   await upload('files',f.docs[0]);await page.locator('#slot').selectOption(base.SLOTS[0]);await upload('raw',f.bytes[0]);await page.locator('#open').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('停止：'));a.equal(await page.locator('#units article').count(),0);
+  const s=JSON.parse(f.bytes[0]),question=s.rows[2],answer=s.rows[3],h=f.manifest.bindings[0].sha256;
+  const qa={format:'independent-chat-exact-question-index',version:2,canonical:false,importable:false,sourceSha256:h,range:[2,3],questionPairs:[{id:'q',direction:'user-to-GPT',question:{index:2,sourceId:question.id,role:question.role,text:'😀',rangeUtf16:[1,3],rangeCodePoint:[1,2],sourceTextSha256:hash(Buffer.from(question.text))},responses:[{index:3,sourceId:answer.id,role:answer.role,rangeUtf16:[0,answer.text.length],rangeCodePoint:[0,[...answer.text].length],sourceTextSha256:hash(Buffer.from(answer.text)),storage:'本批rows原文；私人敏感內容不另複製'}]}]};
+  const qb=buf(qa),ap={format:c.FORMAT,version:1,...flags,entries:[{slot:base.SLOTS[0],adapter:c.QA,filename:'qa.json',reviewId:'synthetic',bytes:qb.length,sha256:hash(qb),sourceSha256:h}]};
+  await upload('approval',buf(ap));await upload('files',qb);await page.locator('#open').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已核對 1 份'));
+  await page.locator('#tabs button[data-index="4"]').click();await page.locator('#units article button').first().click();await page.waitForFunction(()=>document.querySelector('#units .evidence-fragment pre')?.textContent==='😀');
+  await page.locator('#units article button').nth(1).click();await page.waitForFunction(()=>document.querySelector('#units .evidence-fragment pre')?.textContent.includes('僅核對'));
+  a.doesNotMatch(await page.locator('#units').textContent(),/GPT reply/);
   a.deepEqual(await page.evaluate(()=>indexedDB.databases()),[]);a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
