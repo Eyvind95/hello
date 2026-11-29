@@ -2800,7 +2800,7 @@ async function archiveScopedStart(){
   unsub=auth.onAuthStateChanged(user=>{
    if(dead)return;
    const uid=user?.uid||null;
-   if(pinned!==null&&pinned!==uid){dead=true;controller.dispose();login.disabled=true;logout.disabled=true;status.textContent='帳號已切換，正在重新載入隔離工作階段。';location.reload();return}
+   if(pinned!==null&&pinned!==uid){dead=true;controller.dispose();login.disabled=true;logout.disabled=true;status.textContent='帳號已切換，正在重新載入隔離工作階段。';setTimeout(()=>location.reload(),0);return}
    if(uid)pinned=uid;
    login.disabled=!!uid;logout.disabled=!uid;
    if(!uid)status.textContent='請先 Google 登入。未登入時不開啟任何正史資料庫。';

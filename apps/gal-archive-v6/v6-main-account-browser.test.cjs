@@ -43,7 +43,7 @@ test('actual main HTML: auth-first scoped read-only, fresh account empty, legacy
   a.ok((await page.evaluate(()=>__opens)).every(x=>x==='gal-archive-v6-account:owner-A:cycles'));
   // Change account in the same document, synchronous clear before reload.
   const nav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
-  const cleared=await page.evaluate(()=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0}).catch(()=>true);
+  const cleared=await page.evaluate(()=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0});
   a.equal(cleared,true);await nav;await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus').textContent.includes('owner-B'));
   a.doesNotMatch(await page.locator('body').innerText(),/A_PRIVATE|LEGACY_DO_NOT_READ/);a.equal(await page.locator('button[data-cycle]').count(),0);
   a.ok((await page.evaluate(()=>__opens)).every(x=>x==='gal-archive-v6-account:owner-B:cycles'));
