@@ -1,11 +1,11 @@
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./v6-core'):root.GalArchiveV6);if(typeof module==='object'&&module.exports)module.exports=api;else root.GalArchiveV6HeartEvidence=api})(globalThis,function(core){
 'use strict';
 const FORMAT='gal-archive-v6-heart-reading-approval',NAMES=Object.freeze(['睡前題','聊天','事件分類','他對我出的題與我的回答','我對他出的題與他的回答','錨相關獨立清冊']),TYPES=Object.freeze({'heart-original':'integrated-rows','heart-diagnostic':'diagnostic-sections','heart-newborn':'newborn-category'}),MAX=8*1024*1024;
-const QA='4o-exact-questions',ANCHOR='4o-anchor-topic',DIAG='diagnostic-exact-evidence';
+const QA='4o-exact-questions',ANCHOR='4o-anchor-topic',DIAG='diagnostic-exact-evidence',LINKED='diagnostic-linked-set';
 const check=(v,m)=>{if(!v)throw Error(m)},hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),str=x=>typeof x==='string'&&x.trim().length>0,int=x=>Number.isSafeInteger(x)&&x>=0;
 function validateApproval(m){
  check(m?.format===FORMAT&&m.version===1&&m.reviewOnly===true&&m.canonical===false&&m.importable===false&&Array.isArray(m.entries)&&m.entries.length>0&&m.entries.length<=1000,'不是私人閱讀核定清冊');
- const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&[QA,ANCHOR].includes(a.adapter))||(a.slot==='heart-diagnostic'&&a.adapter===DIAG))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&a.bytes<=MAX&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
+ const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&[QA,ANCHOR].includes(a.adapter))||(a.slot==='heart-diagnostic'&&[DIAG,LINKED].includes(a.adapter)))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&a.bytes<=MAX&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
  return m;
 }
 const digestText=t=>core.digest(new TextEncoder().encode(t));
@@ -112,6 +112,7 @@ async function verifyFile(bytes,approval,source){
  if(a.adapter===ANCHOR){out.push(...await exactAnchors(p,a,source))}
  else if(a.adapter===QA){out.push(...await exactQuestions(p,a,source))}
  else if(a.adapter===DIAG){out.push(...await exactDiagnostic(p,a,source))}
+ else if(a.adapter===LINKED){throw Error('診斷關聯證據須完整選取兩分片及時間線')}
  else if(a.adapter==='integrated-rows'){
   check(p.format==='independent-chat-integrated-review'&&p.version===2&&p.status==='technical-reconciliation'&&Array.isArray(p.rows)&&p.sections?.canonical===false&&p.sections?.importable===false,'4o整合文件格式不符');
   verifyRange(source,p.range,p.rows);
@@ -147,6 +148,49 @@ async function verifyFile(bytes,approval,source){
  }
  return {hash,slot:a.slot,adapter:a.adapter,units:out,reviewOnly:true,canonical:false,importable:false};
 }
+// All three files are authenticated before exposing any linked reading units.
+async function verifyLinkedSet(files,approval,source){
+ validateApproval(approval);
+ check(source?.binding?.slot==='heart-diagnostic'&&source.summary?.zone==='heart'&&source.summary.reviewOnly===true&&source.summary.importable===false&&source.summary.status==='failed'&&source.binding.start===2&&source.binding.end===533&&source.raw.rows.length===534,'診斷關聯原件範圍不符');
+ check(Array.isArray(files)&&files.length===3,'診斷關聯證據須完整選取兩分片及時間線');
+ const inputs=[],hashes=new Set();
+ for(const bytes of files){
+  check(bytes instanceof ArrayBuffer||ArrayBuffer.isView(bytes),'關聯文件須為位元組');
+  const b=bytes instanceof ArrayBuffer?new Uint8Array(bytes.slice(0)):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice();
+  check(b.length>0&&b.length<=MAX,'關聯文件大小超限');
+  const hash=await core.digest(b),a=approval.entries.find(e=>e.sha256===hash);
+  check(a&&a.adapter===LINKED&&a.slot===source.binding.slot&&a.sourceSha256===source.summary.hash&&a.bytes===b.length&&!hashes.has(hash),'關聯文件核定或重複不符');hashes.add(hash);
+  const p=core.parse(b);check(p.task==='DIAG-CHAT-ARCH-001'&&p.sourceSha256===source.summary.hash&&p.reviewOnly===true&&p.canonical===false&&p.importable===false,'關聯文件身分不符');inputs.push({a,p,hash});
+ }
+ const parts=inputs.filter(x=>x.p.version==='V3-linked-evidence-compact').sort((x,y)=>x.p.range?.[0]-y.p.range?.[0]),timeline=inputs.find(x=>x.p.version==='V3');
+ check(parts.length===2&&timeline,'關聯證據組件不齊');
+ const all=new Map(),out=[],ids=new Set();
+ const eq=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((x,i)=>x===b[i]);
+ const add=(a,section,title,refs,meta,qualifier)=>out.push(unit(a,section,title,refs,meta,qualifier));
+ for(const [i,{a,p}] of parts.entries()){
+  const range=i===0?[2,345]:[346,533];check(eq(p.range,range)&&p.sourceStatus==='failed'&&Array.isArray(p.evidenceTable),'關聯分片不符');verifyRange(source,p.range,p.evidenceTable);
+  const local=new Map();
+  for(const r of p.evidenceTable){const ref=await rowRef(source,r,'diag');check(!all.has(r.index),'關聯清冊重疊');if(r.index===490)ref.scope='whole-locator-only';local.set(r.index,ref);all.set(r.index,ref)}
+  const ext=p.externalReferences??[];check(Array.isArray(ext)&&ext.length===i,'跨分片宣告不符');
+  if(i===1){const e=ext[0];check(e.index===345&&e.evidenceFile==='GPT-Python-Output/'+parts[0].a.filename&&all.has(345),'跨分片證據未核定');local.set(345,all.get(345))}
+  const pick=xs=>{check(Array.isArray(xs)&&xs.length>0&&xs.every(j=>int(j)&&local.has(j))&&new Set(xs).size===xs.length,'關聯引用不在已核對清冊');return xs.map(j=>local.get(j))};
+  const unique=g=>{check(str(g.id)&&!ids.has(g.id),'關聯群組ID重複或缺失');ids.add(g.id)};
+  check(Array.isArray(p.questionChains)&&Array.isArray(p.annotations)&&Array.isArray(p.sleepCandidates)&&Array.isArray(p.sleepBoundaries)&&p.counts,'關聯群組格式不符');
+  let records=0;
+  for(const g of p.questionChains){
+   unique(g);check(['gpt-to-user','user-to-gpt','mixed'].includes(g.direction)&&['candidate','boundary-or-open','context-only'].includes(g.classification)&&Array.isArray(g.originalCandidateRecords)&&g.originalCandidateRecords.length>0,'問答鏈格式不符');
+   const refs=pick(g.sourceIndexes);for(const r of g.originalCandidateRecords){pick(r.sourceIndexes);check(r.sourceIndexes.every(j=>g.sourceIndexes.includes(j)),'原候選引用超出問答鏈');records++}
+   add(a,g.direction==='gpt-to-user'?NAMES[3]:g.direction==='user-to-gpt'?NAMES[4]:NAMES[1],g.id,refs,g,'候選問答鏈／'+g.classification+'；非正式題數，保留原狀態');
+  }
+  for(const g of p.annotations){unique(g);check(['corrections','events','anchorLinks'].includes(g.kind),'未知關聯註記');add(a,g.kind==='events'?NAMES[2]:g.kind==='anchorLinks'?NAMES[5]:NAMES[1],(g.kind==='corrections'?'更正候選｜':'')+g.id,pick(g.sourceIndexes),g,'歷史關聯註記／非精切或已裁定新事實')}
+  for(const g of p.sleepCandidates){unique(g);check(int(g.question)&&g.sourceIndexes.includes(g.question)&&eq(g.indexes,g.sourceIndexes),'睡前題關聯不符');add(a,NAMES[0],g.id,pick(g.sourceIndexes),g,'正式睡前題候選之上下文')}
+  for(const j of p.sleepBoundaries)add(a,NAMES[0],'邊界 #'+j,pick([j]),{index:j},'睡前邊界／非正式題');
+  check(p.counts.inputQRecords===records&&p.counts.linkedChains===p.questionChains.length&&p.counts.linkedContinuations===records-p.questionChains.length&&p.counts.annotations===p.annotations.length&&p.counts.sleep===p.sleepCandidates.length,'關聯統計不符');
+ }
+ const {a,p}=timeline;check(eq(p.range,[2,533])&&all.size===532&&Array.isArray(p.eventReadingPath)&&Array.isArray(p.anchorReadingPath),'歷史時間線範圍不符');
+ for(const [groups,section] of [[p.eventReadingPath,NAMES[2]],[p.anchorReadingPath,NAMES[5]]])for(const g of groups){unique(g);check(Array.isArray(g.indexes)&&g.indexes.length>0&&g.indexes.every(j=>int(j)&&all.has(j))&&new Set(g.indexes).size===g.indexes.length,'時間線引用未核定');add(a,section,g.id,g.indexes.map(j=>all.get(j)),{...g,limits:p.limits},'歷史閱讀路徑／非重建或新增史實')}
+ return {hashes:[...hashes],units:out,reviewOnly:true,canonical:false,importable:false};
+}
 async function resolve(source,ref){
  check(ref.sourceSha256===source.summary.hash&&ref.chatId===source.binding.chatId,'禁止跨原件定位');
  if(ref.scope==='exact-span'||ref.scope==='locator-only'){
@@ -155,8 +199,9 @@ async function resolve(source,ref){
   check(v.fragmentSha256===ref.fragmentSha256&&v.scope===ref.scope,'精切定位雜湊不符');
   return {index:row.index,role:row.role,id:row.id,text:restricted?null:text,locatorOnly:restricted,exactSpan:true,nonTextOmitted:row.nonTextOmitted,appCardObservation:row.appCardObservation}
  }
+ if(ref.scope==='whole-locator-only'){check(source.binding.slot==='heart-diagnostic'&&ref.index===490,'限制上下文定位不符');await rowRef(source,ref,'integrated');return {index:ref.index,id:ref.sourceId,role:ref.role,text:null,locatorOnly:true}}
  check(ref.scope==='whole-visible-context','未知來源定位類別');
  return rowRef(source,{...ref,rangeCodePoint:ref.rangeCodePoint,rangeUtf16:ref.rangeUtf16},'integrated').then(()=>inScope(source,ref.index));
 }
-return Object.freeze({FORMAT,NAMES,TYPES,QA,ANCHOR,DIAG,MAX,validateApproval,verifyFile,resolve});
+return Object.freeze({FORMAT,NAMES,TYPES,QA,ANCHOR,DIAG,LINKED,MAX,validateApproval,verifyFile,verifyLinkedSet,resolve});
 });
