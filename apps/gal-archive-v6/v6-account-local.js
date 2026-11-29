@@ -217,5 +217,44 @@ function create({idb,currentUid,onClear}){
   }
   return Object.freeze({uid:lease.uid,guard,snapshot,createThread,append,addSharedReview,sharedReviewId:shared});
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers});
+
+ // Read-only legacy inventory. Never called from login or the normal account UI.
+ // expectedOwnerUid is an externally verified migration authorization, NOT inferred ownership.
+ const legacySchemas=Object.freeze({
+  'gal-reincarnation-archive':Object.freeze({zone:'cycles',versions:[1,2]}),
+  'gal-archive-handovers-v1':Object.freeze({zone:'handovers',versions:[1,2,3]}),
+  'gal-archive-time-machine':Object.freeze({zone:'snapshots',versions:[1]}),
+  'gal-predecessor-chat-library-v1':Object.freeze({zone:'predecessor-raw',versions:[1]}),
+  'gal-archive-v6-heart-preview':Object.freeze({zone:'heart',versions:[1]}),
+  'gal-archive-v6-cycles-candidates':Object.freeze({zone:'cycle-candidates',versions:[1,2]}),
+  'gal-archive-v6-predecessor-candidates':Object.freeze({zone:'predecessor-candidates',versions:[1,2]}),
+  'gal-archive-v6-tributes':Object.freeze({zone:'tributes',versions:[1]}),
+  'gal-archive-v6-heart-tributes':Object.freeze({zone:'heart-tributes',versions:[1]})
+ });
+ async function inventoryLegacy({idb,lease,expectedOwnerUid,confirm}){
+  check(lease&&typeof lease.guard==='function'&&uidOk(expectedOwnerUid)&&lease.uid===expectedOwnerUid&&confirm==='READ-ONLY-LEGACY-INVENTORY','缺少外部核定的舊庫唯讀清冊授權');
+  const guard=()=>lease.guard();guard();check(idb&&typeof idb.databases==='function','此瀏覽器無法安全列舉舊庫；停止，不試開未知庫');
+  const known=await idb.databases();guard();const byName=new Map(known.map(x=>[x.name,x.version])),result=[];
+  for(const [dbName,rule] of Object.entries(legacySchemas)){
+   guard();if(!byName.has(dbName)){result.push({name:dbName,zone:rule.zone,state:'absent',stores:[]});continue}
+   const version=byName.get(dbName);
+   if(!rule.versions.includes(version)){result.push({name:dbName,zone:rule.zone,state:'unsupported-version',version,stores:[]});continue}
+   const item=await new Promise((resolve,reject)=>{
+    let stopped=false,reason;const q=idb.open(dbName);
+    q.onupgradeneeded=()=>{reason=Error('舊資料庫於列舉後消失或改變，拒絕建立');q.transaction.abort()};
+    q.onblocked=()=>{stopped=true;reject(Error('舊庫讀取受阻'))};
+    q.onerror=()=>reject(reason||q.error||Error('舊庫讀取失敗'));
+    q.onsuccess=()=>{const db=q.result;let tx;try{
+     guard();check(!stopped&&db.name===dbName&&db.version===version,'舊庫版本改變，停止');
+     const names=Array.from(db.objectStoreNames),expected=schemas[rule.zone];check(names.length&&names.every(n=>Object.hasOwn(expected,n)),'舊庫含未知資料表，停止');
+     tx=db.transaction(names,'readonly');const stores=[];
+     for(const n of names){const store=tx.objectStore(n);check(store.keyPath===expected[n]&&!store.autoIncrement,'舊庫索引結構不符');const row={name:n,keyPath:store.keyPath,count:null};stores.push(row);const req=store.count();req.onsuccess=()=>{try{guard();row.count=req.result}catch(e){reason=e;try{tx.abort()}catch(_){}}}}
+     tx.oncomplete=()=>{db.close();try{guard();resolve({name:dbName,zone:rule.zone,state:'inventoried',version,stores,missingStores:Object.keys(expected).filter(n=>!names.includes(n))})}catch(e){reject(e)}};
+     tx.onabort=()=>{db.close();reject(reason||tx.error||Error('舊庫唯讀交易中止'))};tx.onerror=()=>{};
+    }catch(e){try{tx?.abort()}catch(_){}db.close();reject(e)}}
+   });guard();result.push(item)
+  }
+  return {format:'gal-archive-v6-legacy-inventory',version:1,readOnly:true,ownershipProven:false,backupCreated:false,migrationAllowed:false,databases:result}
+ }
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy});
 });

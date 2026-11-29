@@ -91,6 +91,18 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   hs=await hand.snapshot('sentinel');check(hs.entries.length===4&&hs.threads[0].selfReviewCount===1,'handover shared/self count');
   uid='owner-B';const bHand=api.handovers(await lifecycle.observe(uid));check((await bHand.snapshot('sentinel')).entries.length===0,'B handover leak');await refuse(()=>hand.snapshot('sentinel'));await refuse(()=>hand.append('sentinel',th.id,[{...note,id:'late-A'}]));
   uid='owner-A';const restoredHand=api.handovers(await lifecycle.observe(uid));check((await restoredHand.snapshot('sentinel')).entries.length===4,'A handover lost');
+  // Explicit migration inventory counts only, does not create, upgrade, claim or read payloads.
+  const invArgs={idb,lease:lifecycle.capture(),expectedOwnerUid:'owner-A',confirm:'READ-ONLY-LEGACY-INVENTORY'};
+  const beforeInventory=await indexedDB.databases();
+  await refuse(()=>api.inventoryLegacy({...invArgs,expectedOwnerUid:'owner-B'}));
+  await refuse(()=>api.inventoryLegacy({...invArgs,confirm:''}));
+  const inventory=await api.inventoryLegacy(invArgs);
+  check(inventory.databases.length===9&&!inventory.backupCreated&&!inventory.ownershipProven&&!inventory.migrationAllowed,'inventory claimed ownership');
+  const legacyInfo=inventory.databases.find(x=>x.name==='gal-reincarnation-archive');
+  check(legacyInfo.state==='inventoried'&&legacyInfo.version===2&&legacyInfo.stores.find(x=>x.name==='cycles').count===1,'legacy count');
+  check(eq((await indexedDB.databases()).sort((a,b)=>a.name.localeCompare(b.name)),beforeInventory.sort((a,b)=>a.name.localeCompare(b.name))),'inventory created or upgraded DB');
+  uid='owner-B';await lifecycle.observe(uid);await refuse(()=>api.inventoryLegacy(invArgs));
+  uid='owner-A';await lifecycle.observe(uid);
   lifecycle.dispose();await refuse(()=>lifecycle.capture());check(errors.length===0,'unexpected lifecycle error');
   // Mismatched provider event and a render failure must both leave the view locked.
   const broken=api.createLifecycle({idb,currentUid:()=>uid,onClear:()=>view.replaceChildren(),onReady:()=>{view.textContent='partial';throw Error('synthetic render failure')},onError:e=>errors.push(String(e))});
