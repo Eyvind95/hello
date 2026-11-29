@@ -1,4 +1,5 @@
 (()=>{'use strict';
+if(typeof window!=='undefined'&&window.ArchiveScopedReadOnly)return;
 /* 正史版本時光機：只管理獨立 IndexedDB 快照，不修改正史或 Firebase。 */
 const DB_NAME='gal-archive-time-machine',STORE='snapshots';
 let storeDb=null,comparison=null,snapshots=[];

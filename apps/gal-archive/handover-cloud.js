@@ -1,5 +1,6 @@
 (()=>{
 'use strict';
+if(typeof window!=='undefined'&&window.ArchiveScopedReadOnly)return;
 /* Private Firestore handover sync. Canonical cycles remain owned by index.html.
  * Attachments are chunked Firestore Bytes (128 KiB) to avoid 1 MiB document limits.
  * Server-only reads and an explicit 'ready' manifest prevent half-uploaded files from being imported.

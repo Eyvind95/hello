@@ -1,6 +1,7 @@
 /* Archive automatic private sync: local-first, revision-aware, fail closed. */
 (()=>{
 'use strict';
+if(typeof window!=='undefined'&&window.ArchiveScopedReadOnly)return;
 const planner=globalThis.ArchiveAutoSyncCore;
 const app=globalThis.ArchiveAutoSyncBridge;
 if(!planner||!app)return;

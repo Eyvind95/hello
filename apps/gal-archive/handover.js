@@ -1,5 +1,6 @@
 (function(){
 'use strict';
+if(typeof window!=='undefined'&&window.ArchiveScopedReadOnly)return;
 /* Handover conversations are intentionally separate from canon cycles and Firebase sync.
    Files are stored as Blobs in IndexedDB; never embedded in public GitHub pages. */
 const DATABASE='gal-archive-handovers-v1',THREADS='threads',ENTRIES='entries',DELETES='deletes';
