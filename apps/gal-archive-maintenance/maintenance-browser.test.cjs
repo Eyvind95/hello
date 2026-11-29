@@ -60,3 +60,46 @@ test('actual maintenance page reads original same-origin IDB outside old worker,
   a.deepEqual(errors,[]);a.deepEqual(external,[]);await ctx.close()
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
+
+test('normal account audit UI counts 19 tables, clears on logout and returns to original owner without record writes',async()=>{
+ const allowed=new Set(['account-audit.html','account-audit.js','gallery-auth.js','v6-account-local.js','v6.css']);
+ const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname,n=p.slice(maintenance.length);
+ if(!p.startsWith(maintenance)||!allowed.has(n)){res.statusCode=404;return res.end('not found')}
+ res.setHeader('Content-Type',n.endsWith('.js')?'application/javascript':n.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(dir,n)))});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+ try{
+  browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext({acceptDownloads:true}),p=await ctx.newPage(),origin='http://127.0.0.1:'+server.address().port,errors=[];
+  p.on('pageerror',e=>errors.push(String(e)));await authTest.install(p,origin);
+  await p.goto(origin+maintenance+'account-audit.html');await p.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('未登入不開啟'));
+  a.equal(await p.locator('main').isVisible(),false);a.deepEqual(await p.evaluate(()=>indexedDB.databases()),[]);
+  // Seed only synthetic A rows through a test fixture, before opening normal lease.
+  const expected=await p.evaluate(async()=>{
+   const api=GalArchiveV6AccountLocal,c=api.create({idb:indexedDB,currentUid:()=> 'test-A',onClear:()=>{}}),t=c.select('test-A');
+   const values={cycles:{cycles:25,worlds:3},handovers:{threads:7,entries:16,deletes:1},snapshots:{snapshots:69}},tables=[];
+   for(const [zone,schema] of Object.entries(api.schemas)){
+    for(const [store,key] of Object.entries(schema)){
+     const n=values[zone]?.[store]||0;tables.push({table:zone+'/'+store,rows:n});
+     if(n)await c.execute(t,zone,Array.from({length:n},(_,i)=>({store,type:'add',value:{[key]:'row-'+i,text:'SYNTHETIC_PRIVATE_BODY'}})))
+    }
+   }
+   c.dispose();return tables
+  });
+  await p.addInitScript(()=>{
+   window.__auditOps=[];const tx=IDBDatabase.prototype.transaction;IDBDatabase.prototype.transaction=function(stores,mode,...rest){__auditOps.push({name:this.name,mode:mode||'readonly'});return tx.call(this,stores,mode,...rest)};
+   for(const method of ['add','put','delete','clear','get','getAll','getAllKeys']){
+    const original=IDBObjectStore.prototype[method];IDBObjectStore.prototype[method]=function(...args){throw Error('audit attempted '+method)}
+   }
+  });
+  await p.reload();await authTest.login(p,(await p.evaluate(()=>indexedDB.databases())).map(x=>x.name));await p.waitForFunction(()=>document.querySelector('#auditTotal')?.textContent==='121');
+  a.equal(await p.locator('#auditRows tr').count(),19);a.doesNotMatch(await p.locator('main').textContent(),/SYNTHETIC_PRIVATE_BODY/);
+  const readReceipt=async()=>{const download=p.waitForEvent('download');await p.locator('#auditDownload').click();return JSON.parse(fs.readFileSync(await (await download).path(),'utf8'))};
+  const first=await readReceipt();a.deepEqual(first.tables,expected);a.equal(first.recordsWritten,0);a.equal(first.contentVerified,false);a.doesNotMatch(JSON.stringify(first),/test-A|example.invalid|SYNTHETIC_PRIVATE_BODY|row-0/);
+  a.ok((await p.evaluate(()=>__auditOps)).every(x=>x.mode==='readonly'&&x.name.startsWith('gal-archive-v6-account:test-A:')));
+  const nav=p.waitForEvent('framenavigated',f=>f===p.mainFrame());await p.locator('#galleryLogout').click();await nav;
+  await p.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('未登入不開啟'));a.equal(await p.locator('main').isVisible(),false);a.equal(await p.locator('#auditRows tr').count(),0);a.equal(await p.locator('#auditDownload').isDisabled(),true);
+  await p.evaluate(()=>__galleryEmit('test-B'));await authTest.ready(p,'test-B');await p.waitForFunction(()=>document.querySelector('#auditTotal')?.textContent==='0');
+  const second=await readReceipt();a.equal(second.totalRows,0);a.ok(second.tables.every(x=>x.rows===0));a.ok((await p.evaluate(()=>__auditOps)).every(x=>x.mode==='readonly'&&x.name.startsWith('gal-archive-v6-account:test-B:')));
+  await authTest.switchTo(p,'test-A');await p.waitForFunction(()=>document.querySelector('#auditTotal')?.textContent==='121');a.deepEqual((await readReceipt()).tables,expected);
+  a.deepEqual(errors,[]);await ctx.close()
+ }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
+});
