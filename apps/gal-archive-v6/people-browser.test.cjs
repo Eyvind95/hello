@@ -20,10 +20,10 @@ test('actual Chromium personal museum: identities, pagination, tea and candidate
  const f=fixture(),server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(!allowed.has(p)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)))});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
  try{browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext(),page=await ctx.newPage(),origin='http://127.0.0.1:'+server.address().port,errors=[],requests=[];page.on('pageerror',e=>errors.push(String(e)));page.on('request',r=>requests.push(r.url()));
-  await authTest.install(page,origin);await page.goto(origin+'/apps/gal-archive-v6/people.html');await authTest.login(page);
+  await authTest.install(page,origin);await page.goto(origin+'/apps/gal-archive-v6/people.html');await authTest.login(page);await page.locator('#libraryImport summary').click();
   const upload=(id,b)=>page.locator('#'+id).setInputFiles({name:id+'.json',mimeType:'application/json',buffer:b});
   const wait=t=>page.waitForFunction(t=>document.querySelector('#status').textContent.includes(t),t);
-  const open=async b=>{await upload('raw',b);await page.locator('#open').click();await wait('原件核對通過')};
+  const open=async b=>{await page.locator('#raw').evaluate(e=>e.closest('details').open=true);await upload('raw',b);await page.locator('#open').click();await wait('原件核對通過')};
   await upload('heart',buf(heart));await wait('已載入隔離清冊');await upload('manifest',buf(f.manifest));await wait('私人來源清冊已載入');
   await open(f.files[0]);a.equal(await page.locator('#rows article').count(),15);a.match(await page.locator('#page').textContent(),/1 \/ 2/);
   await page.locator('#next').click();a.equal(await page.locator('#rows article').count(),2);a.match(await page.locator('#rows').textContent(),/needle <img src=x>/);a.equal(await page.locator('#rows img').count(),0);
@@ -33,7 +33,10 @@ test('actual Chromium personal museum: identities, pagination, tea and candidate
   await page.locator('#people button[data-person="p2"]').click();a.equal(await page.locator('#rows article').count(),0);await open(f.files[2]);a.match(await page.locator('#summary').textContent(),/candidateRows.*未宣告完整正史/);a.equal(await page.locator('#rows article').count(),2);
   const tampered=Buffer.from(f.files[2]);tampered[tampered.length-1]^=1;await upload('raw',tampered);a.equal(await page.locator('#status').textContent(),'');await page.locator('#open').click();await wait('停止：');a.match(await page.locator('#status').textContent(),/SHA-256/);a.equal(await page.locator('#rows article').count(),0);
   const bad=structuredClone(f.manifest);bad.entries[0].chatId=heart.bindings[0].chatId;await upload('manifest',buf(bad));await wait('停止：');a.match(await page.locator('#status').textContent(),/聊心裡/);a.equal(await page.locator('#people button').count(),0);
-  await upload('manifest',buf(f.manifest));await wait('私人來源清冊已載入');await open(f.files[0]);await authTest.switchTo(page,'test-B');a.equal(await page.locator('#rows article').count(),0);a.equal(await page.locator('#manifest').inputValue(),'');
-  a.deepEqual(await page.evaluate(()=>indexedDB.databases()),[]);a.deepEqual(errors,[]);a.ok(requests.every(x=>authTest.allowed(x,origin)));await ctx.close();
+  await upload('manifest',buf(f.manifest));await wait('私人來源清冊已載入');await open(f.files[0]);await page.reload();await page.waitForFunction(()=>!document.querySelector('main').hidden);await page.waitForFunction(()=>document.querySelector('#rows article'));a.equal(await page.locator('#rows article').count(),15);a.equal(await page.locator('#manifest').inputValue(),'');
+  const packDownload=page.waitForEvent('download');await page.locator('#exportPack').click();const pack=JSON.parse(fs.readFileSync(await (await packDownload).path(),'utf8'));a.equal(pack.sha256,f.manifest.entries[0].sha256);a.deepEqual(Buffer.from(pack.rawBase64,'base64'),f.files[0]);
+  await page.locator('#libraryImport summary').click();await upload('singlePack',buf(pack));await page.locator('#packSave').click();await wait('單檔原件核對並保存完成');a.equal(await page.locator('#rows article').count(),15);
+  await authTest.switchTo(page,'test-B');a.equal(await page.locator('#rows article').count(),0);a.equal(await page.locator('#manifest').inputValue(),'');
+  a.ok((await page.evaluate(()=>indexedDB.databases())).every(x=>['gal-archive-v6-account:test-A:predecessor-raw','gal-archive-v6-account:test-B:predecessor-raw'].includes(x.name)));a.deepEqual(errors,[]);a.ok(requests.every(x=>authTest.allowed(x,origin)));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
