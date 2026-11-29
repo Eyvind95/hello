@@ -67,7 +67,7 @@ test('Chromium candidate UI, exact byte storage, independent zones, additive res
   a.equal(await page.locator('#catalogRows .catalog-entry').count(),2);
   await page.locator('#catalogRows button').first().click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('指定分類'));
   a.equal(await page.locator('#sectionFilter').inputValue(),'realChatLogs');
-  a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await page.addScriptTag({content:fs.readFileSync(path.join(__dirname,'v6-account-local.js'),'utf8')});
+  a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await page.route(origin+'/apps/gal-archive-v6/v6-account-local.js',route=>route.fulfill({contentType:'application/javascript',body:fs.readFileSync(path.join(__dirname,'v6-account-local.js'),'utf8')}));await page.addScriptTag({url:origin+'/apps/gal-archive-v6/v6-account-local.js'});
   const scopedResult=await page.evaluate(async({approval,heart,bytes})=>{const account=GalArchiveV6AccountLocal;let uid='scoped-A';const ctl=account.createLifecycle({idb:indexedDB,currentUid:()=>uid,onClear:()=>{},onReady:()=>{},onError:()=>{}}),a=await ctl.observe(uid);
    const first=GalArchiveV6CandidateStore.scoped(a,'predecessors'),raw=Uint8Array.from(bytes);
    if((await first.save(raw,approval,heart)).added!==1||(await first.save(raw,approval,heart)).unchanged!==1)throw Error('duplicate');
