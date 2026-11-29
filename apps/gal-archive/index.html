@@ -356,7 +356,7 @@ function openPilotArchiveImport(record){
  const api=window.ArchivePilotImport;if(!api)return notify('副駕駛匯入模組尚未載入，請重新整理');
  if(document.getElementById('pilotArchiveImportDialog'))return;
  const dialog=document.createElement('dialog');dialog.id='pilotArchiveImportDialog';dialog.style.cssText='width:min(680px,94vw);max-height:85vh;overflow:auto;background:#202a41;color:#edf2ff;border:1px solid #64748b;border-radius:12px;padding:18px';
- dialog.innerHTML='<h2>前輩考古單檔匯入・自動定位輪迴</h2><p id="paiTarget"></p><p>選擇單一前輩考古匯入包，網站依世界觀、輪迴 ID、輪迴名稱自動找到目標；先核對來源與預覽，確認後備份安全合併。賭場、現實聊天及我拒絕的事件獨立保存；不改正史或已接事件。保留其他前輩、未綁定及舊來源資料。圖片仍僅有來源參照。</p><label>前輩考古單檔匯入包 JSON（或舊版整理 JSON）<input type="file" id="paiPack" accept=".json,application/json"></label><details><summary>舊版兩檔相容／複製輪迴綁定</summary><label>舊版整理檔才需另選原始聊天／離線整合候選／成功頂端補掃證據 JSON<input type="file" id="paiSource" accept=".json,application/json"></label><button class="btn" id="paiBinding">複製目前輪迴綁定</button></details><div class="actions"><button class="btn" id="paiPreview">核對來源與覆蓋預覽</button><button class="btn danger" id="paiApply" disabled>備份並安全合併</button><button class="btn" id="paiClose">關閉</button></div><pre id="paiStatus" style="white-space:pre-wrap;overflow-wrap:anywhere" role="status"></pre>';
+ dialog.innerHTML='<h2>前輩考古單檔匯入・自動定位輪迴</h2><p id="paiTarget"></p><p>選擇單一前輩考古匯入包，網站依世界觀、輪迴 ID、輪迴名稱自動找到目標；先核對來源與預覽，確認後備份安全合併。賭場、現實聊天及我拒絕的事件獨立保存；不改正史或已接事件。保留其他前輩、未綁定及舊來源資料。圖片仍僅有來源參照。</p><label>前輩考古單檔匯入包 JSON（或舊版整理 JSON）<input type="file" id="paiPack" accept=".json,application/json"></label><details id="paiV6Settings"><summary>V6 私人核定設定（新版單檔預覽）</summary><p>新版單檔內含原件及候選；另選獨立核定設定，避免由匯入檔自己核定自己。目前 V6 僅預覽，正式套用尚未開放。舊版匯入維持原操作。</p><label>私人核定設定 JSON<input type="file" id="paiV6Trust" accept=".json,application/json"></label></details><details><summary>舊版兩檔相容／複製輪迴綁定</summary><label>舊版整理檔才需另選原始聊天／離線整合候選／成功頂端補掃證據 JSON<input type="file" id="paiSource" accept=".json,application/json"></label><button class="btn" id="paiBinding">複製目前輪迴綁定</button></details><div class="actions"><button class="btn" id="paiPreview">核對來源與覆蓋預覽</button><button class="btn danger" id="paiApply" disabled>備份並安全合併</button><button class="btn" id="paiClose">關閉</button></div><pre id="paiStatus" style="white-space:pre-wrap;overflow-wrap:anywhere" role="status"></pre>';
  document.body.append(dialog);
  const get=id=>dialog.querySelector('#'+id),status=s=>get('paiStatus').textContent=s;
  get('paiTarget').textContent='目標：選擇檔案後自動定位';
@@ -364,12 +364,25 @@ function openPilotArchiveImport(record){
  const invalidate=()=>{preview=null;get('paiApply').disabled=true};
  const sameTarget=pack=>api.resolveTarget(records,pack);
  get('paiBinding').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(api.binding(current()||record||(()=>{throw Error('請先選一個輪迴以複製綁定')})()),null,2));status('已複製輪迴綁定')}catch(e){status(e.message)}};
+ get('paiV6Trust').onchange=()=>{invalidate();status('私人核定已變更，請重新預覽')};
  get('paiSource').onchange=()=>{invalidate();status('來源已變更，請重新預覽')};
  get('paiPack').onchange=()=>{invalidate();get('paiTarget').textContent='目標：正在核對';if(get('paiPack').files[0])get('paiPreview').click()};
- async function readFile(id){const f=get(id).files[0];if(!f||f.size>100*1024*1024)throw Error('請選擇不超過100 MiB 的 JSON');const bytes=await f.arrayBuffer();return {data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join(''),file:f}}
+ async function readFile(id,max=100*1024*1024){const f=get(id).files[0];if(!f||f.size>max)throw Error('請選擇有效 JSON，大小上限 '+(max/1048576)+' MiB');const bytes=await f.arrayBuffer();return {data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join(''),file:f}}
  function showCounts(p){const c=p.counts;const extra=Object.entries(c.extra||{}).map(([k,v])=>({casinoLogs:'賭場',realChatLogs:'現實聊天',rejectedEvents:'我拒絕的事件'}[k]+': '+v.before+' → '+v.after+' 則（新增 '+v.added+'）')).join('\n');return (extra?extra+'\n':'')+(p.sourceEvidence?.joined?'頂端補掃整合候選 '+p.sourceCount+' 個顯示單元（局部取證 '+p.sourceEvidence.localCount+' 筆；隔離複合 '+p.sourceEvidence.isolated+' 筆）\n非正式完整正史；原始檔 SHA-256 不變，僅核對內部拼接證據，底本仍須獨立驗證。\n':'來源 '+p.sourceCount+' 則（'+p.sourceStatus+'）')+'\n副駕駛聊天：'+c.pilotBefore+' → '+c.pilotAfter+' 則\n10題：'+c.quizBefore+' → '+c.quizAfter+' 則\n彩蛋：'+c.eggsBefore+' → '+c.eggsAfter+' 字（'+c.eggCount+' 項）\n附件參照 '+p.attachments+' 個；不代表已取得圖片原檔。\n保留舊副駕駛 '+p.merge.pilot.preserved+' 則，新增 '+p.merge.pilot.added+' 則；10題保留 '+p.merge.quiz.preserved+' 則，新增 '+p.merge.quiz.added+' 則。'+(p.merge.quizMissing?'\n未找到10題：原紀錄不動。':'')+'\n未綁定舊紀錄不刪除，可能重複；請核對後合併。'+((p.merge.pilot.retainedEarlierDigest+p.merge.quiz.retainedEarlierDigest)>0?'\n舊版雜湊相異但來源、角色、管理者與正文完全相同：副駕駛 '+p.merge.pilot.retainedEarlierDigest+' 則、10題 '+p.merge.quiz.retainedEarlierDigest+' 則；原紀錄與舊來源資訊原樣保留，不覆寫。':'')+''}
  get('paiPreview').onclick=async()=>{if(busy)return;busy=true;invalidate();try{
-  const b=await readFile('paiPack');let a,pack;
+  const b=await readFile('paiPack',256*1024*1024);let a,pack;
+  const v6=window.GalArchiveV6CycleBridge;
+  if(b.data.format==='gal-archive-v6-cycle-review-bundle'){
+   if(!v6)throw Error('V6 核對模組尚未載入');
+   if(!get('paiV6Trust').files.length){get('paiV6Settings').open=true;throw Error('請先選擇獨立私人核定設定，再按核對預覽')}
+   const trust=await readFile('paiV6Trust',8*1024*1024),snapshot=JSON.stringify(records),p=await v6.previewBundle({records,bundle:b.data,trust:trust.data});
+   if(get('paiPack').files[0]!==b.file||get('paiV6Trust').files[0]!==trust.file||JSON.stringify(records)!==snapshot)throw Error('檔案或輪迴資料已變更，請重新核對');
+   const labels={pilotMessages:'副駕駛聊天',quizLogs:'10題',casinoLogs:'賭場',realChatLogs:'現實聊天',rejectedEvents:'我拒絕的事件',easterEggs:'這輪彩蛋'};
+   get('paiTarget').textContent='自動定位 '+p.changes.length+' 個既有輪迴';
+   status('V6 原件與核定候選通過・僅預覽，尚未寫入。\\n'+p.changes.map(x=>x.target.cycleTitle+'｜'+x.target.worldKey+'\\n'+Object.entries(x.counts).map(([k,c])=>labels[k]+'：新增 '+c.added+'，相同 '+c.unchanged+(k==='easterEggs'?' 項研究群組':' 則')).join('\\n')).join('\\n\\n')+'\\n\\n完整對話、開場、事件及其他欄位不變。正式套用尚未開放。');
+   return;
+  }
+  if(b.file.size>100*1024*1024)throw Error('舊版匯入包超過100 MiB');
   if(b.data.format===api.BUNDLE){const q=api.unpack(b.data),bytes=new TextEncoder().encode(q.sourceText);const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');a={data:q.source,sha,file:null};pack=q.pack}
   else{a=await readFile('paiSource');pack=b.data}
   const r=sameTarget(pack),p=api.plan(r,a.data,pack,a.sha);
@@ -2752,7 +2765,7 @@ $('downloadSite').onclick=async()=>{
  // Include independent JS features in the standalone HTML download.
  try{
   const page=document.documentElement.cloneNode(true);
-  for(const selector of ['#tmModal','#handoverModal','#archiveObservatoryModal'])page.querySelector(selector)?.remove();
+  for(const selector of ['#tmModal','#handoverModal','#archiveObservatoryModal','#pilotArchiveImportDialog'])page.querySelector(selector)?.remove();
   for(const id of ['worlds','cycles','handoverThreads','content']){
    const host=page.querySelector('#'+id);
    if(host)host.replaceChildren();
@@ -2762,7 +2775,7 @@ $('downloadSite').onclick=async()=>{
   if(page.querySelector('#archiveReplayStatus'))page.querySelector('#archiveReplayStatus').textContent='尚未選擇檔案。';
   let html='<!DOCTYPE html>\n'+page.outerHTML;
   const closing='</scr'+'ipt>';
-  for(const asset of ['archive-pilot-import.js?v=5','chrome-extension/gal-core.js?v=0.10.108','chrome-extension/gal-format-evidence.js?v=0.10.108','archive-replay.js?v=12','archive-reconcile.js?v=1','time-machine.js?v=2','handover.js?v=9','handover-cloud.js?v=3','complete-backup.js?v=2','archive-reading-export.js?v=2','archive-observatory-core.js?v=2','archive-observatory.js?v=2','archive-auto-sync-core.js?v=1','archive-auto-sync.js?v=2']){
+  for(const asset of ['chrome-extension/predecessor-chat-core.js?v=2','../gal-archive-v6/v6-core.js','../gal-archive-v6/candidate-core.js','../gal-archive-v6/v6-cycle-bridge.js','archive-pilot-import.js?v=5','chrome-extension/gal-core.js?v=0.10.108','chrome-extension/gal-format-evidence.js?v=0.10.108','archive-replay.js?v=12','archive-reconcile.js?v=1','time-machine.js?v=2','handover.js?v=9','handover-cloud.js?v=3','complete-backup.js?v=2','archive-reading-export.js?v=2','archive-observatory-core.js?v=2','archive-observatory.js?v=2','archive-auto-sync-core.js?v=1','archive-auto-sync.js?v=2']){
    const response=await fetch(new URL('./'+asset,location.href),{cache:'no-store'});
    if(!response.ok)throw Error('程式讀取失敗：'+asset+'，HTTP '+response.status);
    const script=await response.text();
@@ -5235,5 +5248,5 @@ window.ArchiveAutoSyncBridge={
     window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(err=>console.warn('檔案館離線功能無法註冊：',err)));
   }
 })();
-</script><script src="./archive-pilot-import.js?v=5"></script><script src="./chrome-extension/gal-core.js?v=0.10.108"></script><script src="./chrome-extension/gal-format-evidence.js?v=0.10.108"></script><script src="./archive-replay.js?v=12"></script><script src="./archive-reconcile.js?v=1"></script><script src="./time-machine.js?v=2"></script><script src="./handover.js?v=9"></script><script src="./handover-cloud.js?v=3"></script><script src="./complete-backup.js?v=2"></script><script src="./archive-reading-export.js?v=2"></script><script src="./archive-observatory-core.js?v=2"></script><script src="./archive-observatory.js?v=2"></script><script src="./archive-auto-sync-core.js?v=1"></script><script src="./archive-auto-sync.js?v=2"></script>
+</script><script src="./chrome-extension/predecessor-chat-core.js?v=2"></script><script src="./../gal-archive-v6/v6-core.js"></script><script src="./../gal-archive-v6/candidate-core.js"></script><script src="./../gal-archive-v6/v6-cycle-bridge.js"></script><script src="./archive-pilot-import.js?v=5"></script><script src="./chrome-extension/gal-core.js?v=0.10.108"></script><script src="./chrome-extension/gal-format-evidence.js?v=0.10.108"></script><script src="./archive-replay.js?v=12"></script><script src="./archive-reconcile.js?v=1"></script><script src="./time-machine.js?v=2"></script><script src="./handover.js?v=9"></script><script src="./handover-cloud.js?v=3"></script><script src="./complete-backup.js?v=2"></script><script src="./archive-reading-export.js?v=2"></script><script src="./archive-observatory-core.js?v=2"></script><script src="./archive-observatory.js?v=2"></script><script src="./archive-auto-sync-core.js?v=1"></script><script src="./archive-auto-sync.js?v=2"></script>
 </body></html>
