@@ -38,6 +38,16 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.match(await page.title(),/V6\.0\.0/);a.match(await page.locator('h1').innerText(),/V6\.0\.0/);
   a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
   a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/雲端同步與離線館藏尚未開放/);
+  // Actual click navigation, not just visible anchors. Auth must persist across galleries.
+  for(const [href,dest] of [['../gal-archive-v6/people.html','/apps/gal-archive-v6/people.html'],['../gal-archive-v6/index.html','/apps/gal-archive-v6/index.html'],['../gal-archive-v6/acknowledgements.html','/apps/gal-archive-v6/acknowledgements.html']]){
+   const link=page.locator('a[data-v6-nav][href="'+href+'"]');a.equal(await link.isVisible(),true);
+   await Promise.all([page.waitForURL(base+dest),link.click()]);
+   if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
+   else a.match(await page.locator('h1').innerText(),/特別感謝/);
+   await page.goto(url);await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
+  }
+  // An arbitrary target must not be enabled simply by adding the navigation attribute.
+  a.equal(await page.evaluate(()=>{const link=document.createElement('a');link.dataset.v6Nav='';link.href='https://example.invalid/';document.querySelector('.app').append(link);const allowed=link.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));link.remove();return allowed}),false);
   a.match(await page.locator('#cycles').innerText(),/A_PRIVATE_TITLE/);
   a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);
   await page.locator('button[data-tab="opening"]').click();a.equal(await page.locator('#docEditor').inputValue(),'A_PRIVATE_OPENING');
