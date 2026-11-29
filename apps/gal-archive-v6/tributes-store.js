@@ -43,7 +43,7 @@ function mountReader(link,zone,getLease){
   if(!panel.hidden){reset(subject,subjects);return}
   const name=subject,names=[...subjects],e=++epoch;panel.hidden=false;link.setAttribute('aria-current','true');
   const title=el('h3',name+'・評語與感言'),status=el('p','正在讀取本帳號已保存文章…'),list=el('div'),article=el('article'),close=el('button','關閉評語與感言'),central=el('a','開啟主館評語與感言');
-  close.type='button';close.onclick=()=>reset(subject);central.href='./tributes.html?zone=all';panel.replaceChildren(title,status,list,article,close,doc.createTextNode('　'),central);
+  close.type='button';close.onclick=()=>reset(subject,subjects);central.href='./tributes.html?zone=all';panel.replaceChildren(title,status,list,article,close,doc.createTextNode('　'),central);
   try{const db=scoped(lease,zone),rows=(await db.list()).filter(r=>names.includes(r.subject)).sort((a,b)=>a.scope.localeCompare(b.scope)||a.author.localeCompare(b.author,'zh-Hant')||b.revision-a.revision);
    if(!valid(e,lease))return;status.textContent=rows.length?'已收錄 '+rows.length+' 個文章版本，與主館共用資料':'尚未收錄此人物的投稿；請由主館一次匯入，不需在這裡重複匯入。';
    let selection=0;
