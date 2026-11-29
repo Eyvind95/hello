@@ -135,6 +135,21 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverStorageStatus')?.textContent.includes('匯入停止'));
   const afterRejected=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));
   a.equal(afterRejected.threads.length,2);a.equal(afterRejected.entries.filter(e=>e.kind==='file').length,2);
+  // Delete only the imported synthetic duplicate, not the original.
+  const originalId=edited.threads[0].id,duplicateId=imported.threads.find(x=>x.id!==originalId).id;
+  await page.locator('[data-handover-id="'+duplicateId+'"]').click();await page.waitForFunction(()=>document.querySelector('#handoverEntries')?.textContent.includes('a.txt'));
+  page.once('dialog',dialog=>dialog.dismiss());await page.locator('[data-ha-action="delete-thread"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy());
+  a.equal((await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'))).threads.length,2);
+  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-ha-action="delete-entry"]').filter({hasText:'刪除此備註'}).click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&!document.querySelector('#handoverEntries')?.textContent.includes('A_HANDOVER_NOTE'));
+  const afterNote=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterNote.threads.find(x=>x.id===duplicateId).noteCount,0);
+  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-ha-action="delete-thread"]').click();await page.waitForFunction(id=>!ArchiveHandover.isBusy()&&!document.querySelector('[data-handover-id="'+id+'"]'),duplicateId);
+  const afterDelete=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));a.equal(afterDelete.threads.length,1);a.equal(afterDelete.threads[0].id,originalId);a.equal(afterDelete.entries.filter(e=>e.kind==='review').length,1);a.ok(afterDelete.deletes.some(e=>e.id==='thread:'+duplicateId));
+  await page.locator('[data-handover-id="'+originalId+'"]').click();await page.waitForFunction(()=>document.querySelector('#handoverFiles')&&!ArchiveHandover.isBusy());
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=','base64');
+  await page.locator('#handoverFiles').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await page.locator('[data-ha-action="upload"]').click();await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverEntries')?.textContent.includes('fixture.png'));
+  await page.locator('[data-ha-action="preview"]').click();await page.waitForFunction(()=>document.querySelector('#handoverPreview img')?.naturalWidth===1);
+  await page.locator('#handoverPreviewClose').click();a.equal(await page.locator('#handoverPreview').count(),0);
+  await page.locator('[data-ha-action="back"]').click();
   // Restore the original visible record before switching.
   await page.locator('button[data-world="sentinel"]').click();
   // Change account in the same document, synchronous clear before reload.
