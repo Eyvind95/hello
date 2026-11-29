@@ -59,8 +59,9 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   await refuse(()=>c.execute(v,'unknown',[{store:'cycles',type:'all'}]));c.dispose();await refuse(()=>c.execute(v,'cycles',[{store:'cycles',type:'all'}]));
   // Auth lifecycle and immutable canonical lease. No initial auth means no store read.
   uid=null;let ready=[],errors=[],openedAt=opened.length;
+  view.textContent='previous session';
   const lifecycle=api.createLifecycle({idb,currentUid:()=>uid,onClear:()=>{view.replaceChildren()},onReady:(handle,data)=>{ready.push(handle.uid);view.textContent=data.cycles.map(x=>x.text).join(',')},onError:e=>errors.push(String(e))});
-  await refuse(()=>lifecycle.capture());check(opened.length===openedAt,'auth pending opened a store');
+  await refuse(()=>lifecycle.capture());check(opened.length===openedAt&&view.textContent==='','auth pending opened a store or exposed old view');
   uid='owner-A';const la=await lifecycle.observe(uid),ca=api.canonical(la,{mergeCycle:(next,prior)=>{if(prior?.extra)next.extra=prior.extra}});
   check(view.textContent==='A-cycles','A startup');check(await lifecycle.observe(uid)===la,'duplicate auth notification replaced lease');
   await ca.operation('readwrite',{type:'put',item:{id:'same',text:'A-edited'}});
@@ -77,6 +78,10 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   uid='new-owner';const fresh=await lifecycle.observe(uid),cf=api.canonical(fresh,{mergeCycle:()=>{}});const empty=await cf.snapshot();check(!empty.cycles.length&&!empty.worlds.length,'new account not empty');
   lifecycle.lock();await refuse(()=>cf.snapshot());check(view.textContent==='','lock leaked');uid='owner-A';const finalLease=await lifecycle.observe(uid);check((await api.canonical(finalLease,{mergeCycle:()=>{}}).snapshot()).cycles.some(x=>x.text==='A-final'),'A history lost');
   lifecycle.dispose();await refuse(()=>lifecycle.capture());check(errors.length===0,'unexpected lifecycle error');
+  // Mismatched provider event and a render failure must both leave the view locked.
+  const broken=api.createLifecycle({idb,currentUid:()=>uid,onClear:()=>view.replaceChildren(),onReady:()=>{view.textContent='partial';throw Error('synthetic render failure')},onError:e=>errors.push(String(e))});
+  await refuse(()=>broken.observe('owner-B'));check(view.textContent==='','mismatched auth exposed view');await refuse(()=>broken.capture());
+  await refuse(()=>broken.observe(uid));check(view.textContent===''&&errors.length===2,'failed render did not lock');await refuse(()=>broken.capture());broken.dispose();
 return {zones,legacyPreserved:true,clears,uniqueNames:new Set(opened).size};
  });a.equal(result.zones,9);a.equal(result.legacyPreserved,true);a.ok(result.clears>=7);a.ok(result.uniqueNames>=18);a.deepEqual(errors,[]);await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}

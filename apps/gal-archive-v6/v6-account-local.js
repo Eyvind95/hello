@@ -99,6 +99,8 @@ function create({idb,currentUid,onClear}){
   check([currentUid,onClear,onReady,onError].every(x=>typeof x==='function'),'登入生命週期介面不完整');
   let active=null,disposed=false,revision=0;
   const storage=create({idb,currentUid,onClear:()=>{active=null;revision++;onClear()}});
+  // Hide any pre-existing content even before the first auth notification.
+  onClear();
   function lease(token,uid){
    const guard=()=>storage.assertActive(token);
    return Object.freeze({uid,guard,
@@ -155,7 +157,7 @@ function create({idb,currentUid,onClear}){
   async function comparePut(store,value,expected){
    guard();storeOk(store);const item=copy(value),before=JSON.stringify(expected);
    const out=await lease.atomicUpdate(zone,[get(store,item.id)],([latest])=>{
-    check(JSON.stringify(latest)===before,'ARCHIVE_SYNC_SNAPSHOT_CONFLICT: 資料庫版本已變更，未覆蓋');
+    if(JSON.stringify(latest)!==before)throw Object.assign(Error('資料庫版本已變更，未覆蓋'),{code:'ARCHIVE_SYNC_SNAPSHOT_CONFLICT'});
     return {writes:[put(store,item)],result:item.id}
    });guard();return out.result;
   }
