@@ -20,9 +20,9 @@ test('ZIP UTF-8 filenames, CRC32, central directory and exact content',async()=>
  a.equal(b.readUInt32LE(at),0x02014b50);a.equal(b.readUInt32LE(b.length-22),0x06054b50);a.equal(b.readUInt16LE(b.length-12),files.size);a.equal(b.readUInt32LE(b.length-6),at);
  a.equal(c.crc32(Buffer.from('123456789')),0xcbf43926);
 });
-test('website entry, standalone HTML and PWA include reading exporter',()=>{
+test('website and legacy standalone include reading exporter, V6 transition does not replay cached exporter',()=>{
  const html=fs.readFileSync(p.join(__dirname,'index.html'),'utf8'),sw=fs.readFileSync(p.join(__dirname,'sw.js'),'utf8');
- a.match(html,/id="readingZipBtn"/);a.match(html,/ArchiveReadingExport\.plan\(cycles,WORLDS\)/);a.match(html,/downloadReadingZip\(records,/);a.match(html,/downloadReadingZip\(\[r\],b\)/);a.match(html,/ArchiveReadingExport\.cycleReadingName/);a.ok(html.includes("'archive-reading-export.js?v=2'"));a.ok(sw.includes('archive-reading-export.js?v=2'));const version=html.match(/<title>輪迴檔案館 (V\d+\.\d+)/)?.[1],manifest=JSON.parse(fs.readFileSync(p.join(__dirname,'chrome-extension/manifest.json'),'utf8'));a.ok(version);a.ok(html.includes('<h1>輪迴檔案館 '+version+'</h1>'));a.ok(html.includes('gal-archive-chrome-v'+manifest.version+'.zip'));
+ a.match(html,/id="readingZipBtn"/);a.match(html,/ArchiveReadingExport\.plan\(cycles,WORLDS\)/);a.match(html,/downloadReadingZip\(records,/);a.match(html,/downloadReadingZip\(\[r\],b\)/);a.match(html,/ArchiveReadingExport\.cycleReadingName/);a.ok(html.includes("'archive-reading-export.js?v=2'"));a.match(sw,/gal-archive-v6-online-transition-1/);a.match(sw,/cache:'no-store'/);a.doesNotMatch(sw,/caches\.match|cache\.put|\.addAll\(/);const version=html.match(/<title>輪迴檔案館 (V\d+\.\d+)/)?.[1],manifest=JSON.parse(fs.readFileSync(p.join(__dirname,'chrome-extension/manifest.json'),'utf8'));a.ok(version);a.ok(html.includes('<h1>輪迴檔案館 '+version+'</h1>'));a.ok(html.includes('gal-archive-chrome-v'+manifest.version+'.zip'));
 });
 
 test('three known world names and identical cycle titles remain separated',()=>{
