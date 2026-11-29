@@ -15,7 +15,7 @@ function fixture(){
  }
  const manifest={format:c.FORMAT,version:1,...flags,people,entries};c.validate(manifest,heart);return{manifest,files};
 }
-const allowed=new Set(['library-import.js','live-library.js','candidate-core.js','v6-cycle-bridge.js'].map(x=>'/apps/gal-archive-v6/'+x).concat(['/apps/gal-archive/archive-pilot-import.js','/apps/gal-archive-v6/gallery-auth.js','/apps/gal-archive-v6/v6-account-local.js','/apps/gal-archive-v6/people.html','/apps/gal-archive-v6/v6.css','/apps/gal-archive-v6/v6-core.js','/apps/gal-archive-v6/people-core.js','/apps/gal-archive-v6/people-ui.js','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']));
+const allowed=new Set(['tributes-core.js','tributes-store.js','library-import.js','live-library.js','candidate-core.js','v6-cycle-bridge.js'].map(x=>'/apps/gal-archive-v6/'+x).concat(['/apps/gal-archive/archive-pilot-import.js','/apps/gal-archive-v6/gallery-auth.js','/apps/gal-archive-v6/v6-account-local.js','/apps/gal-archive-v6/people.html','/apps/gal-archive-v6/v6.css','/apps/gal-archive-v6/v6-core.js','/apps/gal-archive-v6/people-core.js','/apps/gal-archive-v6/people-ui.js','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']));
 test('actual Chromium personal museum: identities, pagination, tea and candidate scope, fail closed',async()=>{
  const f=fixture(),server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(!allowed.has(p)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)))});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
