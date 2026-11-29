@@ -239,7 +239,28 @@ function create({idb,currentUid,onClear}){
     const writes=[put('entries',next)];if(thread)writes.push(put('threads',{...thread,updatedAt:stamp(thread)}));return {writes,result:next}
    });guard();return out.result
   }
-  return Object.freeze({uid:lease.uid,guard,snapshot,createThread,append,addSharedReview,editThread,editReview,sharedReviewId:shared});
+
+  async function importNew(w,groups,reviews){
+   guard();worldId(w);const batch=structuredClone({groups,reviews});check(Array.isArray(batch.groups)&&batch.groups.length<=200&&Array.isArray(batch.reviews)&&batch.reviews.length<=2000,'交接備份清冊不符');
+   const threadIds=new Set(),entryIds=new Set();let total=0;
+   const register=e=>{check(!entryIds.has(e.id),'備份附件身分重複');entryIds.add(e.id);if(e.kind==='file')total+=e.size;check(entryIds.size<=10000&&total<=150*1024*1024,'備份總量超限')};
+   for(const {thread:t,entries} of batch.groups){
+    validId(t.id);check(t.worldId===w&&!t.id.startsWith('__gal-handover-shared-reviews__:')&&!threadIds.has(t.id)&&typeof t.title==='string'&&t.title.trim()&&t.title.length<=180&&Array.isArray(entries)&&entries.length<=2000,'備份對話不符');threadIds.add(t.id);
+    for(const e of entries){validEntry(e,t.id);check(e.kind!=='review','共用評語須獨立保存');register(e)}counts(t,entries)
+   }
+   for(const e of batch.reviews){validEntry(e,shared(w));check(e.kind==='review','共用評語類型不符');register(e)}
+   const sig=e=>JSON.stringify([e.reviewer||'',e.subject||'',e.title||'',e.text||'']);
+   const out=await lease.atomicUpdate(zone,[all('threads'),all('entries'),all('deletes')],([threads,entries,deletes])=>{
+    const dead=new Set(deletes.map(e=>e.id)),tids=new Set(threads.map(t=>t.id)),eids=new Set(entries.map(e=>e.id));
+    check([...threadIds].every(id=>!tids.has(id)&&!dead.has('thread:'+id))&&[...entryIds].every(id=>!eids.has(id)&&!dead.has('entry:'+id)),'備份身分衝突，整批中止');
+    const allowed=new Set(threads.filter(t=>t.worldId===w).map(t=>t.id));allowed.add(shared(w));
+    const known=new Set(entries.filter(e=>e.kind==='review'&&allowed.has(e.threadId)).map(sig)),writes=[];
+    for(const {thread,entries:items} of batch.groups){writes.push(add('threads',counts(thread,items)),...items.map(e=>add('entries',e)))}
+    let addedReviews=0;for(const review of batch.reviews){const key=sig(review);if(known.has(key))continue;known.add(key);writes.push(add('entries',review));addedReviews++}
+    return {writes,result:{threads:batch.groups.length,reviews:addedReviews}}
+   });guard();return out.result
+  }
+  return Object.freeze({uid:lease.uid,guard,snapshot,createThread,append,addSharedReview,editThread,editReview,importNew,sharedReviewId:shared});
  }
 
  // Read-only legacy inventory. Never called from login or the normal account UI.

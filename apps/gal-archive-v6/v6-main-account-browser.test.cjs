@@ -122,6 +122,13 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const fileDownload=page.waitForEvent('download');await page.locator('[data-ha-action="download"]').click();a.equal(fs.readFileSync(await (await fileDownload).path(),'utf8'),'A_FILE_BYTES');
   const edited=await page.evaluate(()=>GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel'));
   a.equal(edited.threads[0].title,'A_HANDOVER_RENAMED');a.equal(edited.threads[0].fileCount,1);a.equal(edited.entries.filter(e=>e.kind==='self-review').length,1);a.equal(edited.entries.find(e=>e.kind==='self-review').text,'A_SELF_UPDATED');a.equal(edited.entries.find(e=>e.kind==='review').text,'A_SHARED_UPDATED');
+  const packDownload=page.waitForEvent('download');await page.locator('[data-ha-action="backup-thread"]').click();const packBytes=fs.readFileSync(await (await packDownload).path());
+  a.ok(packBytes.toString('utf8',0,25).startsWith('GAL-ARCHIVE-HANDOVER-V3'));
+  await page.waitForFunction(()=>!ArchiveHandover.isBusy());await page.locator('[data-ha-action="back"]').click();
+  page.once('dialog',dialog=>dialog.accept());await page.locator('#handoverImportFile').setInputFiles({name:'test.ghb',mimeType:'application/octet-stream',buffer:packBytes});
+  await page.waitForFunction(async()=>!ArchiveHandover.isBusy()&&(await GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel')).threads.length===2);
+  const imported=await page.evaluate(async()=>{const r=await GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel');return {threads:r.threads,files:await Promise.all(r.entries.filter(e=>e.kind==='file').map(async e=>({id:e.id,text:await e.blob.text()}))),reviews:r.entries.filter(e=>e.kind==='review').length,self:r.entries.filter(e=>e.kind==='self-review').length}});
+  a.equal(imported.threads.length,2);a.equal(imported.files.length,2);a.ok(imported.files.every(e=>e.text==='A_FILE_BYTES'));a.equal(imported.reviews,1);a.equal(imported.self,2);a.equal(new Set(imported.threads.map(x=>x.id)).size,2);
   await page.locator('[data-ha-action="back"]').click();
   // Restore the original visible record before switching.
   await page.locator('button[data-world="sentinel"]').click();
