@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{chromium}=require('playwright'),authTest=require('./gallery-auth-test.cjs'),scanner=require('../gal-archive/chrome-extension/predecessor-chat-core');
 const root=path.resolve(__dirname,'../..'),aux=['heart-cross','heart-limits','heart-images','heart-ending'];
-const allowed=new Set([...aux.flatMap(x=>[x+'.html',x+'.js',x+'-ui.js']), 'v6.css','v6-core.js','gallery-auth.js','v6-account-local.js'].map(x=>'/apps/gal-archive-v6/'+x).concat(['/apps/gal-archive/predecessor-chats.html','/apps/gal-archive/predecessor-chats.js','/apps/gal-archive/predecessor-chats.css','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']));
+const allowed=new Set([...aux.flatMap(x=>[x+'.html',x+'.js',x+'-ui.js']), 'v6.css','v6-core.js','gallery-auth.js','v6-account-local.js','preservation.html','preservation-ui.js'].map(x=>'/apps/gal-archive-v6/'+x).concat(['/apps/gal-archive/predecessor-chats.html','/apps/gal-archive/predecessor-chats.js','/apps/gal-archive/predecessor-chats.css','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']));
 async function harness(fn){const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(p==='/seed'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>seed</title>')}if(!allowed.has(p)){res.statusCode=404;return res.end('not found')}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)))});await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
  try{browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext({acceptDownloads:true}),page=await ctx.newPage(),origin='http://127.0.0.1:'+server.address().port,errors=[],requests=[];page.on('pageerror',e=>errors.push(String(e)));page.on('request',r=>requests.push(r.url()));await authTest.install(page,origin);await fn(page,origin);a.deepEqual(errors,[]);a.ok(requests.every(x=>authTest.allowed(x,origin)||x.startsWith('blob:'+origin+'/')));await ctx.close()}finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}}
 test('actual four auxiliary HTML readers require auth, discard selected files and keep zero archive databases',async()=>harness(async(page,origin)=>{
@@ -33,4 +33,28 @@ test('actual predecessor library scoped raw and classification, exact bytes, leg
  await page.evaluate(async()=>{const lease=GalArchiveV6GalleryAuth.capture(),[rows]=await lease.execute('predecessor-raw',[{store:'raw',type:'all'}]);const row=rows[0];await lease.execute('predecessor-raw',[{store:'raw',type:'put',value:{...row,blob:new Blob(['tampered'])}}])});
  await page.locator('#versions').dispatchEvent('change');await wait('回讀雜湊不符');a.equal(await page.locator('#messages').textContent(),'');a.equal(await page.locator('#downloadRaw').isDisabled(),true);
  const legacy=await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-predecessor-chat-library-v1',1);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});const value=await new Promise((r,j)=>{const q=db.transaction('raw').objectStore('raw').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});db.close();return value});a.deepEqual(legacy,[{hash:'legacy',title:'LEGACY_PRIVATE_KEEP'}])
+}));
+
+test('actual preservation page requires server claim and explicit confirmations, writes synthetic filesystem only',async()=>harness(async(page,origin)=>{
+ await page.goto(origin+'/seed');
+ await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-reincarnation-archive',2);q.onupgradeneeded=()=>{q.result.createObjectStore('cycles',{keyPath:'id'});q.result.createObjectStore('worlds',{keyPath:'id'})};q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});await new Promise((r,j)=>{const tx=db.transaction('cycles','readwrite');tx.objectStore('cycles').add({id:'fixture',title:'synthetic only'});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});db.close()});
+ await page.addInitScript(()=>{
+  window.__legacyClaim=false;window.__legacyOpens=[];const open=indexedDB.open.bind(indexedDB);indexedDB.open=(...a)=>{window.__legacyOpens.push(a[0]);return open(...a)};
+  // Test-only directory picker uses real OPFS; no external directory or real user data.
+  window.showDirectoryPicker=async({mode})=>{const root=await navigator.storage.getDirectory();const parent=await root.getDirectoryHandle('synthetic-preserve',{create:true});if(mode==='readwrite')return parent;const name=sessionStorage.getItem('test-collection');return parent.getDirectoryHandle(name)};
+ });
+ await page.goto(origin+'/apps/gal-archive-v6/preservation.html');await authTest.login(page,['gal-reincarnation-archive']);
+ await page.locator('#checkOperator').click();await page.waitForFunction(()=>document.querySelector('#operatorStatus')?.textContent.includes('未獲專用授權'));
+ a.equal(await page.locator('#preserve').isDisabled(),true);a.deepEqual(await page.evaluate(()=>__legacyOpens),[]);
+ await page.evaluate(()=>{const u=firebase.auth().currentUser;u.getIdTokenResult=async()=>({claims:{galArchiveLegacyPreserve:true}})});
+ await page.locator('#checkOperator').click();await page.waitForFunction(()=>document.querySelector('#operatorStatus')?.textContent.includes('專用操作授權已核對'));
+ a.equal(await page.locator('#preserve').isDisabled(),true);await page.locator('#freeze').check();a.equal(await page.locator('#preserve').isDisabled(),true);await page.locator('#privateFolder').check();
+ await page.locator('#preserve').click();await page.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('檔案保全與回讀完成'));
+ const receipt=JSON.parse(await page.locator('#result').textContent());a.equal(receipt.rows,1);a.equal(receipt.migrationAllowed,false);a.equal(receipt.fileReadbackVerified,true);
+ await page.evaluate(name=>sessionStorage.setItem('test-collection',name),receipt.name);
+ await page.locator('#manifestHash').fill(receipt.manifestSha256);await page.locator('#verify').click();await page.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('離線核對完成'));
+ a.equal(JSON.parse(await page.locator('#result').textContent()).currentSourceMatched,false);
+ await authTest.switchTo(page,'test-B');a.equal(await page.locator('#result').textContent(),'');a.equal(await page.locator('#preserve').isDisabled(),true);a.deepEqual(await page.evaluate(()=>__legacyOpens),[]);
+ await page.locator('#checkOperator').click();await page.waitForFunction(()=>document.querySelector('#operatorStatus')?.textContent.includes('未獲專用授權'));
+ a.equal(await page.locator('#preserve').isDisabled(),true);
 }));

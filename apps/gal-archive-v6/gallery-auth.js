@@ -12,6 +12,15 @@ function clear(){
 function fail(e){try{controller?.select(null)}catch(_){}clear();status('館區已鎖定：'+String(e?.message||e))}
 function capture(){if(!ready||!lease)throw Error('館區尚未完成帳號驗證');lease.guard();return lease}
 function isActive(handle){try{return !dead&&handle===lease&&!!handle.guard()}catch(_){return false}}
+// A server-issued custom claim is an additional operational gate, not a
+// same-origin browser security boundary or historical ownership proof.
+async function requireLegacyOperator(handle){
+ if(handle!==capture())throw Error('帳號工作階段不符');
+ const user=auth.currentUser;if(!user||user.uid!==handle.uid||typeof user.getIdTokenResult!=='function')throw Error('缺少舊庫保全專用授權');
+ const token=await user.getIdTokenResult(true);handle.guard();
+ if(handle!==capture()||auth.currentUser?.uid!==handle.uid||token?.claims?.galArchiveLegacyPreserve!==true)throw Error('目前帳號未獲舊庫保全專用授權');
+ return true
+}
 function objectUrl(handle,bytes,type){handle.guard();if(handle!==capture())throw Error('帳號已變更');const url=URL.createObjectURL(new Blob([bytes],{type}));urls.add(url);return url}
 function revokeUrl(url){if(urls.has(url)){URL.revokeObjectURL(url);urls.delete(url)}}
 function download(handle,bytes,filename,type='application/json'){
@@ -47,5 +56,5 @@ async function start(main,initialize,cleanup=null){
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
  }catch(e){fail(e)}
 }
-globalThis.GalArchiveV6GalleryAuth=Object.freeze({start,capture,isActive,download,objectUrl,revokeUrl});
+globalThis.GalArchiveV6GalleryAuth=Object.freeze({start,capture,isActive,download,objectUrl,revokeUrl,requireLegacyOperator});
 })();
