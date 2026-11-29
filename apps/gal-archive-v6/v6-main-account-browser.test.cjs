@@ -180,7 +180,15 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('#tmSave').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('1 份'));
   const [snaps]=await page.evaluate(()=>archiveScopedLease.execute('snapshots',[{store:'snapshots',type:'all'}]));a.equal(snaps.length,1);a.equal(snaps[0].cycle.id,'same');
   await page.locator('#tmOld').selectOption(snaps[0].id);await page.locator('#tmCompare').click();await page.waitForFunction(()=>document.querySelector('#tmStatus')?.textContent.includes('比較完成'));
-  a.match(await page.locator('#tmStatus').textContent(),/0 項變更/);await page.locator('#tmClose').click();
+  a.match(await page.locator('#tmStatus').textContent(),/0 項變更/);
+  // Simulate another cooperating tab updating the live record while the modal stays open.
+  const tmOriginal=snaps[0].cycle;
+  await page.evaluate(async()=>{const api=archiveScopedGuard(),r=(await api.snapshot()).cycles.find(x=>x.id==='same'),next=structuredClone(r);next.casinoLogs=[{id:'casino-tm',role:'me',text:'CASINO_TM'}];next.realChatLogs=[{id:'real-tm',role:'me',text:'REAL_TM'}];next.rejectedEvents=[{id:'rejected-tm',role:'me',text:'REJECTED_TM'}];next.customEvidence={changed:true};const image=next.messages.find(m=>m.images?.some(im=>typeof im.data==='string'));if(!image)throw Error('missing image fixture');const im=image.images.find(im=>typeof im.data==='string');im.data=im.data.slice(0,-5)+(im.data.at(-5)==='A'?'B':'A')+im.data.slice(-4);await api.comparePut('cycles',next,r)});
+  await page.locator('#tmCompare').click();await page.waitForFunction(()=>!ArchiveTimeMachine.isBusy()&&document.querySelector('#tmStatus')?.textContent.includes('比較完成'));
+  const tmDownload=page.waitForEvent('download');await page.locator('#tmDownloadJSON').click();const diff=JSON.parse(fs.readFileSync(await (await tmDownload).path(),'utf8'));
+  for(const type of ['casinoLogs','realChatLogs','rejectedEvents'])a.ok(diff.changes.some(x=>x.type===type&&x.change==='added'),type);
+  a.ok(diff.changes.some(x=>x.key==='customEvidence'));a.ok(diff.changes.some(x=>x.imageChanged&&x.oldImageCount===x.newImageCount));
+  await page.locator('#tmClose').click();await page.evaluate(async prior=>{const api=archiveScopedGuard(),r=(await api.snapshot()).cycles.find(x=>x.id==='same');await api.comparePut('cycles',prior,r);await refresh()},tmOriginal);
   // Actual handover UI: additive operations only, original file bytes and shared review isolation.
   await page.locator('#newHandover').click();await page.locator('#handoverTitle').fill('A_HANDOVER');await page.locator('#handoverAuthor').fill('A_AUTHOR');await page.locator('#handoverCreate').click();
   await page.waitForFunction(()=>document.querySelector('#handoverNote')&&!ArchiveHandover.isBusy());
