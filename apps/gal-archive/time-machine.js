@@ -154,7 +154,7 @@ function openScoped(lease,cycle){lease.guard();if(busy||!cycle?.id)return;clearS
 function setup(){
  const modal=document.createElement('div');modal.className='modalback hidden';modal.id='tmModal';modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');
  modal.innerHTML='<section class="modal" style="width:min(950px,100%);max-height:94vh"><div class="sectionhead"><h2>⏳ 正史版本時光機</h2><button class="btn" id="tmClose">關閉</button></div>'+
- '<p class="note" id="tmCycleName"></p><p class="note">本機快照可手動保存、下載、匯入備份作唯讀比較；不會自行復原、覆蓋或上傳 Firebase。開發版原生覆蓋尚未開放。</p>'+
+ '<p class="note" id="tmCycleName"></p><p class="note">本機快照可手動保存、下載、匯入備份作唯讀比較；不會自行復原、覆蓋或上傳 Firebase。原生覆蓋使用獨立帳號快照，並保留覆蓋前後版本。</p>'+
  '<div class="actions topsp"><button class="btn primary" id="tmSave">保存目前輪迴快照</button><button class="btn" id="tmDownloadLive">下載目前完整正史</button><button class="btn" id="tmDownloadSnapshot">下載選定舊版</button></div>'+
  '<div class="actions topsp"><button class="btn" id="tmImport">📂 載入外部快照／檔案館備份（唯讀）</button><input type="file" id="tmFile" accept=".json,application/json" style="display:none"></div>'+
  '<div class="formrow topsp"><div><label>版本 A（舊版）</label><select id="tmOld"></select></div><div><label>版本 B（新版）</label><select id="tmNew"></select></div></div>'+
@@ -190,7 +190,15 @@ function setup(){
  el('tmDownloadJSON').onclick=()=>{if(comparison)download('正史時光機_完整差異_'+comparison.cycleTitle+'.json',comparison)};
  el('tmDownloadTXT').onclick=()=>{if(comparison)download('正史時光機_差異報告_'+comparison.cycleTitle+'.txt',reportText(comparison),'text/plain')};
 }
-window.ArchiveTimeMachine={openScoped,clearScope,isOpen:()=>!!scope,isBusy:()=>busy,
+async function captureScopedNative(lease,record,kind,comment){
+ if(!scoped||!lease||!['before-native','after-native'].includes(kind)||!record?.id)throw Error('原生快照工作階段不符');
+ lease.guard();const proof=exactJson(record),snapshot={id:uniqueId(),cycleId:record.id,world:record.world||'',title:record.title||'',createdAt:new Date().toISOString(),kind,comment:String(comment||'').slice(0,500),cycle:structuredClone(record)};
+ await lease.execute('snapshots',[{store:STORE,type:'add',value:snapshot}]);lease.guard();
+ const [stored]=await lease.execute('snapshots',[{store:STORE,type:'get',key:snapshot.id}]);lease.guard();
+ if(!stored||exactJson(stored)!==exactJson(snapshot)||exactJson(stored.cycle)!==proof)throw Error('原生快照回讀不符');
+ return snapshot.id
+}
+window.ArchiveTimeMachine={openScoped,clearScope,isOpen:()=>!!scope,isBusy:()=>busy,captureScopedNative,exactJson,
  captureBeforeNative:(r,source)=>scoped?Promise.reject(Error('原生覆蓋尚未開放')):capture(r,'before-native','原生正史覆蓋前；來源 '+String(source?.source?.url||'未提供').slice(0,230)),
  captureAfterNative:r=>scoped?Promise.reject(Error('原生覆蓋尚未開放')):capture(r,'after-native','原生正史覆蓋完成')
 };
