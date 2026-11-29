@@ -89,10 +89,11 @@ test('toolbar advanced settings opens the existing page configuration without to
  await assert.rejects(f.popup({...cmd,type:'predecessor-popup-resume'}),/已開啟的完整設定/);
  assert.deepEqual(f.calls,[]);
 });
-test('toolbar actual popup markup and callbacks preserve old entries and never fall back on failed resume',async()=>{
+test('toolbar keeps complete scanner, removes obsolete entries and never falls back on failed resume',async()=>{
  const html=fs.readFileSync(p.join(__dirname,'popup.html'),'utf8'),js=fs.readFileSync(p.join(__dirname,'popup.js'),'utf8');
  new vm.Script(js);
- for(const id of ['predecessorUp','predecessorTestTen','predecessorTestTwenty','predecessorSaved','predecessorResume','predecessorConfig','scanDown','pickRange','backfill'])assert.ok(html.includes('id="'+id+'"'));
+ for(const id of ['predecessorUp','predecessorTestTen','predecessorTestTwenty','predecessorSaved','predecessorResume','predecessorConfig'])assert.ok(html.includes('id="'+id+'"'));
+ for(const id of ['bindingPanel','targetPicker','uid','key','save','start','stop','autoTime','testTime','timeCaptureStatus','timeUploadStatus','storyHintsStatus','scanDown','pickRange','replayExisting','bulkStatus','backfill','lastWriteStatus','diagnostics','refresh'])assert.ok(!html.includes('id="'+id+'"'),id);
  const nodes=new Map(),calls=[],notices=[];
  const ctx={chat:'/c/first',$:id=>{if(!nodes.has(id))nodes.set(id,{value:'測試前輩'});return nodes.get(id)},notice:(...args)=>notices.push(args),sendTab:async m=>{calls.push(m.type);return m.type==='predecessor-popup-status'?{ok:true,pinned:{count:120,runId:'base',hash:'a'.repeat(64)},busy:false}:{ok:false,error:'no checkpoint'}}};
  vm.runInNewContext(js.slice(js.indexOf('// Toolbar entry points'))+';globalThis.refresh=refreshPredecessorSaved',ctx);
