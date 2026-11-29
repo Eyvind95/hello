@@ -1,0 +1,59 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{chromium}=require('playwright');
+test('actual main HTML: auth-first scoped read-only, fresh account empty, legacy DB untouched',async()=>{
+ const root=path.resolve(__dirname,'../..'),server=http.createServer((req,res)=>{
+  const name=new URL(req.url,'http://localhost').pathname;
+  if(name==='/seed'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><title>seed</title>')}
+  const target=path.resolve(root,'.'+name);
+  if(!target.startsWith(root+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile()){res.statusCode=404;return res.end('not found')}
+  res.setHeader('Content-Type',target.endsWith('.js')?'application/javascript; charset=utf-8':target.endsWith('.html')?'text/html; charset=utf-8':target.endsWith('.css')?'text/css; charset=utf-8':'application/octet-stream');res.end(fs.readFileSync(target))
+ });
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+ try{
+  browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext(),page=await ctx.newPage(),errors=[],external=[];
+  const base='http://127.0.0.1:'+server.address().port;
+  await ctx.route('**/*',r=>{const u=r.request().url();if(u.startsWith(base+'/'))return r.continue();if(u.startsWith('https://www.gstatic.com/firebasejs/'))return r.fulfill({contentType:'application/javascript',body:''});external.push(u);return r.abort()});
+  page.on('pageerror',e=>errors.push(String(e)));
+  await page.goto(base+'/seed');
+  await page.evaluate(async()=>{
+   const dbName='gal-archive-v6-account:owner-A:cycles';
+   async function seed(name,version,record){const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(name,version);req.onupgradeneeded=()=>{req.result.createObjectStore('cycles',{keyPath:'id'});req.result.createObjectStore('worlds',{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+    await new Promise((resolve,reject)=>{const tx=db.transaction('cycles','readwrite');tx.objectStore('cycles').put(record);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)});db.close()}
+   const r={id:'same',world:'sentinel',title:'A_PRIVATE_TITLE',hero:'A_PRIVATE_HERO',opening:'A_PRIVATE_OPENING',messages:[{id:'m1',role:'me',text:'A_PRIVATE_MESSAGE'}],events:[],pilotMessages:[],createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'};
+   await seed(dbName,1,r);await seed('gal-reincarnation-archive',2,{...r,title:'LEGACY_DO_NOT_READ'});
+  });
+  await page.addInitScript(()=>{
+   const opened=[],original=indexedDB.open.bind(indexedDB);indexedDB.open=(...args)=>{opened.push(args[0]);return original(...args)};window.__opens=opened;
+   let listener=null,user=null;const fromUid=uid=>uid?{uid,email:uid+'@example.invalid'}:null;
+   const stored=sessionStorage.getItem('test-auth');if(stored)user=fromUid(stored);
+   const auth={get currentUser(){return user},setPersistence:async()=>{},onAuthStateChanged(fn){listener=fn;queueMicrotask(()=>fn(user));return ()=>{listener=null}},signInWithPopup:async()=>{},signOut:async()=>window.__emit(null)};
+   window.__emit=uid=>{user=fromUid(uid);if(uid)sessionStorage.setItem('test-auth',uid);else sessionStorage.removeItem('test-auth');listener?.(user)};
+   const fn=()=>auth;fn.Auth={Persistence:{LOCAL:'LOCAL'}};fn.GoogleAuthProvider=class{setCustomParameters(){}};
+   window.firebase={apps:[{auth:fn}],auth:fn,initializeApp:()=>({auth:fn})};
+  });
+  const url=base+'/apps/gal-archive/index.html';await page.goto(url);
+  await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus').textContent.includes('未登入時'));
+  a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
+  await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
+  a.match(await page.locator('#cycles').innerText(),/A_PRIVATE_TITLE/);
+  a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);
+  await page.locator('button[data-tab="opening"]').click();a.equal(await page.locator('#docEditor').inputValue(),'A_PRIVATE_OPENING');
+  a.equal(await page.locator('#saveDoc').isVisible(),false);a.equal(await page.locator('#cloudBtn').isVisible(),false);
+  const rejected=await page.evaluate(async()=>{try{await operation('readwrite',{type:'delete',id:'same'});return false}catch(e){return /唯讀/.test(e.message)}});a.equal(rejected,true);
+  a.ok((await page.evaluate(()=>__opens)).every(x=>x==='gal-archive-v6-account:owner-A:cycles'));
+  // Change account in the same document, synchronous clear before reload.
+  const nav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
+  const cleared=await page.evaluate(()=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0}).catch(()=>true);
+  a.equal(cleared,true);await nav;await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus').textContent.includes('owner-B'));
+  a.doesNotMatch(await page.locator('body').innerText(),/A_PRIVATE|LEGACY_DO_NOT_READ/);a.equal(await page.locator('button[data-cycle]').count(),0);
+  a.ok((await page.evaluate(()=>__opens)).every(x=>x==='gal-archive-v6-account:owner-B:cycles'));
+  const nav2=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.locator('#archiveAccountLogout').click();await nav2;
+  await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus').textContent.includes('未登入時'));
+  a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
+  await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
+  a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);a.doesNotMatch(await page.locator('body').innerText(),/LEGACY_DO_NOT_READ/);
+  a.deepEqual(errors,[]);a.deepEqual(external,[]);
+  await page.goto(base+'/seed');const old=await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-reincarnation-archive',2);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});const row=await new Promise((r,j)=>{const q=db.transaction('cycles').objectStore('cycles').get('same');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});db.close();return row.title});a.equal(old,'LEGACY_DO_NOT_READ');
+  await ctx.close();
+ }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
+});
