@@ -31,5 +31,28 @@ async function verify(bytes,m,heart,personId,hash,scanner){
  const rows=raw[e.rowField];check(Array.isArray(rows)&&rows.length===e.rows&&rows.every((r,i)=>r.index===i)&&new Set(rows.map(r=>r.id)).size===rows.length,'來源索引或數量不符');
  return {binding:{...e},raw,rows,summary:{zone:'predecessors',kind:e.kind,status:e.status,rowField:e.rowField,count:rows.length,reviewOnly:true,canonical:false,importable:false,openingVerified:e.rowField==='candidateRows'?null:e.kind==='tea'?null:raw.evidence?.topReached===true}};
 }
-return Object.freeze({FORMAT,MAX,validate,verify});
+// Display names are account-local metadata, never a rewrite of the source inventory.
+const nameKey=id=>'person-display-name:'+id;
+function displayPeople(m,rows,heart){
+ const byId=new Map(m.people.map(p=>[p.id,p])),records=new Map();
+ for(const r of rows.filter(r=>r.personDisplayName===true)){
+  check(byId.has(r.personId)&&r.hash===nameKey(r.personId)&&!records.has(r.personId)&&Array.isArray(r.names)&&r.names.length>0&&r.names.every(n=>str(n)&&n===n.trim()&&n.length<=120)&&new Set(r.names).size===r.names.length,'人物名稱歷史不符');
+  records.set(r.personId,r.names);
+ }
+ const out=m.people.map(p=>{const history=records.get(p.id)||[];return {...p,originalName:p.name,name:history.at(-1)||p.name,historicalNames:[...new Set([p.name,...history])]}});
+ for(const p of out){if(!records.has(p.id))continue;for(const n of p.historicalNames){check(!out.some(x=>x.id!==p.id&&(x.id===n||x.historicalNames.includes(n)))&&!heart?.bindings?.some(b=>b.slot===n||b.label===n),'人物名稱與其他館位衝突：'+n);}}
+ return out;
+}
+function renamePlan(rows,id,newName,expectedName){
+ const catalog=rows.find(r=>r.hash==='personal-catalog-v1'&&r.personalCatalog===true);check(catalog,'請先載入私人來源清冊');const m=validate(catalog.manifest,catalog.heart);
+ const p=displayPeople(m,rows,catalog.heart).find(p=>p.id===id);check(p,'人物不存在');check(p.name===expectedName,'人物名稱已變更，請重新讀取');
+ const n=typeof newName==='string'?newName.trim():'';check(str(n)&&n.length<=120&&!/[\u0000-\u001f\u007f]/u.test(n),'請輸入有效名稱（1～120字元）');
+ if(n===p.name)return {writes:[],result:p};
+ const key=nameKey(id),old=rows.find(r=>r.hash===key);check(!old||old.personDisplayName===true,'人物名稱紀錄鍵衝突');
+ const names=[...(old?.names||[]).filter(x=>x!==n),n],record={hash:key,personDisplayName:true,personId:id,names};
+ const next=displayPeople(m,[...rows.filter(r=>r.hash!==key),record],catalog.heart).find(p=>p.id===id);
+ return {writes:[{store:'raw',type:old?'put':'add',value:record}],result:next}
+}
+async function rename(lease,id,newName,expectedName){lease.guard();const r=await lease.atomicUpdate('predecessor-raw',[{store:'raw',type:'all'}],([rows])=>renamePlan(rows,id,newName,expectedName));lease.guard();return r.result}
+return Object.freeze({FORMAT,MAX,validate,verify,nameKey,displayPeople,renamePlan,rename});
 });
