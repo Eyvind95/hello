@@ -30,5 +30,29 @@ function scoped(lease,z){
  }
  return Object.freeze({list,save,load});
 }
-return Object.freeze({DB,open,save,list,load,scoped});
+
+// The embedded reader is a read-only view over the same account-scoped stores as the central catalog.
+function mountReader(link,zone,getLease){
+ const doc=link.ownerDocument,panel=doc.createElement('section');panel.className='gallery-tools';panel.hidden=true;link.parentElement.after(panel);let subject='',epoch=0;
+ const el=(tag,t)=>{const e=doc.createElement(tag);if(t!==undefined)e.textContent=t;return e};
+ function reset(name=''){subject=name;epoch++;panel.hidden=true;panel.replaceChildren();link.removeAttribute('aria-current')}
+ function valid(e,lease){try{return e===epoch&&!panel.hidden&&getLease()===lease&&lease.guard()}catch(_){return false}}
+ link.addEventListener('click',async event=>{
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||!subject)return;
+  const lease=getLease();if(!lease)return;event.preventDefault();
+  if(!panel.hidden){reset(subject);return}
+  const name=subject,e=++epoch;panel.hidden=false;link.setAttribute('aria-current','true');
+  const title=el('h3',name+'・評語與感言'),status=el('p','正在讀取本帳號已保存文章…'),list=el('div'),article=el('article'),close=el('button','關閉評語與感言'),central=el('a','開啟主館評語與感言');
+  close.type='button';close.onclick=()=>reset(subject);central.href='./tributes.html?zone=all';panel.replaceChildren(title,status,list,article,close,doc.createTextNode('　'),central);
+  try{const db=scoped(lease,zone),rows=(await db.list()).filter(r=>r.subject===name).sort((a,b)=>a.scope.localeCompare(b.scope)||a.author.localeCompare(b.author,'zh-Hant')||b.revision-a.revision);
+   if(!valid(e,lease))return;status.textContent=rows.length?'已收錄 '+rows.length+' 個文章版本，與主館共用資料':'尚未收錄此人物的投稿；請由主館一次匯入，不需在這裡重複匯入。';
+   let selection=0;
+   for(const row of rows){const item=el('div'),button=el('button','閱讀');item.className='catalog-entry';button.type='button';item.append(el('span',row.author+'｜'+c.SCOPES[row.scope]+'｜第'+row.revision+'版'),button);list.append(item);
+    button.onclick=async()=>{const current=++selection;article.replaceChildren(el('p','正在核對正文…'));try{const v=await db.load(row.hash);if(!valid(e,lease)||current!==selection)return;article.replaceChildren(el('h3',v.article.author+'・第'+v.article.revision+'版'),el('h4','評語'),el('pre',v.article.review),el('h4','感言'),el('pre',v.article.reflection))}catch(err){if(valid(e,lease)&&current===selection)article.replaceChildren(el('p','讀取停止：'+err.message))}}
+   }
+  }catch(err){if(valid(e,lease))status.textContent='讀取停止：'+err.message}
+ });
+ return Object.freeze({reset});
+}
+return Object.freeze({DB,open,save,list,load,scoped,mountReader});
 });

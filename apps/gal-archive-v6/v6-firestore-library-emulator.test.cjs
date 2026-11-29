@@ -26,7 +26,18 @@ test('direct Firestore with existing UID rule: whole-library PDF and cycle, conf
   const client=(s,d=db)=>({...s,adapter:lib.createAdapter({db:d,lease:s.lease,currentUid:()=>s.lease.uid,documentId:sdk.documentId()}),assertPreserves:fence.assertPreserves});
   const ca=client(A),cb=client(B),cc=client(C,wrap(other));
   async function sync(c){const items=await lib.inspect(c);return lib.apply({...c,items,confirmed:true})}
-  a.equal((await sync(ca)).updated,2);
+  // Interrupt after staging the first row but before pointer publication, then retry the same bytes.
+  let proceed=true;const phases=[],plan=await lib.inspect({...ca,progress:x=>phases.push(x)});
+  const first=plan.find(x=>x.zone==='cycles'&&x.store==='cycles'),generation=await lib.attemptGeneration(first.id,first.localHash,first.remote);
+  await a.rejects(lib.apply({...ca,items:plan,confirmed:true,canContinue:()=>proceed,progress:x=>{phases.push(x);if(x.phase==='read-parts')proceed=false}}),/同步已暫停/);
+  a.equal(await ca.adapter.pointer(first.id),null);
+  const staged=sdk.collection(owner,'galArchive','owner','v6Sync','library','rows',first.id,'generations',generation,'parts');
+  const before=await sdk.getDocsFromServer(staged);a.ok(before.size>1);
+  const completed=[];a.equal((await lib.apply({...ca,items:await lib.inspect(ca),confirmed:true,progress:x=>completed.push(x)})).updated,2);
+  a.equal((await ca.adapter.pointer(first.id)).generation,generation);a.equal((await sdk.getDocsFromServer(staged)).size,before.size);
+  a.ok(phases.some(x=>x.phase==='remote-index')&&phases.some(x=>x.phase==='inspect')&&phases.some(x=>x.phase==='upload-parts'));
+  a.ok(completed.some(x=>x.phase==='publish-row')&&completed.some(x=>x.done===2));
+  a.match(lib.formatProgress(completed.find(x=>x.phase==='upload-parts')),/上傳片段/);
   a.equal((await sync(cb)).updated,2);
   a.deepEqual((await B.lease.execute('cycles',[{store:'cycles',type:'get',key:'c'}]))[0],row);
   const saved=(await B.lease.execute('handovers',[{store:'entries',type:'get',key:'file'}]))[0];a.equal(saved.blob.type,'application/pdf');a.deepEqual(new Uint8Array(await saved.blob.arrayBuffer()),new Uint8Array(await pdf.blob.arrayBuffer()));
