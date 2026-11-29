@@ -20,6 +20,6 @@ $('prepare').onclick=()=>run(async()=>{clear();const p={format:c.FORMAT,version:
 $('import').onclick=()=>run(async()=>{clear();const f=$('file').files[0];if(!f||f.size>c.MAX)throw Error('未選檔案或超限');prepared=await c.verify(await f.arrayBuffer(),zone);form(prepared.article);show(prepared);status('原始投稿核對通過，尚未保存')});
 $('save').onclick=()=>run(async()=>{if(!prepared||!confirm('保存此原始投稿版本？不覆寫舊版。'))return;const r=await db.save(prepared.bytes);await refresh();status(r.added?'已保存新版本':'相同版本已存在，未重複保存')});
 $('download').onclick=()=>{if(!auth.isActive(lease)||!prepared)return;auth.download(lease,prepared.bytes,prepared.article.assignmentId+'-v'+prepared.article.revision+'.json')};
-$('revise').onclick=()=>{if(!view)return;form({...view.article,revision:view.article.revision+1,previousSha256:view.hash});prepared=null;status('已帶入下一版資料，請編輯後重新核對');controls()};
+$('revise').onclick=()=>{if(!view)return;$('tributeImport').open=true;form({...view.article,revision:view.article.revision+1,previousSha256:view.hash});prepared=null;status('已帶入下一版資料，請編輯後重新核對');controls()};
 $('search').oninput=()=>{subjectFilter='';page=0;render()};$('prev').onclick=()=>{if(page>0){page--;render()}};$('next').onclick=()=>{page++;render()};controls();auth.start(root,async handle=>{lease=handle;await open()});
 })();
