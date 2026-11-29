@@ -2775,7 +2775,7 @@ $('downloadSite').onclick=async()=>{
   if(page.querySelector('#archiveReplayStatus'))page.querySelector('#archiveReplayStatus').textContent='尚未選擇檔案。';
   let html='<!DOCTYPE html>\n'+page.outerHTML;
   const closing='</scr'+'ipt>';
-  for(const asset of ['chrome-extension/predecessor-chat-core.js?v=2','../gal-archive-v6/v6-core.js','../gal-archive-v6/candidate-core.js','../gal-archive-v6/v6-cycle-bridge.js','archive-pilot-import.js?v=5','chrome-extension/gal-core.js?v=0.10.108','chrome-extension/gal-format-evidence.js?v=0.10.108','archive-replay.js?v=12','archive-reconcile.js?v=1','time-machine.js?v=2','handover.js?v=9','handover-cloud.js?v=3','complete-backup.js?v=2','archive-reading-export.js?v=2','archive-observatory-core.js?v=2','archive-observatory.js?v=2','archive-auto-sync-core.js?v=1','archive-auto-sync.js?v=2']){
+  for(const asset of ['chrome-extension/predecessor-chat-core.js?v=2','../gal-archive-v6/v6-core.js','../gal-archive-v6/candidate-core.js','../gal-archive-v6/v6-cycle-bridge.js','archive-pilot-import.js?v=5','chrome-extension/gal-core.js?v=0.10.108','chrome-extension/gal-format-evidence.js?v=0.10.108','archive-replay.js?v=12','archive-reconcile.js?v=1','time-machine.js?v=2','handover.js?v=9','handover-cloud.js?v=3','complete-backup.js?v=2','archive-reading-export.js?v=2','archive-observatory-core.js?v=2','archive-observatory.js?v=2','archive-auto-sync-core.js?v=1','archive-sync-fence.js?v=1','archive-auto-sync.js?v=3']){
    const response=await fetch(new URL('./'+asset,location.href),{cache:'no-store'});
    if(!response.ok)throw Error('程式讀取失敗：'+asset+'，HTTP '+response.status);
    const script=await response.text();
@@ -5067,7 +5067,7 @@ async function pushCloud(){
     if(remote&&String(remote.updatedAt||'')>=String(r.updatedAt||'')){olderSkipped++;continue}
     const ref=root.collection('cycles').doc(r.id);
     const oldParts=await ref.collection('parts').get();
-    if(remote){if(oldParts.size!==remote.partCount)throw Error('藍點合併前發現雲端片段數量不一致');const old=JSON.parse(oldParts.docs.slice().sort((a,b)=>Number(a.id)-Number(b.id)).map(d=>d.data().data).join(''));if(old.id!==r.id)throw Error('藍點合併前輪迴 ID 不符');const extrasChanged=archiveMergeExtras(r,old);if(old.specialReviews||r.specialReviews){r.specialReviews=archiveSpecialMerge(old.specialReviews,r.specialReviews);await operation('readwrite',{type:'put',item:r});}else if(extrasChanged)await operation('readwrite',{type:'put',item:r});}
+    if(remote){if(oldParts.size!==remote.partCount)throw Error('藍點合併前發現雲端片段數量不一致');const old=JSON.parse(oldParts.docs.slice().sort((a,b)=>Number(a.id)-Number(b.id)).map(d=>d.data().data).join(''));if(old.id!==r.id)throw Error('藍點合併前輪迴 ID 不符');window.ArchiveSyncFence.assertPreserves(old,r);const extrasChanged=archiveMergeExtras(r,old);if(old.specialReviews||r.specialReviews){r.specialReviews=archiveSpecialMerge(old.specialReviews,r.specialReviews);await operation('readwrite',{type:'put',item:r});}else if(extrasChanged)await operation('readwrite',{type:'put',item:r});}
     const parts=cloudParts(JSON.stringify(r));
     let batch=cloudDb.batch(),ops=0;
     const flushBatch=async()=>{if(ops===350){await batch.commit();batch=cloudDb.batch();ops=0}};
@@ -5096,6 +5096,7 @@ async function pushCloud(){
 }
 async function pullCloud(){
   const u=await cloudSignedIn();
+  await refresh();
   const roots=[
     {ref:cloudDb.collection('galArchive').doc(u.uid),label:'新版 galArchive'},
     {ref:cloudDb.collection('users').doc(u.uid),label:'舊版 users'}
@@ -5131,6 +5132,7 @@ async function pullCloud(){
       if(snap.size!==meta.partCount)throw Error(root.label+'：輪迴 '+d.id+' 的雲端片段數量不一致，已停止合併');
       const item=JSON.parse(snap.docs.map(x=>x.data().data).join(''));
       if(item.id!==d.id)throw Error(root.label+'：輪迴 ID 不符，已停止');
+      window.ArchiveSyncFence.assertPreserves(existing,item);
       if(existing?.specialReviews||item.specialReviews){const merged=archiveSpecialMerge(existing?.specialReviews,item.specialReviews);if(JSON.stringify(merged)!==JSON.stringify(archiveSpecialMerge(item.specialReviews)))item.updatedAt=new Date().toISOString();item.specialReviews=merged;}
       if(archiveMergeExtras(item,existing))item.updatedAt=new Date(Math.max(Date.now(),(Date.parse(item.updatedAt||'')||0)+1)).toISOString();
       await operation('readwrite',{type:'put',item});
@@ -5149,11 +5151,18 @@ $('cloudPush').onclick=async()=>{
  const btn=$('cloudPush');btn.disabled=true;let canonDone=false;
  try{
   if(!confirm('確定將本機輪迴正史、交接稿、評語與完整附件一起上傳到私人 Firestore？大量附件會產生多筆讀寫，請先下載完整 .gab 備份。'))return;
+  const account=(await cloudSignedIn()).uid;
+  if(!window.ArchiveSyncFence)throw Error('共同同步鎖尚未載入');
+  const locked=await window.ArchiveSyncFence.run(navigator.locks,account,async()=>{
+  if(cloudAuth.currentUser?.uid!==account)throw Error('同步前帳號已變更');
   if(!window.ArchiveHandoverCloud?.push)throw Error('交接稿同步程式尚未載入，為避免漏同步已停止');
   cloudStatus('正在上傳輪迴正史…');await pushCloud();canonDone=true;
   cloudStatus('正史已上傳，開始交接稿與 PDF 附件的同步…');
-  const result=await window.ArchiveHandoverCloud.push({db:cloudDb,user:await cloudSignedIn(),progress:cloudStatus});
+  const result=await window.ArchiveHandoverCloud.push({db:cloudDb,user:await (async()=>{const user=await cloudSignedIn();if(user.uid!==account)throw Error('同步期間帳號已變更');return user})(),progress:cloudStatus});
   cloudStatus('✅ 正史及交接稿全部上傳完成：交接對話 '+result.threads+'，文字／評語 '+result.text+'，附件 '+result.files+'，刪除標記 '+result.deletes+'，略過未變更 '+result.skipped+' 筆。');
+  return {ok:true};
+  });
+  if(locked?.busyOtherTab)cloudStatus('其他分頁正在同步或匯入，請稍後重新操作。',true);
  }catch(e){
   cloudStatus((canonDone?'⚠ 正史已上傳，交接稿同步未完成：':'⛔ 上傳中斷：')+String(e?.message||e)+'。請保留本機與完整備份。',true);
  }finally{btn.disabled=false;archiveManualBusy=false}
@@ -5164,11 +5173,18 @@ $('cloudPull').onclick=async()=>{
  const btn=$('cloudPull');btn.disabled=true;let canonDone=false;
  try{
   if(!confirm('確定從私人 Firestore 合併下載輪迴正史、交接稿、評語及完整附件？只合併，不會因另一台裝置缺資料就刪除本機內容。'))return;
+  const account=(await cloudSignedIn()).uid;
+  if(!window.ArchiveSyncFence)throw Error('共同同步鎖尚未載入');
+  const locked=await window.ArchiveSyncFence.run(navigator.locks,account,async()=>{
+  if(cloudAuth.currentUser?.uid!==account)throw Error('同步前帳號已變更');
   if(!window.ArchiveHandoverCloud?.pull)throw Error('交接稿同步程式尚未載入，為避免漏同步已停止');
   cloudStatus('正在合併輪迴正史…');await pullCloud();canonDone=true;
   cloudStatus('正史已合併，開始下載交接稿並逐段驗證附件…');
-  const result=await window.ArchiveHandoverCloud.pull({db:cloudDb,user:await cloudSignedIn(),progress:cloudStatus});
+  const result=await window.ArchiveHandoverCloud.pull({db:cloudDb,user:await (async()=>{const user=await cloudSignedIn();if(user.uid!==account)throw Error('同步期間帳號已變更');return user})(),progress:cloudStatus});
   cloudStatus('✅ 正史及交接稿全部合併完成：交接對話 '+result.threads+'，文字／評語 '+result.text+'，附件 '+result.files+'，刪除標記 '+result.deletes+'，保留原有 '+result.skipped+' 筆。');
+  return {ok:true};
+  });
+  if(locked?.busyOtherTab)cloudStatus('其他分頁正在同步或匯入，請稍後重新操作。',true);
  }catch(e){
   cloudStatus((canonDone?'⚠ 正史已合併，但交接稿未完整下載：':'⛔ 下載中斷：')+String(e?.message||e)+'。未驗證的 PDF 不會匯入。',true);
  }finally{btn.disabled=false;archiveManualBusy=false}
@@ -5178,6 +5194,7 @@ window.ArchiveAutoSyncBridge={
  user:()=>cloudAuth?.currentUser||null,
  isSignedIn:uid=>Boolean(uid&&cloudAuth?.currentUser?.uid===uid),
  firestore:()=>cloudDb,
+ refreshCanonical:()=>refresh(),
  localCycles:()=>records,
  localWorlds:()=>Object.values(worldDocs),
  currentWorldId:()=>world,
@@ -5248,5 +5265,5 @@ window.ArchiveAutoSyncBridge={
     window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(err=>console.warn('檔案館離線功能無法註冊：',err)));
   }
 })();
-</script><script src="./chrome-extension/predecessor-chat-core.js?v=2"></script><script src="./../gal-archive-v6/v6-core.js"></script><script src="./../gal-archive-v6/candidate-core.js"></script><script src="./../gal-archive-v6/v6-cycle-bridge.js"></script><script src="./archive-pilot-import.js?v=5"></script><script src="./chrome-extension/gal-core.js?v=0.10.108"></script><script src="./chrome-extension/gal-format-evidence.js?v=0.10.108"></script><script src="./archive-replay.js?v=12"></script><script src="./archive-reconcile.js?v=1"></script><script src="./time-machine.js?v=2"></script><script src="./handover.js?v=9"></script><script src="./handover-cloud.js?v=3"></script><script src="./complete-backup.js?v=2"></script><script src="./archive-reading-export.js?v=2"></script><script src="./archive-observatory-core.js?v=2"></script><script src="./archive-observatory.js?v=2"></script><script src="./archive-auto-sync-core.js?v=1"></script><script src="./archive-auto-sync.js?v=2"></script>
+</script><script src="./chrome-extension/predecessor-chat-core.js?v=2"></script><script src="./../gal-archive-v6/v6-core.js"></script><script src="./../gal-archive-v6/candidate-core.js"></script><script src="./../gal-archive-v6/v6-cycle-bridge.js"></script><script src="./archive-pilot-import.js?v=5"></script><script src="./chrome-extension/gal-core.js?v=0.10.108"></script><script src="./chrome-extension/gal-format-evidence.js?v=0.10.108"></script><script src="./archive-replay.js?v=12"></script><script src="./archive-reconcile.js?v=1"></script><script src="./time-machine.js?v=2"></script><script src="./handover.js?v=9"></script><script src="./handover-cloud.js?v=3"></script><script src="./complete-backup.js?v=2"></script><script src="./archive-reading-export.js?v=2"></script><script src="./archive-observatory-core.js?v=2"></script><script src="./archive-observatory.js?v=2"></script><script src="./archive-auto-sync-core.js?v=1"></script><script src="./archive-sync-fence.js?v=1"></script><script src="./archive-auto-sync.js?v=3"></script>
 </body></html>
