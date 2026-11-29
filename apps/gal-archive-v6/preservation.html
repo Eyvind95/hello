@@ -5,7 +5,7 @@
 <section><h2>一、原庫唯讀保全</h2><p id="operatorStatus" role="status">尚未確認專用授權。一般登入不得開啟舊庫。</p><button id="checkOperator">重新檢查保全專用授權</button><p>必須由可信任管理者另行核定帳號並設定伺服器端專用權限。本工具不會設定權限。</p>
 <label><input id="freeze" type="checkbox" disabled> 我已停止所有舊版分頁、同步、擴充功能寫入及其他資料庫修改，並確認這些舊資料有權備份。</label>
 <label><input id="privateFolder" type="checkbox" disabled> 我會選擇獨立私人備份目錄，不選公開網站、公開共享資料夾或原資料庫位置。</label>
-<button id="preserve" disabled>選擇私人目錄並開始唯讀保全</button></section>
+<button id="capacityProbe" disabled>唯讀清查來源筆數與容量</button><button id="preserve" disabled>選擇私人目錄並開始唯讀保全</button><p class="note">清查會逐筆讀取並估算容量，不建立備份、目的庫或遷移授權。瀏覽器儲存配額不是外部磁碟剩餘空間；估算通過仍需實際保存與回讀。</p></section>
 <section><h2>二、離線核對已保存的備份</h2><p>只讀取自行選擇的備份目錄，不開啟舊庫。請輸入另外保存的總清冊 SHA-256，而非從待驗證檔案自行推算。</p><label>外部保存的總清冊 SHA-256 <input id="manifestHash" type="text" maxlength="64" autocomplete="off" spellcheck="false"></label><button id="verify" disabled>選擇備份子目錄並離線驗證</button></section>
 <section><h2>三、遷移至帳號專屬新館</h2><p>僅在可信任管理者查核歷史所有權後，對此 Google 帳號及上述精確 SHA-256 核發專用遷移授權。請先完成獨立備份。原庫保留，不傳送雲端。中途失敗時，新版館區會阻止此帳號存取未完成的新館；回到此頁選同一備份續行。請關閉所有其他館區、舊版分頁及擴充功能寫入。</p>
 <label><input id="migrationOwner" type="checkbox" disabled> 我已核對歷史館藏歸屬及目前登入的 Google 帳號，確定有權將此份備份遷入這個帳號。</label>

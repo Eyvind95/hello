@@ -6,6 +6,7 @@ const status=msg=>{if(active())$('status').textContent=msg};
 function controls(){
  const ok=active();$('checkOperator').disabled=!ok||busy;
  $('freeze').disabled=$('privateFolder').disabled=!ok||busy||!operator;
+ $('capacityProbe').disabled=!ok||busy||!operator||!$('freeze').checked;
  $('preserve').disabled=!ok||busy||!operator||!picker()||!$('freeze').checked||!$('privateFolder').checked;
  $('verify').disabled=!ok||busy||!picker()||!/^[a-f0-9]{64}$/.test($('manifestHash').value.trim());
  $('manifestHash').disabled=busy||!ok;$('downloadReceipt').disabled=!ok||busy||!receipt;
@@ -28,6 +29,15 @@ $('freeze').onchange=$('privateFolder').onchange=controls;
 const invalidateMigration=()=>{migrationPlan=null;controls()};
 $('manifestHash').oninput=invalidateMigration;
 for(const id of ['migrationOwner','migrationFreeze','migrationBackup'])$(id).onchange=invalidateMigration;
+$('capacityProbe').onclick=()=>run(async handle=>{
+ if(!operator||!$('freeze').checked)throw Error('請先核對授權並凍結寫入');
+ await auth.requireLegacyOperator(handle);handle.guard();
+ status('正在唯讀清查資料表及逐筆容量，不寫入任何館藏…');
+ const result=await api.probeLegacyCapacity({idb:indexedDB,lease:handle,expectedOwnerUid:handle.uid,confirm:'READ-ONLY-LEGACY-CAPACITY'});
+ handle.guard();let estimate=null;try{estimate=await navigator.storage?.estimate?.()??null}catch(_){}handle.guard();
+ receipt={...result,operation:'capacity-probe',origin:location.origin,browserStorageEstimate:estimate?{usage:estimate.usage??null,quota:estimate.quota??null}:null,externalDiskSpaceVerified:false,secureContext:isSecureContext,directoryPickerAvailable:picker(),webLocksAvailable:!!navigator.locks?.request};
+ $('result').textContent=JSON.stringify(receipt,null,2);status(result.readyForPreservation?'唯讀容量清查完成；尚未建立備份。':'唯讀容量清查發現阻擋條件或無舊庫；不得將此當成完整備份。')
+});
 $('preserve').onclick=()=>run(async handle=>{
  if(!operator||!$('freeze').checked||!$('privateFolder').checked||!picker())throw Error('保全前置條件未完成');
  // Invoke picker synchronously in the user gesture before any awaited network call.

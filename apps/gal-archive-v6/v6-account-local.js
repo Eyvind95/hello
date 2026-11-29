@@ -449,6 +449,57 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    if(bytes>PAGE_ESTIMATE_LIMIT)return bytes;
   }return bytes
  }
+ // Read-only capacity check: walk one cursor value at a time, never create
+ // a DB, page pack or destination. Estimates are conservative heuristics;
+ // oversize values are bounded and flagged, not silently omitted.
+ async function probeLegacyCapacity(args){
+  const {idb,lease,expectedOwnerUid,confirm}=args;
+  check(confirm==='READ-ONLY-LEGACY-CAPACITY'&&lease?.uid===expectedOwnerUid&&uidOk(expectedOwnerUid),'缺少舊庫容量清查授權');
+  const guard=()=>lease.guard();guard();
+  const invArgs={idb,lease,expectedOwnerUid,confirm:'READ-ONLY-LEGACY-INVENTORY'},inventory=await inventoryLegacy(invArgs);guard();
+  const tables=[];let totalRows=0,estimatedBytes=0,blockedRows=0;
+  for(const dbInfo of inventory.databases.filter(d=>d.state==='inventoried')){
+   guard();
+   const result=await new Promise((resolve,reject)=>{
+    let reason,stopped=false;const q=idb.open(dbInfo.name);
+    q.onupgradeneeded=()=>{reason=Error('舊庫於容量清查時消失，拒絕建立');q.transaction.abort()};
+    q.onblocked=()=>{stopped=true;reject(Error('舊庫容量清查受阻'))};
+    q.onerror=()=>reject(reason||q.error||Error('舊庫容量清查失敗'));
+    q.onsuccess=()=>{
+     const db=q.result;let tx;try{
+      guard();check(!stopped&&db.version===dbInfo.version&&db.name===dbInfo.name,'舊庫版本已改變');
+      const names=dbInfo.stores.map(s=>s.name);
+      check(JSON.stringify(Array.from(db.objectStoreNames))===JSON.stringify(names),'舊庫資料表已改變');
+      tx=db.transaction(names,'readonly');const out=[];
+      for(const desc of dbInfo.stores){
+       const st=tx.objectStore(desc.name);check(st.keyPath===desc.keyPath&&!st.autoIncrement,'舊庫索引已變更');
+       const row={dbName:dbInfo.name,zone:dbInfo.zone,store:desc.name,rows:0,estimatedBytes:0,largestObservedEstimate:0,oversizeRows:0,complexRows:0,firstBlockedOrdinal:null,estimateComplete:true};out.push(row);
+       const cursor=st.openCursor();
+       cursor.onsuccess=()=>{try{
+        guard();const c=cursor.result;if(!c)return;
+        check(typeof c.primaryKey==='string'&&c.value?.[st.keyPath]===c.primaryKey,'舊庫資料鍵不符');
+        row.rows++;check(row.rows<=desc.count,'舊庫清查期間筆數增加');
+        let estimate;try{estimate=estimateLegacyRow(c.value)}catch(e){if(!String(e.message).includes('單筆資料結構超限'))throw e;row.complexRows++;row.estimateComplete=false;row.firstBlockedOrdinal??=row.rows}
+        if(estimate!==undefined){
+         row.estimatedBytes+=estimate;check(Number.isSafeInteger(row.estimatedBytes),'容量估算超限');
+         row.largestObservedEstimate=Math.max(row.largestObservedEstimate,estimate);
+         if(estimate>PAGE_ESTIMATE_LIMIT){row.oversizeRows++;row.estimateComplete=false;row.firstBlockedOrdinal??=row.rows}
+        }
+        c.continue()
+       }catch(e){reason=e;try{tx.abort()}catch(_){}}}
+      }
+      tx.oncomplete=()=>{db.close();try{guard();check(out.every((v,i)=>v.rows===dbInfo.stores[i].count),'舊庫容量清查筆數不符');resolve(out)}catch(e){reject(e)}};
+      tx.onabort=()=>{db.close();reject(reason||tx.error||Error('舊庫容量清查交易中止'))};tx.onerror=()=>{};
+     }catch(e){try{tx?.abort()}catch(_){}db.close();reject(e)}
+    }
+   });guard();
+   for(const table of result){tables.push(table);totalRows+=table.rows;estimatedBytes+=table.estimatedBytes;blockedRows+=table.oversizeRows+table.complexRows}
+  }
+  check(Number.isSafeInteger(estimatedBytes),'整庫容量估算超限');
+  const finalInventory=await inventoryLegacy(invArgs);guard();check(JSON.stringify(finalInventory)===JSON.stringify(inventory),'容量清查期間舊庫清冊改變');
+  const unsupported=inventory.databases.filter(d=>d.state==='unsupported-version').length,found=inventory.databases.filter(d=>d.state==='inventoried').length;
+  return {format:'gal-archive-v6-legacy-capacity-probe',version:1,readOnly:true,sourceDatabases:found,rows:totalRows,estimatedBytes,estimateComplete:blockedRows===0&&unsupported===0,blockedRows,unsupportedDatabases:unsupported,perRowEstimateLimit:PAGE_ESTIMATE_LIMIT,tables,inventory,readyForPreservation:found>0&&blockedRows===0&&unsupported===0,backupCreated:false,ownershipProven:false,migrationAllowed:false,pointInTimeProven:false}
+ }
  async function preserveLegacyInternal({idb,lease,expectedOwnerUid,confirm,dbName},page){
   check(lease&&uidOk(expectedOwnerUid)&&lease.uid===expectedOwnerUid&&confirm==='READ-ONLY-LEGACY-PRESERVE','缺少明示舊庫保全授權');
   const guard=()=>lease.guard();guard();const rule=legacySchemas[dbName];check(rule&&typeof idb.databases==='function','未知舊庫或無法安全列舉');
@@ -976,5 +1027,5 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    return {format:'gal-archive-v6-migration-receipt',version:1,manifestSha256,sourceRows,targetRows,alreadyPresent,added,tables,derivedCatalogRows:targetRows-sourceRows,liveSourceMatched:true,backupVerified:true,destinationReadbackVerified:true,complete:true,ownershipProven:false,pointInTimeProven:false,legacyDeleted:false,cloudChanged:false}
   })
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,probeLegacyCapacity,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
 });
