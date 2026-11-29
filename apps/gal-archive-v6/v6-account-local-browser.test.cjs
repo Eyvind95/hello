@@ -268,7 +268,32 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   await refuse(()=>api.inspectScopedBundle({blob:new Blob([savedBundle,new Uint8Array([0])]),lease:migLease}));
   await migLease.withBackup(async l=>{await refuse(()=>l.execute('cycles',[{store:'cycles',type:'add',value:{id:'no'}}]))});
   await refuse(()=>api.migrateLegacyCollection(migrate)); // completed target is no longer empty
-  await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});mc.dispose();
+  // Restore only the synthetic same-UID backup in an emulated empty destination.
+  const restoreBase={blob:savedBundle,lease:migLease,expectedManifestSha256:bundle.receipt.manifestSha256,confirm:'RESTORE-SAME-UID-SCOPED-BUNDLE',externalFreezeConfirmed:true,externalBackupConfirmed:true};
+  await refuse(()=>api.restoreScopedBundle({...restoreBase,dryRun:true})); // nonempty destination
+  mc.dispose();
+  // Test fixture only: simulate a new browser by deleting the synthetic target, never the legacy databases.
+  check(migUid==='test-only-migration-owner','refuse deletion outside test fixture');
+  for(const zone of Object.keys(api.schemas))await new Promise((resolve,reject)=>{const q=indexedDB.deleteDatabase(api.name(migUid,zone));q.onsuccess=resolve;q.onerror=()=>reject(q.error);q.onblocked=()=>reject(Error('synthetic target still open'))});
+  const rc=api.create({idb:indexedDB,currentUid:()=>migUid,onClear:()=>{},migrationAccess:true}),rt=rc.select(migUid);
+  const rl={uid:migUid,guard:()=>rc.assertActive(rt),execute:(z,o)=>rc.execute(rt,z,o),withMigration:f=>rc.withMigration(rt,f),withBackup:f=>rc.withBackup(rt,f)};
+  const restoreArgs={...restoreBase,lease:rl};
+  await refuse(()=>api.restoreScopedBundle({...restoreArgs,expectedManifestSha256:'0'.repeat(64),dryRun:true}));
+  const rp=await api.restoreScopedBundle({...restoreArgs,dryRun:true});
+  check(rp.recordsWritten===0&&rp.rows===bundle.receipt.rows&&rp.alreadyPresent===0,'restore preflight');
+  check((await rl.execute('cycles',[{store:'cycles',type:'count'}]))[0]===0,'restore preflight wrote');
+  let restoreInterrupted=false;const oldAdd=IDBObjectStore.prototype.add;
+  IDBObjectStore.prototype.add=function(...args){if(this.name==='entries'&&!restoreInterrupted){restoreInterrupted=true;throw Error('synthetic restore interruption')}return oldAdd.apply(this,args)};
+  try{await refuse(()=>api.restoreScopedBundle(restoreArgs))}finally{IDBObjectStore.prototype.add=oldAdd}
+  check(restoreInterrupted,'restore interruption not reached');await refuse(()=>rl.execute('cycles',[{store:'cycles',type:'all'}]));
+  const resumedRestore=await api.restoreScopedBundle({...restoreArgs,dryRun:true});check(resumedRestore.alreadyPresent>0&&resumedRestore.alreadyPresent<rp.rows,'restore resume preflight');
+  const completedRestore=await api.restoreScopedBundle(restoreArgs);
+  check(completedRestore.complete&&completedRestore.added+completedRestore.alreadyPresent===rp.rows&&!completedRestore.legacyChanged&&!completedRestore.cloudChanged,'restore receipt');
+  const [restoredFile]=await rl.execute('handovers',[{store:'entries',type:'get',key:'old-file'}]);
+  check(restoredFile.self===restoredFile&&restoredFile.blob instanceof File&&restoredFile.blob.lastModified===123&&await restoredFile.blob.text()==='raw bytes','restored file');
+  const restoredBundle=await api.exportScopedBundle({lease:rl});check(eq(restoredBundle.receipt.tables,bundle.receipt.tables),'restored tables mismatch');
+  await refuse(()=>api.restoreScopedBundle(restoreArgs));rc.dispose();
+  await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});
   await folder.removeEntry('table-001-page-000001.galpreserve');await refuse(()=>api.verifySavedLegacyCollection(offlineArgs));
   await opfs.removeEntry(parent.name,{recursive:true});
   const editDb=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-handovers-v1',3);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
