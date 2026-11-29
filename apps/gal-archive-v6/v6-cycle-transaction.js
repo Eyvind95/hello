@@ -44,8 +44,9 @@ function connect(db){
   }
   const backup={format:'gal-archive-v6-cycle-test-backup',version:1,transactionId,candidateSha256:p.candidateSha256,sourceSha256:p.sourceSha256,reviewId:p.reviewId,targets};
   const receipt={format:'gal-archive-v6-cycle-test-receipt',version:1,transactionId,status:'applied',backupSha256:await digest(backup),candidateSha256:p.candidateSha256,appliedAt,changed:changed.length};
-  await atomic({backup,receipt,expected:null});return verify(transactionId)
+  await atomic({backup,receipt,expected:null});return committedReadback(transactionId)
  }
+ async function committedReadback(id){try{return await verify(id)}catch(cause){const e=new Error('交易已提交，但回讀尚未核對成功；不得當成未寫入：'+id,{cause});e.committed=true;e.transactionId=id;throw e}}
  async function verify(id){
   const state=await snapshot(),receipt=state.receipts.find(x=>x.transactionId===id),backup=state.backups.find(x=>x.transactionId===id);
   check(receipt?.format==='gal-archive-v6-cycle-test-receipt'&&backup?.format==='gal-archive-v6-cycle-test-backup'&&receipt.version===1&&backup.version===1&&receipt.candidateSha256===backup.candidateSha256&&receipt.backupSha256===await digest(backup)&&['applied','rolled-back'].includes(receipt.status),'備份與收據雜湊不符');
@@ -60,7 +61,7 @@ function connect(db){
  }
  async function rollback(id,{confirmed=false}={}){
   check(confirmed===true,'須明確確認隔離還原');const v=await verify(id);check(v.receipt.status==='applied','已還原，不可重複');
-  const receipt={...v.receipt,status:'rolled-back',rolledBackAt:new Date().toISOString()};await atomic({backup:v.backup,receipt,expected:v.receipt,rollback:true});return verify(id)
+  const receipt={...v.receipt,status:'rolled-back',rolledBackAt:new Date().toISOString()};await atomic({backup:v.backup,receipt,expected:v.receipt,rollback:true});return committedReadback(id)
  }
  return Object.freeze({prepare,cancel,apply,rollback,verify,snapshot});
 }

@@ -29,6 +29,11 @@ test('actual Chromium isolated multi-cycle transaction, backup, CAS, exact rollb
   // The second target changes after preview; the first must not be partially committed.
   const stale=await x.prepare(f),changed=structuredClone(f.records[1]);changed.messages[0].text='concurrent edit';await write(other,'cycles',[changed]);const conflict=await x.snapshot();
   await reject(()=>x.apply(stale.token,{confirmed:true}),'CAS conflict');check(eq(await x.snapshot(),conflict),'partial CAS write');await write(other,'cycles',[f.records[1]]);
+  // Inject a failure after one real put was queued, not just before writes.
+  const failure=await x.prepare(f),put=IDBObjectStore.prototype.put;let attempted=0;
+  IDBObjectStore.prototype.put=function(...args){if(this.name==='cycles'&&++attempted===2)throw Error('synthetic second put failure');return put.apply(this,args)};
+  try{await reject(()=>x.apply(failure.token,{confirmed:true}),'synthetic second put failure')}finally{IDBObjectStore.prototype.put=put}
+  check(attempted===2&&eq(await x.snapshot(),original),'write failure left partial records, backup or receipt');
   const q=await y.prepare(f);const applied=await x.apply(p.token,{confirmed:true});check(applied.verified&&applied.receipt.changed===2,'apply');check(applied.backup.targets[0].after.messages[0].text==='正史','mutable preview leaked');
   const now=await x.snapshot();check(now.backups.length===1&&now.receipts.length===1,'atomic receipt');check(now.records.find(z=>z.id==='cycle0').pilotMessages[1].text.includes(b.gap),'missing gap');check(eq(now.records.find(z=>z.id==='other'),f.records[2]),'other cycle changed');
   for(const t of applied.backup.targets){const z=structuredClone(t.after);z.updatedAt=t.before.updatedAt;check(b.sameUnchanged(t.before,z),'non-target changed')}
@@ -37,6 +42,9 @@ test('actual Chromium isolated multi-cycle transaction, backup, CAS, exact rollb
   const id=applied.receipt.transactionId;db.close();other.close();const reopened=await api.open(name),z=api.connect(reopened);check((await z.verify(id)).verified,'reopen readback');
   await reject(()=>z.rollback(id),'明確確認');const edited=structuredClone(now.records.find(t=>t.id==='cycle1'));edited.opening='new edit';await write(reopened,'cycles',[edited]);const beforeRefusal=await z.snapshot();await reject(()=>z.rollback(id,{confirmed:true}),'回讀衝突');check(eq(await z.snapshot(),beforeRefusal),'rollback overwrote edit');await write(reopened,'cycles',[now.records.find(t=>t.id==='cycle1')]);
   const tamper=structuredClone(applied.backup);tamper.targets[0].before.opening='forged';await write(reopened,'importBackups',[tamper]);await reject(()=>z.rollback(id,{confirmed:true}),'雜湊');await write(reopened,'importBackups',[applied.backup]);
+  attempted=0;IDBObjectStore.prototype.put=function(...args){if(this.name==='cycles'&&++attempted===2)throw Error('synthetic second restore failure');return put.apply(this,args)};
+  try{await reject(()=>z.rollback(id,{confirmed:true}),'synthetic second restore failure')}finally{IDBObjectStore.prototype.put=put}
+  check(attempted===2&&eq(await z.snapshot(),now),'failed rollback left partial records or receipt');
   const undone=await z.rollback(id,{confirmed:true});check(undone.receipt.status==='rolled-back','rollback status');const end=await z.snapshot();check(eq(end.records,original.records)&&eq(end.backups,[applied.backup]),'exact restore/backup');await reject(()=>z.rollback(id,{confirmed:true}),'已還原');reopened.close();return {ok:true,targets:2,backups:end.backups.length,receipts:end.receipts.length,restored:true};
  },fixture());a.deepEqual(result,{ok:true,targets:2,backups:1,receipts:1,restored:true});a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
