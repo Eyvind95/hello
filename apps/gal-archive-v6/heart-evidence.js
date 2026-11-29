@@ -1,11 +1,11 @@
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./v6-core'):root.GalArchiveV6);if(typeof module==='object'&&module.exports)module.exports=api;else root.GalArchiveV6HeartEvidence=api})(globalThis,function(core){
 'use strict';
 const FORMAT='gal-archive-v6-heart-reading-approval',NAMES=Object.freeze(['睡前題','聊天','事件分類','他對我出的題與我的回答','我對他出的題與他的回答','錨相關獨立清冊']),TYPES=Object.freeze({'heart-original':'integrated-rows','heart-diagnostic':'diagnostic-sections','heart-newborn':'newborn-category'}),MAX=8*1024*1024;
-const QA='4o-exact-questions',ANCHOR='4o-anchor-topic',DIAG='diagnostic-exact-evidence',LINKED='diagnostic-linked-set';
+const QA='4o-exact-questions',ANCHOR='4o-anchor-topic',DIAG='diagnostic-exact-evidence',LINKED='diagnostic-linked-set',NEWEX='newborn-exact-topic',NEWQA='newborn-exact-qa-set',NEWCOR='newborn-corrections';
 const check=(v,m)=>{if(!v)throw Error(m)},hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),str=x=>typeof x==='string'&&x.trim().length>0,int=x=>Number.isSafeInteger(x)&&x>=0;
 function validateApproval(m){
  check(m?.format===FORMAT&&m.version===1&&m.reviewOnly===true&&m.canonical===false&&m.importable===false&&Array.isArray(m.entries)&&m.entries.length>0&&m.entries.length<=1000,'不是私人閱讀核定清冊');
- const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&[QA,ANCHOR].includes(a.adapter))||(a.slot==='heart-diagnostic'&&[DIAG,LINKED].includes(a.adapter)))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&a.bytes<=MAX&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
+ const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&[QA,ANCHOR].includes(a.adapter))||(a.slot==='heart-diagnostic'&&[DIAG,LINKED].includes(a.adapter))||(a.slot==='heart-newborn'&&[NEWEX,NEWQA,NEWCOR].includes(a.adapter)))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&a.bytes<=MAX&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
  return m;
 }
 const digestText=t=>core.digest(new TextEncoder().encode(t));
@@ -96,6 +96,34 @@ async function exactDiagnostic(p,a,source){
  for(const g of groups.values())out.push(unit(a,g.section,g.title,g.refs,{version:p.version,entries:g.entries,formalCandidateGroups:formal,boundaryGroups:boundary,notes:p.notes??p.note},g.qualifier));
  return out;
 }
+function newbornScope(source,p){
+ check(source.binding.slot==='heart-newborn'&&source.summary.status==='completed'&&p.task==='HEART-NEWBORN-ARCH-001'&&p.reviewOnly===true&&p.canonical!==true&&p.importable!==true&&p.sourceSha256===source.summary.hash,'新生原件或考古身分不符');
+}
+function newbornExactRange(source,p){
+ newbornScope(source,p);check(Array.isArray(p.range)&&p.range.length===2&&p.range.every(int)&&p.range[0]<=p.range[1]&&Array.isArray(p.fragments)&&p.fragments.length>0&&Array.isArray(p.missing)&&p.missing.length===0,'新生精切範圍或缺件不符');p.range.forEach(i=>inScope(source,i));
+}
+async function newbornFragment(source,p,r,field){
+ check(int(r.index)&&r.index>=p.range[0]&&r.index<=p.range[1]&&!Object.hasOwn(r,'storage'),'新生精切越界或未知限制');return exactRef(source,r,NEWEX,field)
+}
+async function exactNewbornTopic(p,a,source){
+ newbornExactRange(source,p);const out=[];
+ for(const r of p.fragments){check(int(r.category)&&r.category>=1&&r.category<=6&&str(r.label)&&str(r.attribution),'新生主題分類不符');out.push(unit(a,NAMES[r.category-1],r.label,[await newbornFragment(source,p,r,'newbornTopic')],r,'主題精切候選／保留作者歸屬，非正式題數'))}return out;
+}
+async function newbornCorrections(p,a,source){
+ newbornScope(source,p);check(p.version==='V2'&&p.canonical===false&&p.importable===false&&Array.isArray(p.items)&&Array.isArray(p.limits),'新生更正清冊不符');
+ const out=[],ids=new Set();for(const g of p.items){check(/^K\\d+$/.test(g.id)&&!ids.has(g.id)&&str(g.title)&&str(g.decision)&&str(g.status)&&Array.isArray(g.sourceRefs)&&g.sourceRefs.length>0,'新生更正群組不符');ids.add(g.id);const refs=[];for(const r of g.sourceRefs)refs.push(await rowRef(source,r,'newborn'));out.push(unit(a,NAMES[1],'更正候選｜'+g.id+'｜'+g.title,refs,g,'歷史更正鏈／不覆寫原件'))}
+ for(const g of p.limits){check(int(g.index)&&g.source?.index===g.index&&str(g.type)&&str(g.action),'新生限制定位不符');out.push(unit(a,NAMES[1],'限制 #'+g.index,[await rowRef(source,g.source,'newborn')],g,'非文字或未驗全證據／不得猜補'))}return out;
+}
+// Complete QA set: preserve group identity across the two shard boundaries.
+async function verifyNewbornQASet(files,approval,source){
+ validateApproval(approval);check(source?.summary?.zone==='heart'&&source.summary.reviewOnly===true&&source.summary.importable===false&&source.binding.slot==='heart-newborn'&&source.summary.status==='completed'&&source.binding.start===0&&source.binding.end===209&&source.raw.rows.length===210,'新生問答原件範圍不符');
+ check(Array.isArray(files)&&files.length===3,'新生精切問答須完整三分片');
+ const inputs=[],hashes=new Set();for(const bytes of files){check(bytes instanceof ArrayBuffer||ArrayBuffer.isView(bytes),'問答文件須為位元組');const b=bytes instanceof ArrayBuffer?new Uint8Array(bytes.slice(0)):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice();check(b.length>0&&b.length<=MAX,'問答文件大小超限');const hash=await core.digest(b),a=approval.entries.find(e=>e.sha256===hash);check(a&&a.adapter===NEWQA&&a.slot===source.binding.slot&&a.sourceSha256===source.summary.hash&&a.bytes===b.length&&!hashes.has(hash),'問答文件核定或重複不符');hashes.add(hash);const p=core.parse(b);newbornExactRange(source,p);inputs.push({a,p})}
+ inputs.sort((a,b)=>a.p.range[0]-b.p.range[0]);const ranges=[[0,77],[78,149],[150,209]],groups=new Map(),kinds=['Q','A','judgment','confirmation','Q-invalid-premise','A-retry','Q-reask','correction','A-attempt1','A-attempt2','A-attempt3','answer-key','refused-proposal','judgment-key','A-reconstruction','request-reanalysis','A-extension','correction-question','reanalysis','extension-authorization','A-partial','continuation','discussion'];
+ for(const [i,{a,p}] of inputs.entries()){check(p.range.every((v,j)=>v===ranges[i][j]),'新生問答分片不連續');for(const r of p.fragments){check(/^[GP]\\d{2}$/.test(r.group)&&kinds.includes(r.kind),'新生問答角色標記不符');const ref=await newbornFragment(source,p,r,'newbornQA:'+r.kind);let g=groups.get(r.group);if(!g){g={a,refs:[],entries:[],files:[]};groups.set(r.group,g)}g.refs.push(ref);g.entries.push(r);if(!g.files.some(f=>f.sha256===a.sha256))g.files.push({filename:a.filename,sha256:a.sha256})}}
+ const out=[];for(const [id,g] of groups){const isG=id[0]==='G';check(g.entries.some(r=>r.kind==='Q'&&r.role===(isG?'assistant':'user'))&&g.entries.some(r=>r.kind==='A'&&r.role===(isG?'user':'assistant')),'新生問答缺少核定題答');out.push(unit(g.a,isG?NAMES[3]:NAMES[4],id,g.refs,{entries:g.entries,files:g.files},'精切問答群組／跨分片合讀，重答及更正不計新題'))}
+ return {hashes:[...hashes],units:out,reviewOnly:true,canonical:false,importable:false}
+}
 function sectionName(n){if(n==='錨與支點')return NAMES[5];check(NAMES.includes(n),'未知閱讀分類');return n}
 function unit(a,section,title,refs,metadata,qualifier=''){
  check(NAMES.includes(section)&&Array.isArray(refs),'閱讀分類不符');
@@ -113,6 +141,9 @@ async function verifyFile(bytes,approval,source){
  else if(a.adapter===QA){out.push(...await exactQuestions(p,a,source))}
  else if(a.adapter===DIAG){out.push(...await exactDiagnostic(p,a,source))}
  else if(a.adapter===LINKED){throw Error('診斷關聯證據須完整選取兩分片及時間線')}
+ else if(a.adapter===NEWEX){out.push(...await exactNewbornTopic(p,a,source))}
+ else if(a.adapter===NEWCOR){out.push(...await newbornCorrections(p,a,source))}
+ else if(a.adapter===NEWQA){throw Error('新生精切問答須完整三分片')}
  else if(a.adapter==='integrated-rows'){
   check(p.format==='independent-chat-integrated-review'&&p.version===2&&p.status==='technical-reconciliation'&&Array.isArray(p.rows)&&p.sections?.canonical===false&&p.sections?.importable===false,'4o整合文件格式不符');
   verifyRange(source,p.range,p.rows);
@@ -143,7 +174,7 @@ async function verifyFile(bytes,approval,source){
   check(p.version==='V2'&&p.reviewOnly===true&&p.canonical===false&&p.importable===false&&int(p.category)&&p.category>=1&&p.category<=6&&Array.isArray(p.items),'新生分類文件格式不符');
   const n=NAMES[p.category-1];check(p.title===n||(p.category===6&&str(p.title)),'新生分類名稱不符');
   const append=async(g,qualifier)=>{check(Array.isArray(g.sourceRefs)&&str(g.id),'分類群組缺少來源');const refs=[];for(const r of g.sourceRefs)refs.push(await rowRef(source,r,'newborn'));out.push(unit(a,n,g.title||g.topic||g.id,refs,g,qualifier))};
-  for(const g of p.items)await append(g,'核定閱讀群組');
+  for(const g of p.items)await append(g,p.task==='HEART-NEWBORN-ARCH-001'&&p.category===1?(['S01','S02','S05','S06'].includes(g.id)?'明示正式夜間睡前題':g.id==='S03'?'考前非夜間收尾／不計正式夜間題':g.id==='S04'?'提議收尾但續聊／不計正式夜間題':'睡前候選'): '核定閱讀群組');
   for(const g of p.nonFormalOpenings||[])await append(g,'非正式開場／告別上下文，不計正式睡前題');
  }
  return {hash,slot:a.slot,adapter:a.adapter,units:out,reviewOnly:true,canonical:false,importable:false};
@@ -204,5 +235,5 @@ async function resolve(source,ref){
  check(ref.scope==='whole-visible-context','未知來源定位類別');
  return rowRef(source,{...ref,rangeCodePoint:ref.rangeCodePoint,rangeUtf16:ref.rangeUtf16},'integrated').then(()=>inScope(source,ref.index));
 }
-return Object.freeze({FORMAT,NAMES,TYPES,QA,ANCHOR,DIAG,LINKED,MAX,validateApproval,verifyFile,verifyLinkedSet,resolve});
+return Object.freeze({FORMAT,NAMES,TYPES,QA,ANCHOR,DIAG,LINKED,NEWEX,NEWQA,NEWCOR,MAX,validateApproval,verifyFile,verifyLinkedSet,verifyNewbornQASet,resolve});
 });
