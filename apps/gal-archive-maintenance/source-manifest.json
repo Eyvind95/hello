@@ -1,0 +1,18 @@
+{
+  "sourceCommit": "158732cb04b62ad2f18207de290c4e1d2a6d8f1c",
+  "files": {
+    "preservation-ui.js": "d0486b077f19b7017884ba4a1925a095c1c20671",
+    "gallery-auth.js": "c23ddede240b301109b36cb4a43068b2b1976109",
+    "v6-account-local.js": "6fc0069da761e5aa86e20e4364175457e8b0e184",
+    "v6.css": "2dd130673bcd3394868fcfee29e53c95b2b7f65a",
+    "gallery-auth-test.cjs": "2c09908737ed3f5ec8e16c6adafad3ce67d96687"
+  },
+  "htmlSourceBlob": "5ba5551cf56c25d2b79dd47991bff27f0a3816f2",
+  "htmlChanges": [
+    "eyebrow",
+    "notice",
+    "return link removed"
+  ],
+  "intendedOrigin": "https://eyvind95.github.io",
+  "intendedPath": "/hello/apps/gal-archive-maintenance/preservation.html"
+}
