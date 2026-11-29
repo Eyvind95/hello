@@ -58,6 +58,47 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal(await page.evaluate(()=>{const link=document.createElement('a');link.dataset.v6Nav='';link.href='https://example.invalid/';document.querySelector('.app').append(link);const allowed=link.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));link.remove();return allowed}),false);
   a.match(await page.locator('#cycles').innerText(),/A_PRIVATE_TITLE/);
   a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);
+  // Restore the original V5 audit rail on authenticated V6: all six kinds, clicks and scoped blue-point persistence.
+  const auditOriginal=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  await page.evaluate(async()=>{
+   const api=archiveScopedGuard(),text='Synthetic audit fixture. '.repeat(45);
+   const m=(id,role,minute,extra={})=>({id,role,text,sourceCreatedAt:'2026-01-01T00:'+minute+':00Z',...extra});
+   await api.updateCycle('same',r=>({record:{...r,messages:[
+    m('audit-me','me','10'),m('audit-ai','ai','11',{sourceKind:'gal-ai-native',sourceEventId:'native-a',chatKey:'audit-test',messageOrder:1,scanIndex:1}),
+    m('audit-auto','ai','12',{sourceKind:'gal-ai-native',sourceEventId:'native-b',chatKey:'audit-test',messageOrder:2,scanIndex:2,autoContinue:{kind:'whif-adjacent-character-replies',previousSourceEventId:'native-a'}}),
+    m('audit-time','me','08'),m('audit-next','ai','13'),m('audit-skip','me','14',{text:'made in heaven '+text}),m('audit-pair','me','15'),m('audit-end','ai','16')
+   ],events:[{id:'audit-event',title:'accepted',text,status:'accepted',storyPlacement:{beforeId:'audit-next',sequence:0}},{id:'audit-declined',title:'declined',text,status:'declined'}],
+   pilotMessages:[m('pilot-a','me','20'),m('pilot-b','ai','19')]},result:true}));
+   await refresh();
+  });
+  a.equal(await page.locator('#archiveAuditTrack [data-audit-kind="event"]').count(),1);
+  const auditKinds={pair:'archive-audit-flash',time:'archive-time-flash',event:'archive-event-flash',autoContinue:'archive-auto-continue-flash',skip:'archive-skip-flash'};
+  const auditBefore=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  for(const [kind,flash] of Object.entries(auditKinds)){
+   const mark=page.locator('#archiveAuditTrack [data-audit-kind="'+kind+'"]').first();a.equal(await mark.isVisible(),true,kind);
+   const index=await mark.getAttribute('data-audit-jump');await mark.focus();await mark.press('Enter');
+   a.equal(await page.locator('#chat [data-dialogue-index="'+index+'"]').evaluate((el,cls)=>el.classList.contains(cls),flash),true,kind);
+  }
+  await page.locator('#archiveAuditToggle').click();a.equal(await page.locator('#archiveAuditIssues').isVisible(),true);
+  await page.locator('#archiveSkipBox summary').click();a.equal(await page.locator('#archiveSkipBox [data-audit-jump]').first().isVisible(),true);
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]),auditBefore);
+  page.once('dialog',d=>d.accept('synthetic special review'));
+  await page.locator('[data-message-id="audit-ai"] [data-special-action="mark"]').click();
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&!!document.querySelector('#archiveAuditTrack [data-audit-kind="special"]'));
+  const blue=page.locator('#archiveAuditTrack [data-audit-kind="special"]');a.equal(await blue.isVisible(),true);
+  await blue.focus();await blue.press('Enter');a.equal(await page.locator('[data-message-id="audit-ai"]').evaluate(e=>e.classList.contains('archive-special-flash')),true);
+  const marked=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  a.deepEqual({...marked,specialReviews:undefined,updatedAt:auditBefore.updatedAt},{...auditBefore,specialReviews:undefined});
+  await page.locator('[data-message-id="audit-ai"] [data-special-action="resolve"]').click();
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&!document.querySelector('#archiveAuditTrack [data-audit-kind="special"]'));
+  a.equal(Object.values((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0])).specialReviews)[0].status,'resolved');
+  await page.locator('button[data-tab="pilotChat"]').click();
+  const pilotMark=page.locator('#pilotAuditTrack [data-audit-kind="time"]').first();a.equal(await pilotMark.isVisible(),true);
+  const pilotIndex=await pilotMark.getAttribute('data-audit-jump');await pilotMark.focus();await pilotMark.press('Enter');
+  a.equal(await page.locator('#pilotChatList [data-dialogue-index="'+pilotIndex+'"]').evaluate(e=>e.classList.contains('archive-time-flash')),true);
+  a.equal(await page.locator('#pilotAuditTrack [data-audit-kind="pair"]').count(),0);
+  await page.evaluate(async original=>{await archiveScopedGuard().updateCycle('same',()=>({record:original,result:true}));await refresh()},auditOriginal);
+  await page.locator('button[data-tab="chat"]').click();
   await page.locator('button[data-tab="opening"]').click();a.equal(await page.locator('#docEditor').inputValue(),'A_PRIVATE_OPENING');
   a.equal(await page.locator('#saveDoc').isVisible(),true);a.equal(await page.locator('#cloudBtn').isVisible(),false);
   const rejected=await page.evaluate(async()=>{try{await operation('readwrite',{type:'delete',id:'same'});return false}catch(e){return /唯讀/.test(e.message)}});a.equal(rejected,true);
