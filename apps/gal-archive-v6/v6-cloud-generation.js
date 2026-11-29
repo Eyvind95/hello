@@ -24,6 +24,7 @@ function exactJson(value){
  }
  visit(value,0);return JSON.stringify(value)
 }
+async function recordDigest(record){return digest(enc.encode(exactJson(record)))}
 async function build(record){
  check(record&&id(record.id)&&id(record.world)&&typeof record.updatedAt==='string'&&Number.isFinite(Date.parse(record.updatedAt)),'輪迴或版本時間不符');
  const bytes=enc.encode(exactJson(record));check(bytes.length>0&&bytes.length<=MAX_BYTES,'輪迴版本超過容量限制');
@@ -57,7 +58,7 @@ function connect(adapter,{assertPreserves}={}){
  async function prepare(record){
   const next=structuredClone(record),prior=await read(next.id);
   if(prior){assertPreserves(prior.record,next);check(next.world===prior.record.world,'禁止跨世界觀替換');}
-  const generation=await build(next);
+  const generation=await build(next);check(!adapter.maxBytes||generation.pointer.bytes<=adapter.maxBytes,'此雲端服務的單輪容量超限，未上傳任何片段');
   const unchanged=!!prior&&prior.pointer.sha256===generation.pointer.sha256;
   if(prior&&!unchanged)check(Date.parse(next.updatedAt)>Date.parse(prior.pointer.updatedAt),'版本時間未前進，須獨立核對');
   const token={};pending.set(token,{prior:prior?.pointer??null,generation,unchanged});
@@ -82,5 +83,5 @@ function connect(adapter,{assertPreserves}={}){
  }
  return Object.freeze({read,prepare,publish,cancel:token=>pending.delete(token)});
 }
-return Object.freeze({FORMAT,PART_BYTES,MAX_BYTES,validate,build,hydrate,connect,exactJson});
+return Object.freeze({FORMAT,PART_BYTES,MAX_BYTES,validate,build,hydrate,connect,exactJson,recordDigest});
 });

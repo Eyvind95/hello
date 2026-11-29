@@ -22,17 +22,23 @@ function createService({adapterForUid}){
  return async function handle(request){
   const auth=request?.auth,d=request?.data;
   check(auth&&safeId(auth.uid)&&auth.token?.galArchiveV6Cloud===true&&auth.token?.firebase?.sign_in_provider==='google.com','缺少 Google 帳號雲端試行授權');
-  check(d&&safeId(d.cycleId),'輪迴識別不符');
+  check(d&&typeof d.op==='string'&&(d.op==='listPointers'||safeId(d.cycleId)),'輪迴識別不符');
   const uid=auth.uid,c=d.cycleId;
   check(d.expectedUid===uid,'請求帳號與已驗證 Google UID 不一致');
   // Exact request shape prevents accidental UID / path injection.
-  const shapes={readPointer:['op','cycleId'],readParts:['op','cycleId','generation'],createPart:['op','cycleId','generation','part'],comparePublish:['op','cycleId','prior','next']};
+  const shapes={listPointers:['op','cursor'],readPointer:['op','cycleId'],readParts:['op','cycleId','generation'],createPart:['op','cycleId','generation','part'],comparePublish:['op','cycleId','prior','next']};
   check(Object.hasOwn(shapes,d.op)&&fields(d,[...shapes[d.op],'expectedUid']),'不支援的雲端操作或額外欄位');
+  if(d.op==='listPointers')check(d.cursor===null||safeId(d.cursor),'雲端清冊游標不符');
   if(d.op==='readParts'||d.op==='createPart')check(uuid(d.generation),'版本識別不符');
   let p,old,part;
   if(d.op==='createPart')part=await verifyPart(d.part,d.generation);
   if(d.op==='comparePublish'){p=pointer(d.next,c);old=d.prior===null?null:pointer(d.prior,c);if(old)check(p.world===old.world&&Date.parse(p.updatedAt)>Date.parse(old.updatedAt)&&p.generation!==old.generation,'版本前進規則不符')}
   const a=await adapterForUid(uid);
+  if(d.op==='listPointers'){
+   const page=await a.listPointers(d.cursor);check(Array.isArray(page?.pointers)&&page.pointers.length<=100&&(page.nextCursor===null||safeId(page.nextCursor)),'雲端清冊不符');
+   const rows=page.pointers.map(p=>{check(safeId(p?.cycleId),'清冊輪迴 ID 不符');return pointer(p,p.cycleId)});
+   check(rows.every((p,i)=>p.cycleId>(i?rows[i-1].cycleId:d.cursor||''))&&(!page.nextCursor||page.nextCursor===rows.at(-1)?.cycleId),'清冊順序或游標不符');return {pointers:rows,nextCursor:page.nextCursor}
+  }
   if(d.op==='readPointer'){const v=await a.readPointer(c);return {pointer:v===null?null:pointer(v,c)}}
   if(d.op==='readParts'){const rows=await a.readParts(c,d.generation);check(Array.isArray(rows)&&rows.length<=MAX_PARTS,'雲端讀取片段超限');let total=0;const seen=new Set();for(const v of rows){await verifyPart(v,d.generation);check(!seen.has(v.index),'片段重複');seen.add(v.index);total+=v.bytes;check(total<=MAX_BYTES,'雲端讀取容量超限')}return {parts:rows}}
   if(d.op==='createPart'){await a.createPart(c,d.generation,part);return {staged:true}}

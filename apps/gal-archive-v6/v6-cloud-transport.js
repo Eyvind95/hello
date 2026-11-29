@@ -11,6 +11,8 @@ function create({lease,call,currentUid}){
   guard();const response=await call({...data,expectedUid:uid});guard();check(response&&response.data&&typeof response.data==='object','雲端回應格式不符');return response.data
  }
  return Object.freeze({
+  maxBytes:4*1024*1024,
+  listPointers:async cursor=>{const r=await request({op:'listPointers',cursor:cursor??null});check(Array.isArray(r.pointers)&&(r.nextCursor===null||typeof r.nextCursor==='string'),'雲端清冊回應不符');return r},
   readPointer:async cycleId=>{const r=await request({op:'readPointer',cycleId});check(Object.hasOwn(r,'pointer'),'缺少雲端索引');return r.pointer},
   readParts:async(cycleId,generation)=>{const r=await request({op:'readParts',cycleId,generation});check(Array.isArray(r.parts),'缺少雲端片段');return r.parts},
   createPart:async(cycleId,generation,part)=>{const r=await request({op:'createPart',cycleId,generation,part});check(r.staged===true,'片段保存未確認')},

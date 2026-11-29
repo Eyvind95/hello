@@ -4,7 +4,7 @@ function fixture(){
  const accounts=new Map();let opens=0,writes=0;
  const handler=svc.createService({adapterForUid:async uid=>{
   opens++;if(!accounts.has(uid))accounts.set(uid,{p:new Map(),g:new Map()});const {p,g}=accounts.get(uid),key=(c,id)=>c+'/'+id;
-  return {readPointer:async c=>structuredClone(p.get(c)??null),readParts:async(c,id)=>structuredClone(g.get(key(c,id))??[]),createPart:async(c,id,part)=>{const k=key(c,id),rows=g.get(k)||[];if(rows.some(x=>x.index===part.index))throw Error('immutable');rows.push(structuredClone(part));g.set(k,rows);writes++},comparePublish:async(c,prior,next)=>{
+  return {listPointers:async cursor=>{const rows=[...p.values()].filter(x=>x.cycleId>(cursor||'')).sort((a,b)=>a.cycleId.localeCompare(b.cycleId));return {pointers:rows.slice(0,100),nextCursor:rows.length>100?rows[99].cycleId:null}},readPointer:async c=>structuredClone(p.get(c)??null),readParts:async(c,id)=>structuredClone(g.get(key(c,id))??[]),createPart:async(c,id,part)=>{const k=key(c,id),rows=g.get(k)||[];if(rows.some(x=>x.index===part.index))throw Error('immutable');rows.push(structuredClone(part));g.set(k,rows);writes++},comparePublish:async(c,prior,next)=>{
    if(JSON.stringify(p.get(c)??null)!==JSON.stringify(prior))return false;
    const body=await core.hydrate(next,g.get(key(c,next.generation))??[],c);
    if(prior)fence.assertPreserves(await core.hydrate(prior,g.get(key(c,prior.generation)),c),body);
@@ -24,7 +24,7 @@ test('callable contract binds trusted Google UID, rejects injection and unauthor
 });
 test('real protocol client via callable service, distinct UIDs and server verification',async()=>{
  const f=fixture(),c=f.client('a'),b=f.client('b'),p=await c.prepare(row(1));
- a.equal(f.writes,0);a.equal((await c.publish(p.token,{confirmed:true})).verified,true);a.deepEqual((await c.read('cycle')).record,row(1));a.equal(await b.read('cycle'),null);
+ a.equal(f.writes,0);a.equal((await c.publish(p.token,{confirmed:true})).verified,true);a.deepEqual((await c.read('cycle')).record,row(1));a.equal(await b.read('cycle'),null);a.equal((await f.invoke('a',{op:'listPointers',cursor:null})).pointers.length,1);a.deepEqual(await f.invoke('b',{op:'listPointers',cursor:null}),{pointers:[],nextCursor:null});
  const next=await core.build(row(2));await a.rejects(f.invoke('a',{op:'createPart',cycleId:'cycle',generation:next.pointer.generation,part:{...next.parts[0],sha256:'0'.repeat(64)}}),/雜湊/);
  await f.invoke('a',{op:'createPart',cycleId:'cycle',generation:next.pointer.generation,part:next.parts[0]});
  await a.rejects(f.invoke('a',{op:'comparePublish',cycleId:'cycle',prior:(await c.read('cycle')).pointer,next:next.pointer}),/缺漏/);

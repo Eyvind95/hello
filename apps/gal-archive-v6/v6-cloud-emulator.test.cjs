@@ -45,6 +45,7 @@ test('Admin SDK callable service on actual Firestore emulator, owner isolation a
   const c=client('admin-owner'),b=client('admin-other'),row=(n,text='甲😀乙'.repeat(25000))=>({id:'cycle',world:'world',updatedAt:'2026-11-29T00:00:0'+n+'Z',messages:[{text}],pilotMessages:[{id:'predecessor-v6:one',text:'保留'}]});
   const p=await c.prepare(row(1));a.ok(p.pointer.partCount>1);a.equal((await c.publish(p.token,{confirmed:true})).verified,true);
   const first=await c.read('cycle');a.deepEqual(first.record,row(1));a.equal(await b.read('cycle'),null);
+  const list=async(uid,cursor=null)=>handler({auth:auth(uid),data:{op:'listPointers',cursor,expectedUid:uid}});a.deepEqual((await list('admin-owner')).pointers,[first.pointer]);a.deepEqual(await list('admin-other'),{pointers:[],nextCursor:null});a.deepEqual(await list('admin-owner','cycle'),{pointers:[],nextCursor:null});
   await a.rejects(handler({auth:auth('admin-other'),data:{op:'readPointer',cycleId:'cycle',expectedUid:'admin-owner'}}),/UID/);
   const owner=env.authenticatedContext('admin-owner').firestore(),other=env.authenticatedContext('admin-other').firestore();
   const ptr=x=>sdk.doc(x,'galArchiveV6Isolated','admin-owner','cycles','cycle');
