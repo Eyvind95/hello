@@ -35,7 +35,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
-  a.match(await page.title(),/V6\.0\.2/);a.match(await page.locator('h1').innerText(),/V6\.0\.2/);
+  a.match(await page.title(),/V6\.0\.3/);a.match(await page.locator('h1').innerText(),/V6\.0\.3/);
   a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
   a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/雲端同步與離線館藏尚未開放/);
   // Actual click navigation, not just visible anchors. Auth must persist across galleries.
@@ -45,7 +45,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
    a.equal(await page.locator('.gallery-nav a').count(),4);
-   a.equal(await page.locator('.gallery-version').innerText(),'V6.0.2');
+   a.equal(await page.locator('.gallery-version').innerText(),'V6.0.3');
    a.equal(await page.locator('body').evaluate(e=>getComputedStyle(e).getPropertyValue('--bg').trim()),'#0b1020');
    const originalViewport=page.viewportSize();
    await page.setViewportSize({width:390,height:844});
@@ -92,6 +92,24 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('[data-message-id="audit-ai"] [data-special-action="resolve"]').click();
   await page.waitForFunction(()=>!archiveScopedDocBusy&&!document.querySelector('#archiveAuditTrack [data-audit-kind="special"]'));
   a.equal(Object.values((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0])).specialReviews)[0].status,'resolved');
+  // Actual file chooser and evidence modal: cancellation, valid marker, and wrong source rejection.
+  const diagnostic={cycleId:'same',scanRunId:'test-diagnostic',nativeFormatAudit:{schemaVersion:1,failures:[{scanIndex:4,sourceMessageId:'synthetic-unmatched',sourceMarkerCount:1,role:'ai',originalDomText:auditBefore.messages.find(m=>m.id==='audit-next').text,originalNativeText:'synthetic native text',reason:'fixture format mismatch'}]}};
+  // Give the intended row a unique exact source identity; identical text alone would be ambiguous.
+  await page.evaluate(async()=>{await archiveScopedGuard().updateCycle('same',r=>({record:{...r,messages:r.messages.map(m=>m.id==='audit-next'?{...m,nativeSourceMessageId:'synthetic-unmatched'}:m)},result:true}));await refresh()});
+  const beforeDiagnostic=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  async function pickDiagnostic(obj){const chooser=page.waitForEvent('filechooser');await page.locator('#archiveSpecialDiagnostic').click();await (await chooser).setFiles({name:'diagnostic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(obj))})}
+  await pickDiagnostic(diagnostic);await page.locator('#scopedSpecialPreview').waitFor({state:'visible'});
+  await page.getByRole('button',{name:'關閉／不標記'}).click();
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]),beforeDiagnostic);
+  await pickDiagnostic(diagnostic);await page.locator('#scopedSpecialPreview').waitFor({state:'visible'});
+  await page.getByRole('button',{name:'確認新增 1 則藍點'}).click();
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&!!document.querySelector('#archiveAuditTrack [data-audit-kind="special"]'));
+  const diagnosed=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  a.deepEqual(diagnosed.messages,beforeDiagnostic.messages);a.deepEqual(diagnosed.events,beforeDiagnostic.events);
+  a.equal(Object.values(diagnosed.specialReviews).filter(m=>m.status==='pending').length,1);
+  await pickDiagnostic(diagnostic);await page.locator('#scopedSpecialPreview').waitFor({state:'visible'});
+  a.equal(await page.getByRole('button',{name:'確認新增 0 則藍點'}).isDisabled(),true);
+  await page.getByRole('button',{name:'關閉／不標記'}).click();
   await page.locator('button[data-tab="pilotChat"]').click();
   const pilotMark=page.locator('#pilotAuditTrack [data-audit-kind="time"]').first();a.equal(await pilotMark.isVisible(),true);
   const pilotIndex=await pilotMark.getAttribute('data-audit-jump');await pilotMark.focus();await pilotMark.press('Enter');
@@ -99,6 +117,18 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal(await page.locator('#pilotAuditTrack [data-audit-kind="pair"]').count(),0);
   await page.evaluate(async original=>{await archiveScopedGuard().updateCycle('same',()=>({record:original,result:true}));await refresh()},auditOriginal);
   await page.locator('button[data-tab="chat"]').click();
+  // Sort two reversed, internally paired manual turns. Refuse cancellation, then confirm backup and compare-and-put.
+  await page.evaluate(async()=>{const m=(id,role,minute)=>({id,role,text:id,sourceCreatedAt:'2026-01-01T00:'+minute+':00Z',sourceTimeOrigin:'manual'});await archiveScopedGuard().updateCycle('same',r=>({record:{...r,messages:[m('late-me','me','20'),m('late-ai','ai','21'),m('early-me','me','10'),m('early-ai','ai','11')],events:[]},result:true}));await refresh()});
+  const beforeSort=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
+  const sortPlan=await page.evaluate(()=>archivePreviewCombinedStorySort(current()));
+  a.ok(sortPlan.integrity.safe&&sortPlan.changed>0&&sortPlan.afterOrange<sortPlan.beforeOrange);
+  page.once('dialog',d=>d.dismiss());await page.locator('#archiveSortCurrentChat').click();
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]),beforeSort);
+  const sortDownload=page.waitForEvent('download');const confirmSort=async d=>d.accept();page.on('dialog',confirmSort);
+  await page.locator('#archiveSortCurrentChat').click();await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#toast')?.textContent.includes('錯序修復完成'));page.off('dialog',confirmSort);
+  a.deepEqual(JSON.parse(fs.readFileSync(await (await sortDownload).path(),'utf8')).cycle,beforeSort);
+  const sorted=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);a.deepEqual(sorted.messages,sortPlan.updated.messages);a.deepEqual({...sorted,messages:beforeSort.messages,updatedAt:beforeSort.updatedAt},beforeSort);
+  await page.evaluate(async original=>{await archiveScopedGuard().updateCycle('same',()=>({record:original,result:true}));await refresh()},auditOriginal);
   await page.locator('button[data-tab="opening"]').click();a.equal(await page.locator('#docEditor').inputValue(),'A_PRIVATE_OPENING');
   a.equal(await page.locator('#saveDoc').isVisible(),true);a.equal(await page.locator('#cloudBtn').isVisible(),false);
   const rejected=await page.evaluate(async()=>{try{await operation('readwrite',{type:'delete',id:'same'});return false}catch(e){return /唯讀/.test(e.message)}});a.equal(rejected,true);
