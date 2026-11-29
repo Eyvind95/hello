@@ -440,6 +440,80 @@ function create({idb,currentUid,onClear}){
   return {format:'gal-archive-legacy-collection-audit',version:1,inventory:before,stores:receipts,rows:receipts.reduce((n,r)=>n+r.rows,0),coverageVerified:true,reReadMatched:true,pointInTimeProven:false,ownershipProven:false,migrationAllowed:false}
  }
 
+
+ // File System Access adapter. Never called by normal login; the caller must
+ // obtain a user-selected private directory and externally confirm ownership.
+ const FILE_RECEIPT_LIMIT=1024*1024,COLLECTION_LIMIT=32*1024*1024;
+ const finalName='collection.json';
+ const fileStem=(table,index)=>'table-'+String(table+1).padStart(3,'0')+'-page-'+String(index+1).padStart(6,'0');
+ async function readSavedJson(directory,filename,guard,limit){
+  guard();const handle=await directory.getFileHandle(filename);guard();const file=await handle.getFile();guard();check(file.size>0&&file.size<=limit,'保全清冊檔案大小不符');
+  const bytes=await file.arrayBuffer();guard();return {data:JSON.parse(dec.decode(bytes)),sha256:await digestBytes(bytes)}
+ }
+ async function writeFreshFile(directory,filename,blob,guard){
+  guard();check(blob instanceof Blob,'保全檔案內容不符');
+  // Fresh random collection directory, deterministic names within it.
+  // The API has no exclusive-create primitive; external writers must stay out.
+  try{await directory.getFileHandle(filename);throw Error('保全檔案已存在，禁止覆寫')}catch(e){if(e.name!=='NotFoundError')throw e}
+  guard();const handle=await directory.getFileHandle(filename,{create:true});guard();const writable=await handle.createWritable({keepExistingData:false});
+  try{guard();await writable.write(blob);guard();await writable.close();guard()}catch(e){try{await writable.abort()}catch(_){}throw e}
+  const saved=await handle.getFile();guard();check(saved.size===blob.size,'落地檔案長度不符');return saved
+ }
+ async function saveLegacyCollection(args){
+  const {lease,parentDirectory,limit=32}=args,guard=()=>lease.guard();guard();
+  check(args.confirm==='READ-ONLY-LEGACY-PRESERVE'&&uidOk(args.expectedOwnerUid)&&lease.uid===args.expectedOwnerUid&&parentDirectory?.kind==='directory'&&Number.isInteger(limit)&&limit>=1&&limit<=128,'保全交付授權或資料夾不符');
+  const inventory=await inventoryLegacy({...args,confirm:'READ-ONLY-LEGACY-INVENTORY'});guard();
+  check(inventory.databases.every(db=>db.state==='absent'||db.state==='inventoried'),'含未支援舊庫版本');
+  const name='gal-archive-preservation-'+crypto.randomUUID();try{await parentDirectory.getDirectoryHandle(name);throw Error('保全資料夾已存在')}catch(e){if(e.name!=='NotFoundError')throw e}
+  guard();const directory=await parentDirectory.getDirectoryHandle(name,{create:true});guard();
+  const plan=[];let table=0;
+  for(const db of inventory.databases.filter(x=>x.state==='inventoried'))for(const st of db.stores){
+   const pages=[];let after=null,hasMore=true,seen=0;
+   while(hasMore){
+    guard();check(pages.length<100000,'分批保全超過頁數限制');
+    const pack=await preserveLegacyPage({...args,dbName:db.name,store:st.name,after,limit});guard();
+    const p=pack.receipt.partition;check(pack.receipt.dbVersion===db.version&&p.totalRows===st.count,'原庫筆數或版本變動');
+    const stem=fileStem(table,pages.length),dataFile=stem+'.galpreserve',receiptFile=stem+'.json';
+    await writeFreshFile(directory,dataFile,pack.blob,guard);
+    const receiptBytes=enc.encode(JSON.stringify(pack.receipt));check(receiptBytes.length<=FILE_RECEIPT_LIMIT,'分批收據過大');
+    await writeFreshFile(directory,receiptFile,new Blob([receiptBytes]),guard);
+    const savedReceipt=await readSavedJson(directory,receiptFile,guard,FILE_RECEIPT_LIMIT);guard();check(JSON.stringify(savedReceipt.data)===JSON.stringify(pack.receipt),'落地收據不符');
+    const handle=await directory.getFileHandle(dataFile);guard();const saved=await handle.getFile();guard();
+    await verifyLegacyPack({blob:saved,receipt:savedReceipt.data,lease});guard();
+    pages.push({dataFile,receiptFile,receiptSha256:savedReceipt.sha256});seen+=pack.receipt.counts[0].count;after=p.nextAfter;hasMore=p.hasMore
+   }
+   check(seen===st.count,'保全分批未涵蓋資料表');plan.push({dbName:db.name,store:st.name,pageCount:pages.length,pages});table++
+  }
+  const readPage=(db,store,i)=>readCollectionPage(directory,plan,db,store,i,guard);
+  const audit=await auditLegacyCollection({...args,plan,readPage});guard();check(JSON.stringify(audit.inventory)===JSON.stringify(inventory),'保全期間清冊變動');
+  const manifest={format:'gal-archive-legacy-file-collection',version:1,name,plan,audit,ownershipProven:false,migrationAllowed:false};
+  const bytes=enc.encode(JSON.stringify(manifest));check(bytes.length<=COLLECTION_LIMIT,'總清冊過大');
+  const manifestSha256=await digestBytes(bytes);guard();
+  await writeFreshFile(directory,finalName,new Blob([bytes]),guard);
+  const reread=await readLegacyCollection({...args,directory,manifestSha256});guard();
+  return {name,manifestSha256,rows:reread.audit.rows,pages:plan.reduce((n,p)=>n+p.pageCount,0),fileReadbackVerified:true,pointInTimeProven:false,ownershipProven:false,migrationAllowed:false}
+ }
+ async function readCollectionPage(directory,plan,db,store,i,guard){
+  guard();const p=plan.find(x=>x.dbName===db&&x.store===store),entry=p?.pages[i];check(entry,'總清冊缺少分批檔案');
+  const {data:receipt,sha256}=await readSavedJson(directory,entry.receiptFile,guard,FILE_RECEIPT_LIMIT);guard();check(sha256===entry.receiptSha256,'收據檔案雜湊不符');
+  const handle=await directory.getFileHandle(entry.dataFile);guard();const blob=await handle.getFile();guard();return {blob,receipt}
+ }
+ async function readLegacyCollection(args){
+  const {lease,directory,manifestSha256}=args,guard=()=>lease.guard();guard();
+  check(args.confirm==='READ-ONLY-LEGACY-PRESERVE'&&lease.uid===args.expectedOwnerUid&&uidOk(args.expectedOwnerUid)&&directory?.kind==='directory'&&/^[a-f0-9]{64}$/.test(manifestSha256),'總清冊回讀授權或外部雜湊不符');
+  const {data:m,sha256}=await readSavedJson(directory,finalName,guard,COLLECTION_LIMIT);guard();
+  check(sha256===manifestSha256&&m.format==='gal-archive-legacy-file-collection'&&m.version===1&&m.name===directory.name&&m.ownershipProven===false&&m.migrationAllowed===false&&Array.isArray(m.plan),'總清冊不符');
+  const names=new Set([finalName]);for(let table=0;table<m.plan.length;table++){
+   const p=m.plan[table];check(Array.isArray(p.pages)&&p.pages.length===p.pageCount&&p.pageCount>=1&&p.pageCount<=100000,'分批檔案清冊不符');
+   for(let i=0;i<p.pages.length;i++){const e=p.pages[i],stem=fileStem(table,i);check(e.dataFile===stem+'.galpreserve'&&e.receiptFile===stem+'.json'&&/^[a-f0-9]{64}$/.test(e.receiptSha256),'分批檔名或收據雜湊不符');names.add(e.dataFile);names.add(e.receiptFile)}
+  }
+  const actual=new Set();for await(const [name,handle] of directory.entries()){guard();check(handle.kind==='file'&&names.has(name),'保全資料夾含未核對內容');actual.add(name)}
+  check(actual.size===names.size,'保全資料夾缺檔');
+  const audit=await auditLegacyCollection({...args,plan:m.plan,readPage:(db,store,i)=>readCollectionPage(directory,m.plan,db,store,i,guard)});guard();
+  check(JSON.stringify(audit)===JSON.stringify(m.audit),'總清冊與現存原庫核對結果不符');
+  return {audit,manifestSha256,fileReadbackVerified:true,pointInTimeProven:false,ownershipProven:false,migrationAllowed:false}
+ }
+
  // Reconstruct verified data in memory only; no database handle or write route.
  async function decodeLegacyPack({blob,receipt,lease}){
   const guard=()=>lease.guard();guard();const {manifest:m}=await verifyLegacyPack({blob,receipt,lease});guard();
@@ -501,5 +575,5 @@ function create({idb,currentUid,onClear}){
   }
   guard();check(names.size>0&&used.size===parts.length,'存在未使用的二進位資料');return {dbName:m.dbName,dbVersion:m.dbVersion,zone:m.zone,stores,...(m.partition?{partition:structuredClone(m.partition),completeDatabase:false}:{}),decoded:true,ownershipProven:false,migrationAllowed:false}
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection});
+return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection});
 });

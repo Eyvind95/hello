@@ -163,6 +163,18 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   await refuse(()=>api.auditLegacyCollection({...collectionArgs,plan:collectionPlan.slice(1)}));
   await refuse(()=>api.auditLegacyCollection({...collectionArgs,plan:[...collectionPlan,collectionPlan[0]]}));
   await refuse(()=>api.verifyLegacyPack({blob:first.blob,receipt:{...first.receipt,completeDatabase:true},lease:preserveArgs.lease}));
+  // Actual Chromium File System Access writes/readback in test-only OPFS.
+  // OPFS is not an independent external user backup; only the filesystem adapter is exercised.
+  const opfs=await navigator.storage.getDirectory(),parent=await opfs.getDirectoryHandle('test-only-preserve-'+crypto.randomUUID(),{create:true});
+  const diskArgs={...preserveArgs,parentDirectory:parent,limit:2},disk=await api.saveLegacyCollection(diskArgs);
+  const folder=await parent.getDirectoryHandle(disk.name);
+  const diskRead=await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});
+  check(disk.fileReadbackVerified&&diskRead.fileReadbackVerified&&diskRead.audit.rows===collection.rows&&!diskRead.migrationAllowed,'filesystem readback');
+  await refuse(()=>api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:'0'.repeat(64)}));
+  const extra=await folder.getFileHandle('extra.txt',{create:true});await refuse(()=>api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256}));await folder.removeEntry(extra.name);
+  const handle=await folder.getFileHandle('table-001-page-000001.galpreserve'),original=await (await handle.getFile()).arrayBuffer(),w=await handle.createWritable();await w.write(new Blob(['corrupt']));await w.close();
+  await refuse(()=>api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256}));
+  const restore=await handle.createWritable();await restore.write(original);await restore.close();;await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});await opfs.removeEntry(parent.name,{recursive:true});
   const editDb=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-handovers-v1',3);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
   await new Promise((r,j)=>{const tx=editDb.transaction('entries','readwrite');tx.objectStore('entries').put({id:'page-2',threadId:'old-thread',blob:new Blob(['changed'])});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});editDb.close();
   await refuse(()=>api.auditLegacyPages(auditArgs));await refuse(()=>api.auditLegacyCollection(collectionArgs));
