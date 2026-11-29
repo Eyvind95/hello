@@ -10,9 +10,23 @@ function validate(p,cycleId){
  check(p&&p.format===FORMAT&&p.version===1&&p.cycleId===cycleId&&id(p.cycleId)&&id(p.world)&&uuid(p.generation)&&sha(p.sha256)&&Number.isSafeInteger(p.bytes)&&p.bytes>0&&p.bytes<=MAX_BYTES&&Number.isSafeInteger(p.partCount)&&p.partCount===Math.ceil(p.bytes/PART_BYTES)&&p.partCount<=MAX_PARTS&&typeof p.updatedAt==='string'&&Number.isFinite(Date.parse(p.updatedAt)),'版本索引不符');
  return p;
 }
+// Do not let JSON serialization silently erase structured-clone-only local data.
+function exactJson(value){
+ const seen=new Set();let count=0;
+ function visit(v,depth){
+  check(++count<=4000000&&depth<=128,'雲端版本結構超限');
+  if(v===null||typeof v==='string'||typeof v==='boolean')return;
+  if(typeof v==='number'){check(Number.isFinite(v)&&!Object.is(v,-0),'雲端版本含非無損 JSON 數值');return}
+  check(v&&typeof v==='object'&&(Array.isArray(v)||Object.getPrototypeOf(v)===Object.prototype)&&!seen.has(v),'雲端版本含非 JSON 型別或共享參照，請保留本機完整備份');
+  seen.add(v);
+  if(Array.isArray(v))check(Object.keys(v).length===v.length&&Object.keys(v).every((k,i)=>k===String(i)),'雲端版本含非標準陣列');
+  for(const k of Object.keys(v))visit(v[k],depth+1)
+ }
+ visit(value,0);return JSON.stringify(value)
+}
 async function build(record){
  check(record&&id(record.id)&&id(record.world)&&typeof record.updatedAt==='string'&&Number.isFinite(Date.parse(record.updatedAt)),'輪迴或版本時間不符');
- const bytes=enc.encode(JSON.stringify(record));check(bytes.length>0&&bytes.length<=MAX_BYTES,'輪迴版本超過容量限制');
+ const bytes=enc.encode(exactJson(record));check(bytes.length>0&&bytes.length<=MAX_BYTES,'輪迴版本超過容量限制');
  const generation=crypto.randomUUID(),pointer={format:FORMAT,version:1,cycleId:record.id,world:record.world,generation,updatedAt:record.updatedAt,bytes:bytes.length,partCount:Math.ceil(bytes.length/PART_BYTES),sha256:await digest(bytes)},parts=[];
  for(let index=0;index<pointer.partCount;index++){const b=bytes.subarray(index*PART_BYTES,(index+1)*PART_BYTES);parts.push({generation,index,bytes:b.length,sha256:await digest(b),data:encode(b)})}
  return {pointer,parts}
@@ -68,5 +82,5 @@ function connect(adapter,{assertPreserves}={}){
  }
  return Object.freeze({read,prepare,publish,cancel:token=>pending.delete(token)});
 }
-return Object.freeze({FORMAT,PART_BYTES,MAX_BYTES,validate,build,hydrate,connect});
+return Object.freeze({FORMAT,PART_BYTES,MAX_BYTES,validate,build,hydrate,connect,exactJson});
 });
