@@ -18,6 +18,11 @@ for(const id of ['files','folderFiles'])$(id).onchange=()=>{const other=id==='fi
 $('preview').onclick=()=>run(async h=>{clearPlan();const list=[...$('files').files,...$('folderFiles').files].filter(f=>!f.webkitRelativePath||/(?:^|\/)(?:generations|turns)\/[^/]+\.json$/i.test(f.webkitRelativePath)||/(?:^|\/)images\/[^/]+\.(?:png|jpe?g|webp|gif)$/i.test(f.webkitRelativePath));if(!list.length)throw Error('沒有可核對的 JSON 或圖片');incoming=await core.parseFiles(list,()=>h.guard(),(i,n)=>status('正在核對原件 '+i+'/'+n));showSelection();await replan(h)});
 $('save').onclick=()=>run(async h=>{const p=pending;if(!p)return;status('正在保存並回讀完整館藏…');const result=await core.commit(h,p);if(!active(h))return;clearPlan();$('files').value=$('folderFiles').value='';await reload(h);status('批次保存完成：新增 '+result.added+' 份原件、'+result.images+' 張圖片、'+result.routes+' 筆世代分類；相同原件不重複保存。')});
 for(const id of ['personFilter','scopeFilter','cycleFilter'])$(id).onchange=showReader;
-$('liveBack').addEventListener('click',e=>{if(busy){e.preventDefault();return}try{const prev=globalThis.navigation?.entries().find(x=>x.index===globalThis.navigation.currentEntry.index-1)?.url||document.referrer;const u=new URL(prev);if(u.origin===location.origin&&(u.pathname.startsWith(new URL('../gal-archive/',location.href).pathname)||u.pathname.startsWith(new URL('./',location.href).pathname))&&history.length>1){e.preventDefault();history.back()}}catch(_){} });
+$('liveBack').addEventListener('click',e=>{if(busy){e.preventDefault();return}
+ const nav=globalThis.navigation;if(history.length<=1||nav?.canGoBack===false)return;
+ // Browser history may hide previous URLs (e.g. referrer policy). A known off-site predecessor falls back to the main gallery.
+ try{const prev=nav?.entries().find(x=>x.index===nav.currentEntry.index-1)?.url||document.referrer;if(prev){const u=new URL(prev);if(u.origin!==location.origin||!(u.pathname.startsWith(new URL('../gal-archive/',location.href).pathname)||u.pathname.startsWith(new URL('./',location.href).pathname)))return}}catch(_){}
+ e.preventDefault();history.back();
+});
 root.addEventListener('gallery:ready',showReader);auth.start(root,async h=>{lease=h;try{await reload(h)}catch(e){status('尚未就緒：'+e.message)}controls()},()=>{reader.clear();lease=null;busy=false;loaded=null;clearPlan();$('files').value=$('folderFiles').value='';$('personFilter').replaceChildren();$('cycleFilter').replaceChildren();$('status').textContent=''});controls();
 })();
