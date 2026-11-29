@@ -51,3 +51,10 @@ test('large unordered batch needs no per-file classification and legacy records 
  const legacy=gen('legacy-alias'),lt=turn(legacy);for(const x of [legacy,lt]){const e=await live.parse(x.bytes);rows.set(e.hash,{hash:e.hash,personId:'p2',predecessorId:legacy.predecessorId,generationId:legacy.generationId,liveRecord:true,liveKind:e.kind,blob:e.blob})}
  const old=await core.read(lease);a.equal(old.routes.get(legacy.generationId).personId,'p2');a.equal(old.routes.get(legacy.generationId).scope,null);a.equal(old.chain.turns.get(legacy.generationId).length,1);a.equal(old.unresolved.length,1);const assigned=await core.plan(lease,{entries:[],images:[]},{generations:{[legacy.generationId]:{scope:'tea'}}});a.deepEqual(await core.commit(lease,assigned),{added:0,images:0,routes:1});a.equal((await core.read(lease)).routes.get(legacy.generationId).scope,'tea');
 });
+
+test('skip selected generation and exclusive images without deleting saved history',async()=>{
+ const {lease,rows}=fixtureLease(),g=gen('p1','original-p1'),t=turn(g),skip=gen('test-only'),st=turn(skip,1,null,'fixture','fixture',[{role:'user',ordinal:0,status:'saved',sha256:hash(PNG),bytes:PNG.length,mimeType:'image/png'}]);
+ const incoming=await core.parseFiles([file(g.bytes,'g.json'),file(t.bytes,'t.json'),file(skip.bytes,'s.json'),file(st.bytes,'st.json'),file(PNG,'test.png')]);const p=await core.plan(lease,incoming,{skipGenerationIds:[skip.generationId]});a.equal(p.unresolved.length,0);a.equal(p.skippedFiles,2);a.equal(p.skippedImages,1);a.deepEqual(await core.commit(lease,p),{added:2,images:0,routes:1});a.equal(rows.has(skip.hash),false);a.equal(rows.has(st.hash),false);
+ const replay=await core.plan(lease,incoming,{skipGenerationIds:[g.generationId,skip.generationId]});a.equal(replay.chain.generations.size,1);a.deepEqual(await core.commit(lease,replay),{added:0,images:0,routes:0});a.ok(rows.has(g.hash));
+ const child=gen('test-only',null,{generationId:skip.generationId,turnHash:st.hash});await a.rejects(core.plan(lease,await parse(skip,st,child),{skipGenerationIds:[skip.generationId]}),/父世代|世代/);
+});
