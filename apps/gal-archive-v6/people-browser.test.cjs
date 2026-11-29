@@ -1,4 +1,5 @@
 'use strict';
+const authTest=require('./gallery-auth-test.cjs');
 const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{chromium}=require('playwright'),c=require('./people-core'),base=require('./v6-core'),scanner=require('../gal-archive/chrome-extension/predecessor-chat-core');
 const root=path.resolve(__dirname,'../..'),buf=x=>Buffer.from(JSON.stringify(x)),hash=x=>crypto.createHash('sha256').update(x).digest('hex'),flags={reviewOnly:true,canonical:false,importable:false};
 const heart={format:base.CONTRACT,version:1,...flags,bindings:base.SLOTS.map((slot,i)=>({slot,label:'fixture',chatId:'heart-'+i,runId:'run-'+i,sha256:String(i+1).repeat(64),bytes:1,count:3,status:i===1?'failed':'completed',start:i===1?1:0,end:2,scope:i===1?'user-authorized-partial':'complete-scan'}))};
@@ -14,12 +15,12 @@ function fixture(){
  }
  const manifest={format:c.FORMAT,version:1,...flags,people,entries};c.validate(manifest,heart);return{manifest,files};
 }
-const allowed=new Set(['/apps/gal-archive-v6/people.html','/apps/gal-archive-v6/v6.css','/apps/gal-archive-v6/v6-core.js','/apps/gal-archive-v6/people-core.js','/apps/gal-archive-v6/people-ui.js','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']);
+const allowed=new Set(['/apps/gal-archive-v6/gallery-auth.js','/apps/gal-archive-v6/v6-account-local.js','/apps/gal-archive-v6/people.html','/apps/gal-archive-v6/v6.css','/apps/gal-archive-v6/v6-core.js','/apps/gal-archive-v6/people-core.js','/apps/gal-archive-v6/people-ui.js','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']);
 test('actual Chromium personal museum: identities, pagination, tea and candidate scope, fail closed',async()=>{
  const f=fixture(),server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(!allowed.has(p)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)))});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
  try{browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext(),page=await ctx.newPage(),origin='http://127.0.0.1:'+server.address().port,errors=[],requests=[];page.on('pageerror',e=>errors.push(String(e)));page.on('request',r=>requests.push(r.url()));
-  await page.goto(origin+'/apps/gal-archive-v6/people.html');
+  await authTest.install(page,origin);await page.goto(origin+'/apps/gal-archive-v6/people.html');await authTest.login(page);
   const upload=(id,b)=>page.locator('#'+id).setInputFiles({name:id+'.json',mimeType:'application/json',buffer:b});
   const wait=t=>page.waitForFunction(t=>document.querySelector('#status').textContent.includes(t),t);
   const open=async b=>{await upload('raw',b);await page.locator('#open').click();await wait('原件核對通過')};
@@ -32,6 +33,7 @@ test('actual Chromium personal museum: identities, pagination, tea and candidate
   await page.locator('#people button[data-person="p2"]').click();a.equal(await page.locator('#rows article').count(),0);await open(f.files[2]);a.match(await page.locator('#summary').textContent(),/candidateRows.*未宣告完整正史/);a.equal(await page.locator('#rows article').count(),2);
   const tampered=Buffer.from(f.files[2]);tampered[tampered.length-1]^=1;await upload('raw',tampered);a.equal(await page.locator('#status').textContent(),'');await page.locator('#open').click();await wait('停止：');a.match(await page.locator('#status').textContent(),/SHA-256/);a.equal(await page.locator('#rows article').count(),0);
   const bad=structuredClone(f.manifest);bad.entries[0].chatId=heart.bindings[0].chatId;await upload('manifest',buf(bad));await wait('停止：');a.match(await page.locator('#status').textContent(),/聊心裡/);a.equal(await page.locator('#people button').count(),0);
-  a.deepEqual(await page.evaluate(()=>indexedDB.databases()),[]);a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
+  await upload('manifest',buf(f.manifest));await wait('私人來源清冊已載入');await open(f.files[0]);await authTest.switchTo(page,'test-B');a.equal(await page.locator('#rows article').count(),0);a.equal(await page.locator('#manifest').inputValue(),'');
+  a.deepEqual(await page.evaluate(()=>indexedDB.databases()),[]);a.deepEqual(errors,[]);a.ok(requests.every(x=>authTest.allowed(x,origin)));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });

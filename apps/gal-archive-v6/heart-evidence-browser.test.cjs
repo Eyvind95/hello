@@ -1,4 +1,5 @@
 'use strict';
+const authTest=require('./gallery-auth-test.cjs');
 const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{chromium}=require('playwright'),c=require('./heart-evidence'),base=require('./v6-core'),scanner=require('../gal-archive/chrome-extension/predecessor-chat-core');
 const root=path.resolve(__dirname,'../..'),buf=x=>Buffer.from(JSON.stringify(x)),hash=x=>crypto.createHash('sha256').update(x).digest('hex'),flags={reviewOnly:true,canonical:false,importable:false};
 function fixture(){
@@ -10,12 +11,12 @@ function fixture(){
  const docs=[p,bad].map(buf),approval={format:c.FORMAT,version:1,...flags,entries:docs.map((b,i)=>({slot:base.SLOTS[1],adapter:c.TYPES[base.SLOTS[1]],filename:'doc'+i+'.json',reviewId:'synthetic',bytes:b.length,sha256:hash(b),sourceSha256:bindings[1].sha256}))};
  return{bytes,docs,approval,manifest:{format:base.CONTRACT,version:1,...flags,bindings}}
 }
-const allowed=new Set(['/apps/gal-archive-v6/heart-evidence.html','/apps/gal-archive-v6/v6.css','/apps/gal-archive-v6/v6-core.js','/apps/gal-archive-v6/heart-evidence.js','/apps/gal-archive-v6/heart-evidence-ui.js','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']);
+const allowed=new Set(['/apps/gal-archive-v6/gallery-auth.js','/apps/gal-archive-v6/v6-account-local.js','/apps/gal-archive-v6/heart-evidence.html','/apps/gal-archive-v6/v6.css','/apps/gal-archive-v6/v6-core.js','/apps/gal-archive-v6/heart-evidence.js','/apps/gal-archive-v6/heart-evidence-ui.js','/apps/gal-archive/chrome-extension/predecessor-chat-core.js']);
 test('actual Chromium Heart six tabs and original locator, no DB or external network',async()=>{
  const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(!allowed.has(p)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)))});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
  try{browser=await chromium.launch({headless:true,args:['--no-sandbox']});const ctx=await browser.newContext(),page=await ctx.newPage(),origin='http://127.0.0.1:'+server.address().port,f=fixture(),errors=[],requests=[];page.on('pageerror',e=>errors.push(String(e)));page.on('request',r=>requests.push(r.url()));
-  await page.goto(origin+'/apps/gal-archive-v6/heart-evidence.html');
+  await authTest.install(page,origin);await page.goto(origin+'/apps/gal-archive-v6/heart-evidence.html');await authTest.login(page);
   const upload=(id,b)=>page.locator('#'+id).setInputFiles({name:id+'.json',mimeType:'application/json',buffer:b});
   await upload('manifest',buf(f.manifest));await page.locator('#slot').selectOption(base.SLOTS[1]);await upload('raw',f.bytes[1]);await upload('approval',buf(f.approval));await upload('files',f.docs[0]);await page.locator('#open').click();
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已核對 1 份'));
@@ -38,6 +39,7 @@ test('actual Chromium Heart six tabs and original locator, no DB or external net
   await upload('approval',buf(aa));await upload('files',ab);await page.locator('#open').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已核對 1 份'));
   await page.locator('#tabs button[data-index="5"]').click();a.equal(await page.locator('#units article').count(),2);await page.locator('#units article').first().locator('button').first().click();await page.waitForFunction(()=>document.querySelector('#units .evidence-fragment pre')?.textContent==='😀');
   await page.locator('#units article').first().locator('button').nth(1).click();await page.waitForFunction(()=>document.querySelector('#units .evidence-fragment pre')?.textContent.includes('僅核對'));a.doesNotMatch(await page.locator('#units').textContent(),/GPT reply/);
-  a.deepEqual(await page.evaluate(()=>indexedDB.databases()),[]);a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
+  await authTest.switchTo(page,'test-B');a.equal(await page.locator('#units article').count(),0);a.equal(await page.locator('#manifest').inputValue(),'');
+  a.deepEqual(await page.evaluate(()=>indexedDB.databases()),[]);a.deepEqual(errors,[]);a.ok(requests.every(x=>authTest.allowed(x,origin)));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
