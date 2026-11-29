@@ -89,4 +89,24 @@ test('actual preservation page requires server claim and explicit confirmations,
  await page.locator('#checkOperator').click();await page.waitForFunction(()=>document.querySelector('#operatorStatus')?.textContent.includes('未獲專用授權'));
  a.equal(await page.locator('#preserve').isDisabled(),true);a.equal(await page.locator('#migrationApply').isDisabled(),true);
  a.deepEqual(await page.evaluate(async()=>{const l=GalArchiveV6GalleryAuth.capture();return (await l.execute('cycles',[{store:'cycles',type:'all'}]))[0]}),[]);
+ // Build a fixture for a third synthetic UID, then emulate an empty browser for that UID.
+ const backup=await page.evaluate(async()=>{
+  const api=GalArchiveV6AccountLocal,uid='test-only-restore-C',c=api.create({idb:indexedDB,currentUid:()=>uid,onClear:()=>{}}),token=c.select(uid);
+  const l={uid,guard:()=>c.assertActive(token),withBackup:f=>c.withBackup(token,f)};
+  await c.execute(token,'cycles',[{store:'cycles',type:'add',value:{id:'restore-fixture',title:'SYNTHETIC_RESTORE',world:'sentinel'}}]);
+  const bundle=await api.exportScopedBundle({lease:l});c.dispose();
+  for(const zone of Object.keys(api.schemas))await new Promise((r,j)=>{const q=indexedDB.deleteDatabase(api.name(uid,zone));q.onsuccess=r;q.onerror=()=>j(q.error);q.onblocked=()=>j(Error('synthetic DB still open'))});
+  return {bytes:[...new Uint8Array(await bundle.blob.arrayBuffer())],hash:bundle.receipt.manifestSha256}
+ });
+ const choose=async()=>{await page.locator('#restoreFile').setInputFiles({name:'synthetic.gab',mimeType:'application/octet-stream',buffer:Buffer.from(backup.bytes)});await page.locator('#restoreHash').fill(backup.hash);await page.locator('#restoreOwner').check();await page.locator('#restoreFreeze').check()};
+ await choose();await page.locator('#restorePreflight').click();await page.waitForFunction(()=>!document.querySelector('#restorePreflight').disabled&&document.querySelector('#status')?.textContent.includes('帳號不符'));
+ a.equal(await page.locator('#restoreApply').isDisabled(),true);
+ await authTest.switchTo(page,'test-only-restore-C');a.equal(await page.locator('#restoreFile').inputValue(),'');a.equal(await page.locator('#restoreApply').isDisabled(),true);
+ await choose();await page.locator('#restorePreflight').click();await page.waitForFunction(()=>!document.querySelector('#restorePreflight').disabled&&document.querySelector('#status')?.textContent.includes('還原預檢通過'));
+ a.equal(JSON.parse(await page.locator('#result').textContent()).recordsWritten,0);
+ page.once('dialog',d=>d.dismiss());await page.locator('#restoreApply').click();await page.waitForFunction(()=>!document.querySelector('#restoreApply').disabled&&document.querySelector('#status')?.textContent.includes('已取消'));
+ a.deepEqual(await page.evaluate(async()=>{const l=GalArchiveV6GalleryAuth.capture();return (await l.execute('cycles',[{store:'cycles',type:'all'}]))[0]}),[]);
+ page.once('dialog',d=>d.accept());await page.locator('#restoreApply').click();await page.waitForFunction(()=>!document.querySelector('#restorePreflight').disabled&&document.querySelector('#status')?.textContent.includes('完整備份還原及回讀完成'));
+ const restored=JSON.parse(await page.locator('#result').textContent());a.equal(restored.complete,true);a.equal(restored.added,1);
+ a.deepEqual(await page.evaluate(async()=>{const l=GalArchiveV6GalleryAuth.capture();return (await l.execute('cycles',[{store:'cycles',type:'all'}]))[0]}),[{id:'restore-fixture',title:'SYNTHETIC_RESTORE',world:'sentinel'}]);
 }));
