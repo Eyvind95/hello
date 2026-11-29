@@ -109,6 +109,17 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    try{return await work(handle)}finally{active=false}
   })
  }
+ // The direct cloud client compares exact bytes while holding the same local
+ // exclusive lock as complete backups. Only single-record read/add/put is exposed.
+ async function withCloudRow(token,work){
+  const {uid}=normalGuard(token);check(globalThis.navigator?.locks?.request&&typeof work==='function','瀏覽器不支援同步專用鎖');
+  return navigator.locks.request(lockName(uid),{mode:'exclusive'},async()=>{
+   normalGuard(token);let active=true;
+   const guard=()=>{check(active,'同步本機工作階段已結束');normalGuard(token);return true};
+   const handle=Object.freeze({uid,guard,execute:(zone,ops)=>{guard();check(Array.isArray(ops)&&ops.length===1&&['get','add','put'].includes(ops[0].type),'同步只允許單筆核對與保存');return executeUnlocked(token,zone,ops)}});
+   try{return await work(handle)}finally{active=false}
+  })
+ }
  async function withMigration(token,work){
   const {uid}=assert(token);check(migrationAccess===true&&globalThis.navigator?.locks?.request&&globalThis.localStorage&&typeof work==='function','瀏覽器不支援遷移專用鎖或持久狀態');
   return navigator.locks.request(lockName(uid),{mode:'exclusive'},async()=>{
@@ -126,7 +137,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
  // callback is synchronous; do not pass an async callback.
  function render(token,callback){normalGuard(token);check(typeof callback==='function','缺少畫面更新函式');return callback()}
  function dispose(){if(!disposed){disposed=true;globalThis.removeEventListener?.('storage',migrationStorageEvent);revoke()}}
- return Object.freeze({select,execute,atomicUpdate,withBackup,withMigration,render,assertActive:token=>{normalGuard(token);return true},dispose});
+ return Object.freeze({select,execute,atomicUpdate,withBackup,withCloudRow,withMigration,render,assertActive:token=>{normalGuard(token);return true},dispose});
 }
 
  // The auth observer calls observe only after its initial identity result.
@@ -143,6 +154,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
     execute:(zone,ops)=>storage.execute(token,zone,ops),
     atomicUpdate:(zone,reads,planner)=>storage.atomicUpdate(token,zone,reads,planner),
     withBackup:work=>storage.withBackup(token,work),
+    withCloudRow:work=>storage.withCloudRow(token,work),
     render:callback=>storage.render(token,callback)});
   }
   function capture(){check(!disposed&&active?.ready,'帳號尚未完成載入');active.handle.guard();return active.handle}
@@ -826,6 +838,24 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   const blob=new Blob([digits(metadata.length),metadata,...parts]);
   return {blob,sha256,rows:rows.length}
  }
+ // Reuse the lossless .gab row graph (including Blob/PDF/image bytes).
+ async function encodeCloudRow(zone,store,row,guard){
+  check(Object.hasOwn(schemas,zone)&&Object.hasOwn(schemas[zone],store)&&row&&typeof row[schemas[zone][store]]==='string','同步資料列身分不符');
+  const p=await scopedBundlePage(zone,store,[row],guard);guard();
+  return {blob:p.blob,hash:await digestBytes(await p.blob.arrayBuffer())};
+ }
+ async function decodeCloudRow(zone,store,key,blob,hash,guard){
+  guard();check(Object.hasOwn(schemas,zone)&&Object.hasOwn(schemas[zone],store)&&typeof key==='string'&&blob instanceof Blob&&blob.size>12&&blob.size<=PRESERVE_LIMIT+12,'同步資料列格式不符');
+  check(await digestBytes(await blob.arrayBuffer())===hash,'同步資料列完整雜湊不符');guard();
+  const h=dec.decode(await blob.slice(0,12).arrayBuffer());check(/^\d{12}$/.test(h),'同步分頁檔頭不符');
+  const len=Number(h);check(len>0&&len<=MANIFEST_LIMIT&&12+len<=blob.size,'同步分頁清冊不符');
+  const m=JSON.parse(dec.decode(await blob.slice(12,12+len).arrayBuffer()));guard();
+  check(m.zone===zone&&Array.isArray(m.stores)&&m.stores.length===1&&m.stores[0].name===store&&m.stores[0].keyPath===schemas[zone][store]&&Array.isArray(m.stores[0].indexes)&&m.stores[0].indexes.length===0&&m.stores[0].rows?.length===1&&m.stores[0].rows[0].key===key&&Array.isArray(m.parts),'同步分頁資料表或主鍵不符');
+  let offset=12+len;const parts=[];
+  for(const p of m.parts){guard();check(Number.isSafeInteger(p.bytes)&&p.bytes>0&&p.bytes<=PART_LIMIT&&offset+p.bytes<=blob.size&&/^[a-f0-9]{64}$/.test(p.sha256),'同步附件索引不符');const b=blob.slice(offset,offset+p.bytes);offset+=p.bytes;check(await digestBytes(await b.arrayBuffer())===p.sha256,'同步附件雜湊不符');parts.push(b)}
+  check(offset===blob.size,'同步資料列含額外位元組');const decoded=await decodeGraphRows(m,parts,guard);guard();
+  const row=decoded[0].rows[0];check(row&&row[schemas[zone][store]]===key,'同步解碼資料列主鍵不符');return row
+ }
  async function inspectScopedBundle({blob,lease,expectedManifestSha256,onPage}){
   const guard=()=>lease.guard();guard();
   check(blob instanceof Blob&&blob.size<=SCOPED_MAX,'完整備份檔案超過 512 MiB 或格式不符');
@@ -1027,5 +1057,5 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    return {format:'gal-archive-v6-migration-receipt',version:1,manifestSha256,sourceRows,targetRows,alreadyPresent,added,tables,derivedCatalogRows:targetRows-sourceRows,liveSourceMatched:true,backupVerified:true,destinationReadbackVerified:true,complete:true,ownershipProven:false,pointInTimeProven:false,legacyDeleted:false,cloudChanged:false}
   })
  }
-return Object.freeze({schemas,name,create,createLifecycle,canonical,handovers,inventoryLegacy,probeLegacyCapacity,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
+return Object.freeze({schemas,name,create,createLifecycle,encodeCloudRow,decodeCloudRow,canonical,handovers,inventoryLegacy,probeLegacyCapacity,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
 });

@@ -88,6 +88,8 @@ function open(mode){
  $('obClose').focus({preventScroll:true});
 }
 function close(){if(modal)modal.hidden=true;buckets.clear()}
+function clear(){close();modal?.remove();modal=null;settings.index=null;settings.world='';settings.cycle='';settings.query='';}
+window.ArchiveObservatory=Object.freeze({clear,isOpen:()=>!!modal&&!modal.hidden});
 function filters(){
  const worlds=settings.index.worlds.length?settings.index.worlds:
    [...new Set(settings.index.cycles.map(x=>x.world))].map(id=>({id,name:id}));
@@ -287,11 +289,7 @@ function download(){
   note:'輪迴劇情時間互不混用，未知時間不捏造。'
  };
  const blob=new Blob([JSON.stringify(output,null,2)],{type:'application/json;charset=utf-8'});
- const url=URL.createObjectURL(blob);
- const a=document.createElement('a');
- a.href=url;a.download=settings.mode==='health'?'輪迴檔案館_健康檢查報告.json':'輪迴檔案館_全輪迴時間軸.json';
- document.body.append(a);a.click();a.remove();
- setTimeout(()=>URL.revokeObjectURL(url),3000);
+ bridge.download(blob,settings.mode==='health'?'輪迴檔案館_健康檢查報告.json':'輪迴檔案館_全輪迴時間軸.json');
  setStatus('已下載唯讀報告；沒有修改或同步任何正史。');
 }
 function install(){

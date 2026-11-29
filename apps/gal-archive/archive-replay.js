@@ -400,6 +400,7 @@
   report.canonicalAvailable=true;
   return {report,canonical};
  }
+ let clearMounted=()=>{};
  function mount(doc,host){
   const $=id=>doc.getElementById(id),modal=$('archiveReplayModal');
   if(!modal)return;
@@ -408,6 +409,7 @@
   const status=t=>$('archiveReplayStatus').textContent=t;
   const clear=()=>{ticket++;result=null;$('archiveReplayDownload').disabled=true;$('archiveReplayReport').disabled=true;$('archiveReplayRun').disabled=false};
   const reset=()=>{clear();fields.forEach(id=>$(id).value='');if($('archiveReplayProbes'))$('archiveReplayProbes').value='';if($('archiveReplayHistory'))$('archiveReplayHistory').value='';status('選擇同一次掃描的三份 JSON；只在此瀏覽器處理，不匯入、不上傳。')};
+  clearMounted=()=>{reset();modal.classList.add('hidden')};
   $('archiveReplayOpen').onclick=()=>{reset();modal.classList.remove('hidden')};
   $('archiveReplayClose').onclick=()=>{reset();modal.classList.add('hidden')};
   fields.forEach(id=>$(id).onchange=()=>{clear();status('檔案已變更，請重新驗收。')});
@@ -455,7 +457,7 @@
    }catch(e){if(t===ticket){result={canonical:null,report:{format:'gal-archive-offline-revalidation',importable:false,replayRunId,inputHashes,error:String(e.message||e)}};$('archiveReplayReport').disabled=false;status('⛔ '+String(e.message||e)+'\n原檔不變，禁止正式輸出。')}}
    finally{if(t===ticket)$('archiveReplayRun').disabled=false}
   };
-  const download=(obj,name)=>{const a=doc.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.href=url;a.download=name;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+  const download=(obj,name)=>{host.archiveScopedGuard();host.archiveScopedDownloadBlob(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}),name)};
   $('archiveReplayDownload').onclick=()=>{if(result?.canonical)download(result.canonical,'Gal_AI_離線重驗正史_'+result.canonical.target.cycleTitle+'.json')};
   $('archiveReplayReport').onclick=()=>{if(result?.report)download(result.report,'保全資料重驗診斷_'+(result.report.replayRunId||'failed')+'.json')};
  }
@@ -479,5 +481,5 @@
   };
   return contexts.map(issue=>({...issue,message:resolve(issue.message),context:issue.context.map(resolve)}));
  }
- return {replay,mount,hash,capturedEventProjection,verifyHistorySupplement,capturedPlayerImage,validNativeImageUrl,expandErrorContexts,restoreHiddenPlayerRows,inspectRecoveredCheckpoint,diagnosticRoundTrip};
+ return {replay,mount,clearMounted:()=>clearMounted(),hash,capturedEventProjection,verifyHistorySupplement,capturedPlayerImage,validNativeImageUrl,expandErrorContexts,restoreHiddenPlayerRows,inspectRecoveredCheckpoint,diagnosticRoundTrip};
 });
