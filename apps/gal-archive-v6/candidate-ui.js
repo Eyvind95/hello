@@ -13,11 +13,11 @@ function filters(){const a=allItems.map(attrs);makeOptions('targetFilter',[...ne
 function applyFilters(){items=allItems.filter(x=>{const a=attrs(x);return (!$('targetFilter').value||a.target===$('targetFilter').value)&&(!$('managerFilter').value||a.manager===$('managerFilter').value)&&(!$('sectionFilter').value||a.section===$('sectionFilter').value)});page=0;render()}
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function renderUnit(x){
- const r=x.row||x,info=attrs(x),a=node('article'),role=r.role==='user'?'玩家':r.role==='assistant'?'GPT':'證據／研究';
- if(r.role==='user'||r.role==='assistant')a.className=r.role;
- a.append(node('h3',r.title||cat.label(info.section),'reader-heading'),node('header',[info.targetLabel,info.manager,role,r.sourceStatus||r.status].filter(Boolean).join('｜')));
+ const r=x.row||x,info=attrs(x),a=node('article'),author=r.role||(r.entryId?r.fragments?.[0]?.role:null),role=author==='user'?'玩家':author==='assistant'?'GPT':'證據／研究';
+ if(author==='user'||author==='assistant')a.className=author;
+ a.append(node('h3',r.title||r.originalEntry?.title||cat.label(info.section),'reader-heading'),node('header',[info.targetLabel,info.manager,role,r.sourceStatus||r.status||r.originalEntry?.status].filter(Boolean).join('｜')));
  function fragment(f,ordinal){const b=node('div',undefined,'evidence-fragment'),s=f.source||r.source||f,idx=f.sourceIndex??f.index??s.sourceIndex??s.index,range=f.rangeUtf16||(Number.isInteger(f.start)&&Number.isInteger(f.end)?[f.start,f.end]:null);
-  b.append(node('small',['片段 '+(ordinal+1),idx!==undefined?'#'+idx:'',s.sourceId||s.id||'',s.chatId||'',s.sourceSha256||s.sha256||'',range?'UTF-16 '+range.join('–'):''].filter(Boolean).join('｜')),node('pre',typeof f.text==='string'?f.text:'[無正文；請查證據]'));a.append(b)
+  b.append(node('small',['片段 '+(ordinal+1),idx!==undefined?'#'+idx:'',s.sourceId||s.id||'',s.chatId||'',s.sourceSha256||s.sha256||'',f.role==='user'?'玩家':f.role==='assistant'?'GPT':'',range?'UTF-16 '+range.join('–'):''].filter(Boolean).join('｜')),node('pre',typeof f.text==='string'?f.text:'[無正文；請查證據]'));a.append(b)
  }
  const fragments=Array.isArray(r.fragments)?r.fragments:null;
  if(fragments?.length)fragments.forEach(fragment);
@@ -25,10 +25,10 @@ function renderUnit(x){
  else if(x.jointResearch){a.append(node('p','共同研究完整證據包；展開下方可查看原始結構。'))}
  else a.append(node('p','此項為關聯或非文字證據；不補造正文。'));
  if(r.source||r.sourceId||r.chatId)a.append(node('p',[r.source?.chatId||r.chatId,r.source?.sourceId||r.sourceId,r.source?.sha256||r.sourceSha256].filter(Boolean).join('｜'),'reader-meta'));
- if(r.decision){const d=node('div',undefined,'reader-decision');d.append(node('strong','拒絕決定證據'),node('pre',typeof r.decision.text==='string'?r.decision.text:'[請查原始決定證據]'));a.append(d)}
+ if(r.decision){const d=node('div',undefined,'reader-decision');d.append(node('strong','拒絕決定證據'),node('small',[r.decision.sourceId,r.decision.sourceIndex!==undefined?'#'+r.decision.sourceIndex:'',r.decision.rangeUtf16?'UTF-16 '+r.decision.rangeUtf16.join('–'):''].filter(Boolean).join('｜')),node('pre',typeof r.decision.text==='string'?r.decision.text:'[請查原始決定證據]'));a.append(d)}
  const details=node('details',undefined,'reader-details');details.append(node('summary','完整證據與原始結構'));details.addEventListener('toggle',()=>{if(details.open&&details.children.length===1)details.append(node('pre',JSON.stringify(x,null,2)))});a.append(details);return a
 }
-function render(){const b=verified.record.binding;$('summary').textContent=b.label+'｜'+b.mode+'｜'+items.length+' / '+allItems.length+' 個閱讀單位｜SHA-256 '+b.sha256+'｜僅供審閱';$('page').textContent=items.length?(page+1)+' / '+Math.ceil(items.length/10):'0 / 0';$('units').replaceChildren();for(const x of items.slice(page*10,page*10+10)){$('units').append(renderUnit(x))}controls()}
+function render(){const b=verified.record.binding;$('summary').textContent=b.label+'｜'+b.mode+'｜'+items.length+' / '+allItems.length+' 個閱讀單位｜SHA-256 '+b.sha256+'｜僅供審閱'+(b.mode==='section-ledger'?'｜'+verified.payload.result.coverage.qualification+'（研究差異：額外 '+verified.payload.result.coverage.researchLedgerDifference.extra+'／未直接對應 '+verified.payload.result.coverage.researchLedgerDifference.missing+'）':'');$('page').textContent=items.length?(page+1)+' / '+Math.ceil(items.length/10):'0 / 0';$('units').replaceChildren();for(const x of items.slice(page*10,page*10+10)){$('units').append(renderUnit(x))}controls()}
 function catalogMatches(){return index?cat.query(index,{section:catalogSection,target:$('catalogTarget').value,manager:$('catalogManager').value}):[]}
 function invalidateCatalog(){index=null;catalogSection='';catalogPage=0;for(const k of ['catalogTarget','catalogManager','catalogTabs','catalogRows'])$(k).replaceChildren();for(const k of ['catalogStatus','catalogCount','catalogPage','catalogErrorText'])$(k).textContent='';$('catalogErrors').hidden=true}
 function renderCatalog(){
