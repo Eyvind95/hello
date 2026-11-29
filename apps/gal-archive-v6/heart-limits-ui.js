@@ -10,5 +10,5 @@ function render(r){const out=$('results'),s=r.sourceSummary;out.append(node('p',
 for(const id of ids)$(id).onchange=()=>{reset();status('檔案已變更，請重新核對')};
 $('clear').onclick=()=>{reset();for(const id of ids)if(id!=='slot')$(id).value='';status('已清除本頁資料及選檔')};
 $('open').onclick=async()=>{if(busy)return;reset();busy=true;controls();const e=epoch;try{const fs=[...$('files').files];if(fs.length<1||fs.length>3)throw Error('限制清冊數不符');status('核對限制證據');const r=await c.verify({manifestBytes:await read($('manifest').files[0],65536),approvalBytes:await read($('approval').files[0],65536),rawBytes:await read($('raw').files[0],256*1024*1024),slot:$('slot').value,evidenceFiles:await Promise.all(fs.map(f=>read(f,c.MAX))),scanner:GalPredecessorChat});if(epoch!==e)return;render(r);status('核對通過；僅顯示限制定位，不另複製正文')}catch(x){if(epoch===e){reset();status('停止：'+x.message)}}finally{busy=false;controls()}};
-window.addEventListener('pagehide',()=>{reset();for(const id of ids)if(id!=='slot')$(id).value=''});controls();
+window.addEventListener('pagehide',()=>{reset();for(const id of ids)if(id!=='slot')$(id).value='';status('已清除本頁資料')});controls();
 })();
