@@ -172,6 +172,19 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   const oldCandidate=await new Promise((r,j)=>{const q=indexedDB.open('gal-archive-v6-cycles-candidates',1);q.onupgradeneeded=()=>q.result.createObjectStore('packages',{keyPath:'hash'});q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
   const candidateHash='a'.repeat(64),candidateBinding={sha256:candidateHash,zone:'cycles',bytes:5,metadata:'keep'};
   await new Promise((r,j)=>{const tx=oldCandidate.transaction('packages','readwrite');tx.objectStore('packages').add({hash:candidateHash,binding:candidateBinding,bytes:new Uint8Array([1,2,3,4,5])});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});oldCandidate.close();
+  // Populate every remaining historical database and every nonempty table with distinct sentinels.
+  const allLegacyFixtures=[
+   ['gal-archive-time-machine',1,'snapshots',{snapshots:[{id:'snap-1',cycle:{id:'legacy',opening:'snapshot text'},createdAt:'2026-01-01T00:00:00Z'}]}],
+   ['gal-predecessor-chat-library-v1',1,'predecessor-raw',{raw:[{hash:'raw-1',blob:new Blob(['原文'],{type:'application/json'}),title:'old raw'}],classes:[{hash:'cls-1',rawHash:'raw-1',items:[{id:'source'}]}]}],
+   ['gal-archive-v6-heart-preview',1,'heart',{sources:[{hash:'heart-1',blob:new File(['private heart'],'heart.json',{type:'application/json',lastModified:456}),metadata:{exact:true}}]}],
+   ['gal-archive-v6-predecessor-candidates',2,'predecessor-candidates',{packages:[{hash:'b'.repeat(64),binding:{sha256:'b'.repeat(64),zone:'predecessors',bytes:3},payload:'abc'}],catalog:[{hash:'b'.repeat(64),binding:{sha256:'b'.repeat(64),zone:'predecessors',bytes:3}}]}],
+   ['gal-archive-v6-tributes',1,'tributes',{articles:[{hash:'article-1',text:'評語原文',author:'synthetic'}],catalog:[{hash:'article-1',assignmentId:'general'}],heads:[{assignmentId:'general',hash:'article-1',revision:1}]}],
+   ['gal-archive-v6-heart-tributes',1,'heart-tributes',{articles:[{hash:'heart-article-1',text:'心裡感言'}],catalog:[{hash:'heart-article-1',assignmentId:'private'}],heads:[{assignmentId:'private',hash:'heart-article-1',revision:7}]}]
+  ];
+  for(const [dbName,version,zone,records] of allLegacyFixtures){
+   const db=await new Promise((r,j)=>{const q=indexedDB.open(dbName,version);q.onupgradeneeded=()=>{for(const [store,keyPath] of Object.entries(api.schemas[zone]))q.result.createObjectStore(store,{keyPath})};q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
+   await new Promise((r,j)=>{const tx=db.transaction(Object.keys(records),'readwrite');for(const [store,rows] of Object.entries(records))for(const row of rows)tx.objectStore(store).add(row);tx.oncomplete=r;tx.onabort=()=>j(tx.error)});db.close()
+  }
   const inventoryAll=await api.inventoryLegacy({...preserveArgs,confirm:'READ-ONLY-LEGACY-INVENTORY'}),savedPages=new Map(),collectionPlan=[];
   for(const db of inventoryAll.databases.filter(x=>x.state==='inventoried'))for(const st of db.stores){
    let after=null;const pages=[];
@@ -180,6 +193,7 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   }
   const collectionArgs={...preserveArgs,plan:collectionPlan,readPage:async(db,st,i)=>savedPages.get(JSON.stringify([db,st]))[i]},collection=await api.auditLegacyCollection(collectionArgs);
   check(collection.coverageVerified&&collection.stores.length===collectionPlan.length&&!collection.pointInTimeProven&&!collection.migrationAllowed,'collection coverage');
+  check(inventoryAll.databases.every(db=>db.state==='inventoried'),'not all nine legacy databases present');
   await refuse(()=>api.auditLegacyCollection({...collectionArgs,plan:collectionPlan.slice(1)}));
   await refuse(()=>api.auditLegacyCollection({...collectionArgs,plan:[...collectionPlan,collectionPlan[0]]}));
   await refuse(()=>api.verifyLegacyPack({blob:first.blob,receipt:{...first.receipt,completeDatabase:true},lease:preserveArgs.lease}));
@@ -229,6 +243,13 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   check(migratedFile.self===migratedFile&&migratedFile.blob instanceof File&&migratedFile.blob.lastModified===123&&await migratedFile.blob.text()==='raw bytes'&&migratedFile.view[1]===65535&&migratedFile.map.get('x')===3&&!(0 in migratedFile.sparse),'migrated typed data mismatch');
   const [migratedPackage,migratedCatalog]=await migLease.execute('cycle-candidates',[{store:'packages',type:'get',key:candidateHash},{store:'catalog',type:'get',key:candidateHash}]);
   check(eq([...migratedPackage.bytes],[1,2,3,4,5])&&eq(migratedCatalog,{hash:candidateHash,binding:candidateBinding}),'candidate migration mismatch');
+  for(const [, ,zone,records] of allLegacyFixtures)for(const [store,rows] of Object.entries(records)){
+   const [actual]=await migLease.execute(zone,[{store,type:'all'}]);check(actual.length===rows.length,'migrated zone count '+zone+'/'+store);
+   for(const row of rows){const keyPath=api.schemas[zone][store],found=actual.find(v=>v[keyPath]===row[keyPath]);check(found,'missing migrated row '+zone+'/'+store);
+    if(row.blob){check(await found.blob.text()===await row.blob.text()&&found.blob.type===row.blob.type,'migrated raw bytes '+zone);if(row.blob instanceof File)check(found.blob instanceof File&&found.blob.name===row.blob.name&&found.blob.lastModified===row.blob.lastModified,'migrated file metadata '+zone)}
+    else check(eq(found,row),'migrated record mismatch '+zone+'/'+store)
+   }
+  }
   await refuse(()=>api.migrateLegacyCollection(migrate)); // completed target is no longer empty
   await api.readLegacyCollection({...diskArgs,directory:folder,manifestSha256:disk.manifestSha256});mc.dispose();
   await folder.removeEntry('table-001-page-000001.galpreserve');await refuse(()=>api.verifySavedLegacyCollection(offlineArgs));
