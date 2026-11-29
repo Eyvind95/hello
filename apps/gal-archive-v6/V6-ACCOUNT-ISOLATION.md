@@ -34,3 +34,6 @@ The real main page exposes only opening/personality/easterEggs writes through a 
 
 ## Phase 3C (D013): scoped cycle/world metadata
 Dedicated capture handlers enable create world, create/edit cycle metadata, and world text/name save using fixed session and full-record CAS (undefined expected for creation). The previous generic mutation route stays blocked. Existing record fields survive edit; no legacy DB access, delete, import or cloud writes. Synthetic actual HTML tests cover all three text sections and basic cycle/world creation/edit. Real account, old-data migration and all other write routes remain release blockers.
+
+## Phase 3D (D013): scoped text append and notes
+Fix previous test's absent-field comparison without weakening the field preservation assertion. Dedicated scoped snapshot/CAS for manual text-only append to main story, pilot, quiz, change logs, events; event status; note create/save/reorder. No raw source changes, attachments, deletes, bulk import, existing message edit or cloud operations. Source and time helpers reused. Tests exercise each append and notes against actual HTML. Production release still blocked.

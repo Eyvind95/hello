@@ -60,7 +60,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
    await page.locator('#docEditor').fill(value);await page.locator('#saveDoc').click();
    await page.waitForFunction(()=>!archiveScopedDocBusy);
    const row=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
-   a.equal(row[section],value);a.deepEqual({...row,[section]:old[section],updatedAt:old.updatedAt},old);
+   a.equal(row[section],value);const normalized={...row,updatedAt:old.updatedAt};if(Object.hasOwn(old,section))normalized[section]=old[section];else delete normalized[section];a.deepEqual(normalized,old);
   }
   await page.locator('#editCycle').click();await page.locator('#fieldHero').fill('A_EDITED_HERO');await page.locator('#saveCycle').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
   a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0])).hero,'A_EDITED_HERO');
@@ -70,6 +70,19 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('#newCycle').click();await page.locator('#fieldTitle').fill('A_NEW_CYCLE');await page.locator('#saveCycle').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
   const created=await page.evaluate(async()=>await archiveScopedGuard().snapshot());const w=created.worlds.find(x=>x.name==='A_NEW_WORLD'),cycle=created.cycles.find(x=>x.title==='A_NEW_CYCLE');
   a.ok(w&&cycle&&cycle.world===w.id);a.equal(created.cycles.length,2);
+  // Exercise all scoped append sections plus note creation and saving.
+  await page.locator('button[data-world="sentinel"]').click();
+  for(const [section,input,add,key,value] of [['chat','messageInput','addMessage','messages','A_NEW_MESSAGE'],['pilotChat','pilotInput','addPilotMessage','pilotMessages','A_NEW_PILOT'],['quiz','logInput','addLog','quizLogs','A_NEW_QUIZ'],['changes','logInput','addLog','changeLogs','A_NEW_CHANGE'],['events','eventInput','addEvent','events','A_NEW_EVENT']]){
+   await page.locator('button[data-tab="'+section+'"]').click();
+   await page.locator('#'+input).fill(value);await page.locator('#'+add).click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+   const row=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+   a.ok(row[key]?.some(x=>x.text===value),section);
+  }
+  await page.locator('[data-event-status="accepted"]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).events[0].status,'accepted');
+  await page.locator('button[data-tab="notes"]').click();await page.locator('#addNoteSection').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  await page.locator('[data-note-title]').fill('A_NOTE_TITLE');await page.locator('[data-note-body]').fill('A_NOTE_BODY');await page.locator('[data-note-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).noteSections[0].text,'A_NOTE_BODY');
   // Restore the original visible record before switching.
   await page.locator('button[data-world="sentinel"]').click();
   // Change account in the same document, synchronous clear before reload.
