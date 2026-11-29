@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  // Standalone DEMO emulator rules. Never merge or deploy as production rules.
+  match /galArchiveV6Isolated/{uid}/cycles/{cycle}/{path=**} {
+   allow read: if request.auth != null && request.auth.uid == uid;
+   // A trusted publisher must verify all bytes and perform the transaction.
+   // No owner-client writes, including direct writes to parts or pointers.
+   allow write: if false;
+  }
+  match /{path=**} { allow read, write: if false; }
+ }
+}
