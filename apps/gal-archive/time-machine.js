@@ -1,14 +1,14 @@
 (()=>{'use strict';
-if(typeof window!=='undefined'&&window.ArchiveScopedReadOnly)return;
+const scoped=!!window.ArchiveScopedReadOnly;
 /* 正史版本時光機：只管理獨立 IndexedDB 快照，不修改正史或 Firebase。 */
 const DB_NAME='gal-archive-time-machine',STORE='snapshots';
-let storeDb=null,comparison=null,snapshots=[];
+let storeDb=null,comparison=null,snapshots=[],scope=null,busy=false,epoch=0;const urls=new Set();
 const el=id=>document.getElementById(id);
 function escaped(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function uniqueId(){return globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random().toString(36).slice(2);}
 function openStore(){if(storeDb)return Promise.resolve(storeDb);return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE,{keyPath:'id'});};req.onsuccess=()=>{storeDb=req.result;resolve(storeDb)};req.onerror=()=>reject(req.error);});}
-async function transact(type,value){const db=await openStore();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,type),store=tx.objectStore(STORE);let req;if(type==='readonly')req=store.getAll();else req=store.put(value);tx.oncomplete=()=>resolve(req?.result);tx.onerror=()=>reject(tx.error||req?.error);tx.onabort=()=>reject(tx.error||Error('快照交易中斷'));});}
-function readCycle(){const r=typeof current==='function'?current():null;if(!r||!r.id)throw Error('請先選擇輪迴');return r;}
+async function transact(type,value){if(scoped){const lease=scope?.lease;if(!lease)throw Error('時光機尚未開啟帳號工作階段');lease.guard();const [result]=await lease.execute('snapshots',[type==='readonly'?{store:STORE,type:'all'}:{store:STORE,type:'add',value}]);lease.guard();return result}const db=await openStore();return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,type),store=tx.objectStore(STORE);let req;if(type==='readonly')req=store.getAll();else req=store.put(value);tx.oncomplete=()=>resolve(req?.result);tx.onerror=()=>reject(tx.error||req?.error);tx.onabort=()=>reject(tx.error||Error('快照交易中斷'));});}
+function readCycle(){if(scoped){scope?.lease.guard();if(!scope||!scope.cycle)throw Error('時光機工作階段已關閉');return structuredClone(scope.cycle)}const r=typeof current==='function'?current():null;if(!r||!r.id)throw Error('請先選擇輪迴');return r;}
 async function capture(record,kind,comment=''){
  if(!record?.id)throw Error('快照缺少輪迴 ID');
  const snapshot={id:uniqueId(),cycleId:record.id,world:record.world||'',title:record.title||'',createdAt:new Date().toISOString(),kind,comment:String(comment||'').slice(0,500),cycle:structuredClone(record)};
@@ -73,12 +73,12 @@ function compare(a,b){
   oldVersion:{id:a.id,kind:a.kind,createdAt:a.createdAt,comment:a.comment},newVersion:{id:b.id,kind:b.kind,createdAt:b.createdAt,comment:b.comment},
   counts:{old:before,new:after},issues,changes,notice:'疑點屬自動篩查，並非已確認錯誤。內含變動的完整原文，請人工核對。'};
 }
-function download(filename,payload,type='application/json'){const body=typeof payload==='string'?payload:JSON.stringify(payload,null,2);const blob=new Blob([body],{type:type+';charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=filename.replace(/[\\/:*?"<>|]/g,'_');document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
-function status(text){el('tmStatus').textContent=text;}
+function download(filename,payload,type='application/json'){const body=typeof payload==='string'?payload:JSON.stringify(payload,null,2);if(scoped){scope?.lease.guard();if(!scope)throw Error('時光機工作階段已關閉')}const blob=new Blob([body],{type:type+';charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');urls.add(url);link.href=url;link.download=filename.replace(/[\\/:*?"<>|]/g,'_');document.body.append(link);link.click();link.remove();setTimeout(()=>{URL.revokeObjectURL(url);urls.delete(url)},5000);}
+function status(text){if(!scoped||scope)el('tmStatus').textContent=text;}
 function activeSnapshot(id){return snapshots.find(s=>s.id===id);}
 function fmtTime(s){return new Date(s).toLocaleString('zh-TW',{hour12:false});}
 async function loadUI(){
- const r=readCycle();snapshots=await list(r.id);
+ const r=readCycle(),stamp=epoch,items=await list(r.id);if(scoped&&(!scope||stamp!==epoch))return;scope?.lease.guard();snapshots=items;
  el('tmCycleName').textContent=r.title+'｜'+snapshots.length+' 份本機快照';
  const choices=snapshots.map(s=>'<option value="'+escaped(s.id)+'">'+escaped(fmtTime(s.createdAt)+'｜'+({'before-native':'覆蓋前','after-native':'覆蓋後','manual':'手動','external':'外部匯入'}[s.kind]||s.kind)+'｜'+s.comment)+'</option>').join('');
  el('tmOld').innerHTML='<option value="">選擇較舊的快照</option>'+choices;
@@ -119,11 +119,14 @@ function showReport(report){
  if(report.issues.length>80){const p=document.createElement('p');p.textContent='其餘 '+(report.issues.length-80)+' 項請下載完整報告查看';el('tmIssues').append(p);}
  el('tmDownloadJSON').disabled=false;el('tmDownloadTXT').disabled=false;
 }
-async function safeAction(action){try{await action()}catch(err){console.error('[正史時光機]',err);status('⛔ '+String(err?.message||err));}}
+async function safeAction(action){if(busy)return;const stamp=epoch;busy=true;try{await action()}catch(err){if(stamp===epoch&&(!scoped||scope)){console.error('[正史時光機]',err);status('⛔ '+String(err?.message||err))}}finally{busy=false}}
+function clearScope(){epoch++;scope=null;comparison=null;snapshots=[];for(const url of urls)URL.revokeObjectURL(url);urls.clear();for(const id of ['tmCycleName','tmOld','tmNew','tmStatus','tmIssues'])el(id)?.replaceChildren();if(el('tmFile'))el('tmFile').value='';el('tmModal')?.classList.add('hidden')}
+function closeScope(){if(busy)return;clearScope()}
+function openScoped(lease,cycle){lease.guard();if(busy||!cycle?.id)return;clearScope();scope={lease,cycle:structuredClone(cycle)};el('tmModal').classList.remove('hidden');void safeAction(loadUI)}
 function setup(){
  const modal=document.createElement('div');modal.className='modalback hidden';modal.id='tmModal';modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');
  modal.innerHTML='<section class="modal" style="width:min(950px,100%);max-height:94vh"><div class="sectionhead"><h2>⏳ 正史版本時光機</h2><button class="btn" id="tmClose">關閉</button></div>'+
- '<p class="note" id="tmCycleName"></p><p class="note">每次原生正史覆蓋前後，會自動留下完整本機快照。也能手動保存、下載、匯入備份作唯讀比較；不會自行復原、覆蓋或上傳 Firebase。</p>'+
+ '<p class="note" id="tmCycleName"></p><p class="note">本機快照可手動保存、下載、匯入備份作唯讀比較；不會自行復原、覆蓋或上傳 Firebase。開發版原生覆蓋尚未開放。</p>'+
  '<div class="actions topsp"><button class="btn primary" id="tmSave">保存目前輪迴快照</button><button class="btn" id="tmDownloadLive">下載目前完整正史</button><button class="btn" id="tmDownloadSnapshot">下載選定舊版</button></div>'+
  '<div class="actions topsp"><button class="btn" id="tmImport">📂 載入外部快照／檔案館備份（唯讀）</button><input type="file" id="tmFile" accept=".json,application/json" style="display:none"></div>'+
  '<div class="formrow topsp"><div><label>版本 A（舊版）</label><select id="tmOld"></select></div><div><label>版本 B（新版）</label><select id="tmNew"></select></div></div>'+
@@ -132,15 +135,15 @@ function setup(){
  '<p class="note">下載的「完整差異診斷 JSON」包含所有增刪改項目的原始內容，可直接交給 ChatGPT 核對。私人正史不會被加入 GitHub 程式碼。</p></section>';
  document.body.append(modal);
  const opener=el('timeMachineOpen');if(!opener)return;
- opener.addEventListener('click',()=>safeAction(async()=>{modal.classList.remove('hidden');await loadUI()}));
- el('tmClose').onclick=()=>modal.classList.add('hidden');
- modal.addEventListener('click',e=>{if(e.target===modal)modal.classList.add('hidden')});
+ if(!scoped)opener.addEventListener('click',()=>safeAction(async()=>{modal.classList.remove('hidden');await loadUI()}));
+ el('tmClose').onclick=()=>scoped?closeScope():modal.classList.add('hidden');
+ modal.addEventListener('click',e=>{if(e.target===modal){if(scoped)closeScope();else modal.classList.add('hidden')}});
  el('tmSave').onclick=()=>safeAction(async()=>{const r=readCycle();await capture(r,'manual','手動保存');await loadUI();status('✅ 已保存目前輪迴的完整快照。')});
  el('tmDownloadLive').onclick=()=>safeAction(async()=>{const r=readCycle();download('正史時光機_目前_'+r.title+'.json',{format:'gal-ai-restore-backup',version:1,exportedAt:new Date().toISOString(),cycle:r})});
  el('tmDownloadSnapshot').onclick=()=>safeAction(async()=>{const s=activeSnapshot(el('tmOld').value)||activeSnapshot(el('tmNew').value);if(!s)throw Error('請先在版本 A 或 B 選擇舊版');download('正史時光機_快照_'+s.title+'_'+s.createdAt+'.json',{format:'gal-ai-restore-backup',version:1,exportedAt:new Date().toISOString(),cycle:s.cycle,versionInfo:{id:s.id,createdAt:s.createdAt,kind:s.kind,comment:s.comment}})});
  el('tmImport').onclick=()=>el('tmFile').click();
  el('tmFile').onchange=()=>safeAction(async()=>{
-  const file=el('tmFile').files?.[0];if(!file)return;if(file.size>80*1024*1024)throw Error('超過 80MB，請先檢查檔案');const raw=JSON.parse(await file.text()),target=readCycle();let candidate=null;
+  const file=el('tmFile').files?.[0];if(!file)return;if(file.size>80*1024*1024)throw Error('超過 80MB，請先檢查檔案');const lease=scope?.lease,target=readCycle(),raw=JSON.parse(await file.text());lease?.guard();let candidate=null;
   if(raw?.format==='gal-ai-restore-backup')candidate=raw.cycle;
   else if(raw?.format==='gal-ai-archive'&&Array.isArray(raw.cycles))candidate=raw.cycles.find(c=>c.id===target.id);
   else if(raw?.format==='gal-ai-time-machine-snapshot')candidate=raw.snapshot?.cycle;
@@ -157,9 +160,9 @@ function setup(){
  el('tmDownloadJSON').onclick=()=>{if(comparison)download('正史時光機_完整差異_'+comparison.cycleTitle+'.json',comparison)};
  el('tmDownloadTXT').onclick=()=>{if(comparison)download('正史時光機_差異報告_'+comparison.cycleTitle+'.txt',reportText(comparison),'text/plain')};
 }
-window.ArchiveTimeMachine={
- captureBeforeNative:(r,source)=>capture(r,'before-native','原生正史覆蓋前；來源 '+String(source?.source?.url||'未提供').slice(0,230)),
- captureAfterNative:r=>capture(r,'after-native','原生正史覆蓋完成')
+window.ArchiveTimeMachine={openScoped,clearScope,isOpen:()=>!!scope,isBusy:()=>busy,
+ captureBeforeNative:(r,source)=>scoped?Promise.reject(Error('原生覆蓋尚未開放')):capture(r,'before-native','原生正史覆蓋前；來源 '+String(source?.source?.url||'未提供').slice(0,230)),
+ captureAfterNative:r=>scoped?Promise.reject(Error('原生覆蓋尚未開放')):capture(r,'after-native','原生正史覆蓋完成')
 };
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup,{once:true});else setup();
 })();

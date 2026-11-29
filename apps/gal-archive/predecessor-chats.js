@@ -27,7 +27,7 @@ async function versions(){
  await select();
 }
 async function select(){
- const ticket=++renderTicket;clear();const r=all.find(x=>x.hash===$('versions').value);if(!r)return;
+ const ticket=++renderTicket;clear();const key=$('versions').value;if(!key)return;const r=await read('raw',key);lease.guard();if(!r)throw Error('原始聊天版本已不存在');if(r.hash!==key||r.chatId!==$('chats').value)throw Error('原始聊天索引不符');
  const bytes=await r.blob.arrayBuffer();lease.guard();if(await hash(bytes)!==r.hash)throw Error('原始聊天回讀雜湊不符');lease.guard();const data=JSON.parse(decode(bytes));c.validateRaw(data);
  const classes=(await read('classes')).filter(x=>x.sourceSha256===r.hash).sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
  for(const entry of classes){lease.guard();const b=await entry.blob.arrayBuffer();lease.guard();if(await hash(b)!==entry.hash)throw Error('分類回讀雜湊不符');lease.guard();const verified=JSON.parse(decode(b));c.validateClassification(data,verified,r.hash);if(JSON.stringify(verified)!==JSON.stringify(entry.data))throw Error('分類索引與原件不符')}

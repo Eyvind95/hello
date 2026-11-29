@@ -54,3 +54,6 @@ Heart evidence, people, PDF handover shelf and tea reader use the same auth gate
 
 ## Phase 4D (D014): auxiliary readers and legacy predecessor raw page
 All four heart auxiliary pages use the same auth gate and epoch invalidation. Verified image URLs (including decode URLs) use the gate's tracked/revocable object URLs. Existing proof/limitation logic is unchanged. The old predecessor-chats page now uses the scoped predecessor-raw zone; raw and classification additions retain existing validators, never open the old shared library, and guard readback/downloads. No auto-migration; previous legacy contents remain untouched. Actual synthetic auth browser acceptance is required, and real Google sign-in remains pending.
+
+## Phase 5A (D015): scoped time machine
+Restore the existing main-page snapshot modal via a fixed account lease and frozen selected cycle. Manual snapshot add, external comparison snapshot, report, export; no legacy fixed database, no canonical overwrite or native import. Gate restricts modal routes and revokes URLs, snapshots and comparison state at logout; no automatic native capture until that route is converted. Also fix predecessor select to read fresh raw by exact hash, not cached list Blob, before digest. Actual main HTML browser test covers scoped capture and comparison. Real authentication/migration remain blocked.

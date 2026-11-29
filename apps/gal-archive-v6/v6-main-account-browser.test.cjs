@@ -52,7 +52,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('#docEditor').fill('A_STALE_EDIT');await page.locator('#saveDoc').click();await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('儲存停止'));
   const latest=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
   a.equal(latest.opening,'A_UPDATED_OPENING');a.equal(latest.personality,'A_CONCURRENT_CHANGE');a.equal(await page.locator('#docEditor').inputValue(),'A_STALE_EDIT');
-  a.ok((await page.evaluate(()=>__opens)).every(x=>x==='gal-archive-v6-account:owner-A:cycles'));
+  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-A:cycles','gal-archive-v6-account:owner-A:snapshots'].includes(x)));
   // Other text sections use the identical protected route, but each must actually render and save.
   for(const [section,value] of [['personality','A_UPDATED_PERSONALITY'],['easterEggs','A_UPDATED_EASTER']]){
    await page.locator('button[data-tab="'+section+'"]').click();await page.evaluate(()=>refresh());
@@ -101,6 +101,12 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   }
   await page.locator('button[data-tab="chat"]').click();await page.locator('[data-edit="0"]').click();await page.locator('.inline-message-editor textarea').fill('UNSAVED');await page.locator('[data-scoped-inline-cancel]').click();
   a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).messages[0].text,'A_EDITED_MESSAGE');
+  // Time machine uses a separate scoped snapshot zone, never the old fixed database.
+  await page.locator('button[data-world="sentinel"]').click();await page.locator('#timeMachineOpen').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('0 份'));
+  await page.locator('#tmSave').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('1 份'));
+  const [snaps]=await page.evaluate(()=>archiveScopedLease.execute('snapshots',[{store:'snapshots',type:'all'}]));a.equal(snaps.length,1);a.equal(snaps[0].cycle.id,'same');
+  await page.locator('#tmOld').selectOption(snaps[0].id);await page.locator('#tmCompare').click();await page.waitForFunction(()=>document.querySelector('#tmStatus')?.textContent.includes('比較完成'));
+  a.match(await page.locator('#tmStatus').textContent(),/0 項變更/);await page.locator('#tmClose').click();
   // Restore the original visible record before switching.
   await page.locator('button[data-world="sentinel"]').click();
   // Change account in the same document, synchronous clear before reload.
