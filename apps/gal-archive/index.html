@@ -1201,6 +1201,7 @@ function archiveComposerTextId(){
   return {chat:'messageInput',pilotChat:'pilotInput',quiz:'logInput',changes:'logInput',events:'eventInput'}[tab]||null;
 }
 function mountArchiveComposerImages(){
+  if(window.ArchiveScopedReadOnly)return; // No hidden paste/drop handlers during text-only stage.
   const inputId=archiveComposerTextId(),textarea=inputId&&$(inputId);
   if(!textarea)return;
   const existing=$('archiveComposeImages');if(existing)existing.remove();
@@ -2917,8 +2918,16 @@ async function archiveScopedSectionAction(button){
    if(button.id==='addNoteSection')rows.push({id:uid(),title:'新筆記 '+(rows.length+1),text:''});
    else if(button.dataset.noteMove!==undefined){const i=Number(button.dataset.noteMove),j=i+Number(button.dataset.dir);if(!Number.isInteger(i)||!rows[i]||!rows[j]||Math.abs(i-j)!==1)return;[rows[i],rows[j]]=[rows[j],rows[i]]}
    else if(button.id!=='saveAllNotes'&&button.dataset.noteSave===undefined)return;
-   // Keep the old text until the same text is represented in note sections.
-   next.noteSections=rows;next.notes='';
+   // Preserve all existing note metadata and legacy text, even when both formats coexist.
+   if(Array.isArray(record.noteSections)){
+    const original=record.noteSections;
+    if(original.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('筆記含未辨識的舊版資料，拒絕覆蓋');
+    const projected=noteSectionsFor(record);
+    if(projected.length!==original.length||new Set(projected.map(x=>x.id)).size!==projected.length)throw Error('筆記身分不唯一，拒絕覆蓋');
+    const byId=new Map(projected.map((x,i)=>[x.id,original[i]]));
+    next.noteSections=rows.map(x=>({...byId.get(x.id),...x}));
+   }else next.noteSections=rows;
+   // Leave original legacy notes field untouched, including missing-vs-empty distinction.
   }else if(tab==='events'&&button.dataset.eventStatus!==undefined){
    const i=Number(button.dataset.eventIndex),ev=next.events?.[i],status=button.dataset.eventStatus;
    if(!ev||!['pending','accepted','declined'].includes(status))return;
@@ -2971,6 +2980,13 @@ document.addEventListener('click',e=>{
  if(!archiveScopedReadable()||!safeTarget||archiveScopedDocBusy||archiveScopedCycleDraft){e.preventDefault();e.stopImmediatePropagation()}
 },true);
 document.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation()},true);
+for(const kind of ['beforeinput','paste','drop'])document.addEventListener(kind,e=>{
+ if(!e.target.matches('input,textarea,select,[contenteditable]')&&!e.target.closest('.composer'))return;
+ if(e.target.closest('#archiveAccountGate'))return;
+ const allowed=archiveScopedReadable()&&!archiveScopedDocBusy&&(e.target===archiveScopedDocDraft?.editor||e.target.id==='cycleSearch'||(archiveScopedCycleDraft&&e.target.closest('#modal input'))||(archiveScopedWorldDraft&&e.target.id==='worldEditor')||archiveScopedInputAllowed(e.target));
+ const transfer=e.clipboardData||e.dataTransfer;
+ if(!allowed||transfer?.files?.length||[...(transfer?.items||[])].some(i=>i.kind==='file')){e.preventDefault();e.stopImmediatePropagation()}
+},true);
 document.addEventListener('keydown',e=>{if(e.target.matches('textarea,input:not(#cycleSearch)')&&!(archiveScopedReadable()&&!archiveScopedDocBusy&&(e.target===archiveScopedDocDraft?.editor||(archiveScopedCycleDraft&&e.target.closest('#modal input'))||(archiveScopedWorldDraft&&e.target.id==='worldEditor')||archiveScopedInputAllowed(e.target)))&&!e.target.closest('#archiveAccountGate')&&!(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopImmediatePropagation()}},true);
 document.addEventListener('DOMContentLoaded',archiveScopedStart,{once:true});
 

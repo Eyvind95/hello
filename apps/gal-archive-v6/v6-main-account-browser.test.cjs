@@ -83,6 +83,12 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('button[data-tab="notes"]').click();await page.locator('#addNoteSection').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
   await page.locator('[data-note-title]').fill('A_NOTE_TITLE');await page.locator('[data-note-body]').fill('A_NOTE_BODY');await page.locator('[data-note-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
   a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).noteSections[0].text,'A_NOTE_BODY');
+  // Original note metadata and coexisting legacy text must survive a subsequent save.
+  await page.evaluate(async()=>{const api=archiveScopedGuard(),r=(await api.snapshot()).cycles.find(x=>x.id==='same');await api.comparePut('cycles',{...r,notes:'LEGACY_NOTE_KEEP',noteSections:[{...r.noteSections[0],origin:{source:'original'}}]},r);await refresh()});
+  await page.locator('[data-note-body]').fill('A_NOTE_EDITED');await page.locator('[data-note-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const nr=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  a.equal(nr.notes,'LEGACY_NOTE_KEEP');a.deepEqual(nr.noteSections[0].origin,{source:'original'});a.equal(nr.noteSections[0].text,'A_NOTE_EDITED');
+  await page.locator('button[data-tab="chat"]').click();a.equal(await page.locator('#archiveComposeImages').count(),0);
   // Restore the original visible record before switching.
   await page.locator('button[data-world="sentinel"]').click();
   // Change account in the same document, synchronous clear before reload.

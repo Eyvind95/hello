@@ -37,3 +37,5 @@ Dedicated capture handlers enable create world, create/edit cycle metadata, and 
 
 ## Phase 3D (D013): scoped text append and notes
 Fix previous test's absent-field comparison without weakening the field preservation assertion. Dedicated scoped snapshot/CAS for manual text-only append to main story, pilot, quiz, change logs, events; event status; note create/save/reorder. No raw source changes, attachments, deletes, bulk import, existing message edit or cloud operations. Source and time helpers reused. Tests exercise each append and notes against actual HTML. Production release still blocked.
+
+D013D hardening: text-only composer does not mount hidden image handlers; input/paste/drop guard rejects files or stale inputs. Preserve raw note metadata, reject malformed/duplicate note identities, and retain legacy notes field rather than dropping coexisting original text. Note preservation browser test added.
