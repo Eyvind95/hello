@@ -36,13 +36,13 @@ function download(handle,bytes,filename,type='application/json'){
  const a=document.createElement('a');a.href=url;a.download=filename;a.click();
  setTimeout(()=>revokeUrl(url),60000)
 }
-async function start(main,initialize,cleanup=null){
+async function start(main,initialize,cleanup=null,{migrationAccess=false}={}){
  root=main;onRevoke=cleanup;root.hidden=true;root.inert=true;
  const login=$('galleryLogin'),logout=$('galleryLogout');
  try{
   if(!api||!globalThis.firebase?.auth)throw Error('Google 驗證模組無法載入');
   const app=firebase.apps[0]||firebase.initializeApp(config);auth=app.auth();
-  controller=api.create({idb:indexedDB,currentUid:()=>auth.currentUser?.uid||null,onClear:()=>{ready=false;lease=null;root.hidden=true;root.inert=true}});
+  controller=api.create({idb:indexedDB,currentUid:()=>auth.currentUser?.uid||null,migrationAccess,onClear:reason=>{ready=false;lease=null;root.hidden=true;root.inert=true;if(reason==='migration'){dead=true;clear();login.disabled=true;logout.disabled=true;status('此帳號正在遷移，館區已清除。完成後請重新載入。')}}});
   login.onclick=async()=>{login.disabled=true;try{const p=new firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});await auth.signInWithPopup(p)}catch(e){if(!dead)status('登入失敗：'+e.message)}finally{if(!dead)login.disabled=!!auth.currentUser}};
   logout.onclick=async()=>{controller.select(null);clear();try{await auth.signOut()}catch(e){fail(e)}};
   try{await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)}catch(e){console.warn('登入保持設定：',e)}
@@ -55,7 +55,7 @@ async function start(main,initialize,cleanup=null){
    pinned=uid;
    try{
     const token=controller.select(uid),guard=()=>{controller.assertActive(token);return true};
-    const handle=Object.freeze({uid,guard,execute:(zone,ops)=>controller.execute(token,zone,ops),atomicUpdate:(zone,reads,planner)=>controller.atomicUpdate(token,zone,reads,planner),withMigration:work=>controller.withMigration(token,work)});
+    const handle=Object.freeze({uid,guard,execute:(zone,ops)=>controller.execute(token,zone,ops),atomicUpdate:(zone,reads,planner)=>controller.atomicUpdate(token,zone,reads,planner),...(migrationAccess?{withMigration:work=>controller.withMigration(token,work)}:{})});
     lease=handle;await initialize(handle);guard();if(dead||handle!==lease)return;
     ready=true;root.inert=false;root.hidden=false;root.dispatchEvent(new Event('gallery:ready'));status('已登入：'+(user.email||'Google 帳號')+'。僅使用本帳號的獨立本機館藏。')
    }catch(e){if(!dead&&auth.currentUser?.uid===uid)fail(e)}

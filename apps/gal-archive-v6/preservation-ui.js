@@ -62,5 +62,5 @@ $('migrationPreflight').onclick=()=>run(handle=>migration(handle,true));
 $('migrationApply').onclick=()=>run(handle=>migration(handle,false));
 $('downloadReceipt').onclick=()=>{if(active()&&!busy&&receipt)auth.download(lease,JSON.stringify(receipt,null,2),'gal-archive-preservation-receipt.json')};
 root.addEventListener('gallery:ready',()=>{controls();if(!picker())status('此瀏覽器沒有資料夾選擇介面，保全與回讀停用。')},{once:true});
-controls();auth.start(root,async handle=>{lease=handle},()=>{lease=null;operator=false;receipt=null;migrationPlan=null;$('result').replaceChildren()});
+controls();auth.start(root,async handle=>{lease=handle},()=>{lease=null;operator=false;receipt=null;migrationPlan=null;$('result').replaceChildren()},{migrationAccess:true});
 })();

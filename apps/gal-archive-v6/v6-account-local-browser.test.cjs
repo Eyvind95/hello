@@ -199,8 +199,10 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   await refuse(()=>api.verifySavedLegacyCollection({...offlineArgs,manifestSha256:'f'.repeat(64)}));
   // Migration in real scoped IDB under a synthetic, isolated identity. No actual Google claim.
   const migrationBase={...diskArgs,directory:folder,manifestSha256:disk.manifestSha256,confirm:'MIGRATE-VERIFIED-LEGACY-ADD-ONLY',externalFreezeConfirmed:true,externalBackupConfirmed:true,authorize:async()=>true};
-  await refuse(()=>api.migrateLegacyCollection({...migrationBase,dryRun:true})); // owner-A already has unrelated scoped data
-  let migUid='test-only-migration-owner';const mc=api.create({idb:indexedDB,currentUid:()=>migUid,onClear:()=>{}}),mt=mc.select(migUid);
+  const conflictController=api.create({idb:indexedDB,currentUid:()=>uid,onClear:()=>{},migrationAccess:true}),conflictToken=conflictController.select(uid);
+  const conflictLease={uid,guard:()=>conflictController.assertActive(conflictToken),withMigration:f=>conflictController.withMigration(conflictToken,f)};
+  await refuse(()=>api.migrateLegacyCollection({...migrationBase,lease:conflictLease,dryRun:true}));conflictController.dispose(); // owner-A already has unrelated scoped data
+  let migUid='test-only-migration-owner';const mc=api.create({idb:indexedDB,currentUid:()=>migUid,onClear:()=>{},migrationAccess:true}),mt=mc.select(migUid);
   const migLease={uid:migUid,guard:()=>mc.assertActive(mt),execute:(z,o)=>mc.execute(mt,z,o),withMigration:f=>mc.withMigration(mt,f)};
   const migrate={...migrationBase,lease:migLease,expectedOwnerUid:migUid,authorize:async ({uid,manifestSha256})=>uid===migUid&&manifestSha256===disk.manifestSha256};
   await refuse(()=>api.migrateLegacyCollection({...migrate,authorize:async()=>false,dryRun:true}));

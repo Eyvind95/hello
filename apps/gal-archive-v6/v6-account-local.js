@@ -15,10 +15,10 @@ const schemas=Object.freeze({
 const check=(v,m)=>{if(!v)throw Error(m)};
 const uidOk=u=>typeof u==='string'&&u.length>0&&u.length<=128&&!/[\u0000-\u001f\u007f]/.test(u);
 function name(uid,zone){check(uidOk(uid)&&Object.hasOwn(schemas,zone),'帳號或館區不符');return 'gal-archive-v6-account:'+encodeURIComponent(uid)+':'+zone}
-function create({idb,currentUid,onClear}){
+function create({idb,currentUid,onClear,migrationAccess=false}){
  check(idb&&typeof idb.open==='function'&&typeof currentUid==='function'&&typeof onClear==='function','缺少登入狀態或清除介面');
  let epoch=0,active=null,disposed=false;const sessions=new WeakMap();
- function revoke(){epoch++;const old=active;active=null;if(old){for(const t of old.transactions)try{t.abort()}catch(_){}for(const d of old.databases.values())d.close();old.databases.clear()}onClear()}
+ function revoke(reason){epoch++;const old=active;active=null;if(old){for(const t of old.transactions)try{t.abort()}catch(_){}for(const d of old.databases.values())d.close();old.databases.clear()}onClear(reason)}
  function select(uid){
   check(!disposed,'帳號工作階段已關閉');
   // Always revoke first, even when the auth provider gives an invalid UID.
@@ -91,6 +91,9 @@ function create({idb,currentUid,onClear}){
  const lockName=uid=>'gal-archive-v6-migrate:'+encodeURIComponent(uid);
  const markerKey=uid=>lockName(uid)+':pending';
  const marker=uid=>globalThis.localStorage?.getItem(markerKey(uid))??null;
+ const normalGuard=token=>{const s=assert(token);check(migrationAccess||marker(s.uid)===null,'帳號館藏有未完成的舊資料遷移，請回保全工具續行');return s};
+ function migrationStorageEvent(e){if(!disposed&&!migrationAccess&&active&&e.key===markerKey(active.uid)&&e.newValue!==null)revoke('migration')}
+ globalThis.addEventListener?.('storage',migrationStorageEvent);
  async function shared(token,work){
   const {uid}=assert(token),run=()=>{assert(token);check(marker(uid)===null,'帳號館藏有未完成的舊資料遷移，請回保全工具續行');return work()};
   return globalThis.navigator?.locks?.request?navigator.locks.request(lockName(uid),{mode:'shared'},run):run()
@@ -98,7 +101,7 @@ function create({idb,currentUid,onClear}){
  function execute(token,zone,operations){return shared(token,()=>executeUnlocked(token,zone,operations))}
  function atomicUpdate(token,zone,reads,planner){return shared(token,()=>atomicUpdateUnlocked(token,zone,reads,planner))}
  async function withMigration(token,work){
-  const {uid}=assert(token);check(globalThis.navigator?.locks?.request&&globalThis.localStorage&&typeof work==='function','瀏覽器不支援遷移專用鎖或持久狀態');
+  const {uid}=assert(token);check(migrationAccess===true&&globalThis.navigator?.locks?.request&&globalThis.localStorage&&typeof work==='function','瀏覽器不支援遷移專用鎖或持久狀態');
   return navigator.locks.request(lockName(uid),{mode:'exclusive'},async()=>{
    assert(token);let active=true;
    const guard=()=>{check(active,'遷移專用工作階段已結束');assert(token);return true};
@@ -112,9 +115,9 @@ function create({idb,currentUid,onClear}){
  }
  // Rendering must also check the original token after asynchronous work.
  // callback is synchronous; do not pass an async callback.
- function render(token,callback){assert(token);check(typeof callback==='function','缺少畫面更新函式');return callback()}
- function dispose(){if(!disposed){disposed=true;revoke()}}
- return Object.freeze({select,execute,atomicUpdate,withMigration,render,assertActive:token=>{assert(token);return true},dispose});
+ function render(token,callback){normalGuard(token);check(typeof callback==='function','缺少畫面更新函式');return callback()}
+ function dispose(){if(!disposed){disposed=true;globalThis.removeEventListener?.('storage',migrationStorageEvent);revoke()}}
+ return Object.freeze({select,execute,atomicUpdate,withMigration,render,assertActive:token=>{normalGuard(token);return true},dispose});
 }
 
  // The auth observer calls observe only after its initial identity result.
@@ -122,7 +125,7 @@ function create({idb,currentUid,onClear}){
  function createLifecycle({idb,currentUid,onClear,onReady,onError}){
   check([currentUid,onClear,onReady,onError].every(x=>typeof x==='function'),'登入生命週期介面不完整');
   let active=null,disposed=false,revision=0;
-  const storage=create({idb,currentUid,onClear:()=>{active=null;revision++;onClear()}});
+  const storage=create({idb,currentUid,onClear:reason=>{active=null;revision++;onClear(reason)}});
   // Hide any pre-existing content even before the first auth notification.
   onClear();
   function lease(token,uid){
@@ -130,7 +133,6 @@ function create({idb,currentUid,onClear}){
    return Object.freeze({uid,guard,
     execute:(zone,ops)=>storage.execute(token,zone,ops),
     atomicUpdate:(zone,reads,planner)=>storage.atomicUpdate(token,zone,reads,planner),
-    withMigration:work=>storage.withMigration(token,work),
     render:callback=>storage.render(token,callback)});
   }
   function capture(){check(!disposed&&active?.ready,'帳號尚未完成載入');active.handle.guard();return active.handle}
@@ -757,7 +759,7 @@ function create({idb,currentUid,onClear}){
       added+=await process(rule.zone,p.store,rows,mode);
       if(p.store==='packages'&&derive.has(rule.zone)){
        const zone=rule.zone==='cycle-candidates'?'cycles':'predecessors';
-       const catalog=rows.map(r=>{check(typeof r.hash==='string'&&/^[a-f0-9]{64}$/.test(r.hash)&&r.binding?.sha256===r.hash&&r.binding.zone===zone&&Number.isSafeInteger(r.binding.bytes)&&r.binding.bytes>0,'舊候選索引無法安全重建');return {hash:r.hash,binding:r.binding}});
+       const catalog=rows.map(r=>{check(typeof r.hash==='string'&&/^[a-f0-9]{64}$/.test(r.hash)&&r.binding?.sha256===r.hash&&r.binding.zone===zone&&Number.isSafeInteger(r.binding.bytes)&&r.binding.bytes>0&&r.binding.bytes<=64*1024*1024,'舊候選索引無法安全重建');return {hash:r.hash,binding:r.binding}});
        added+=await process(rule.zone,'catalog',catalog,mode)
       }
      }
