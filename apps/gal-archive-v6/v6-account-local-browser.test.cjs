@@ -92,7 +92,7 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   uid='owner-B';const bHand=api.handovers(await lifecycle.observe(uid));check((await bHand.snapshot('sentinel')).entries.length===0,'B handover leak');await refuse(()=>hand.snapshot('sentinel'));await refuse(()=>hand.append('sentinel',th.id,[{...note,id:'late-A'}]));
   uid='owner-A';const restoredHand=api.handovers(await lifecycle.observe(uid));check((await restoredHand.snapshot('sentinel')).entries.length===4,'A handover lost');
   // Explicit migration inventory counts only, does not create, upgrade, claim or read payloads.
-  const invArgs={idb,lease:lifecycle.capture(),expectedOwnerUid:'owner-A',confirm:'READ-ONLY-LEGACY-INVENTORY'};
+  const invArgs={idb:{...idb,databases:()=>indexedDB.databases()},lease:lifecycle.capture(),expectedOwnerUid:'owner-A',confirm:'READ-ONLY-LEGACY-INVENTORY'};
   const beforeInventory=await indexedDB.databases();
   await refuse(()=>api.inventoryLegacy({...invArgs,expectedOwnerUid:'owner-B'}));
   await refuse(()=>api.inventoryLegacy({...invArgs,confirm:''}));
