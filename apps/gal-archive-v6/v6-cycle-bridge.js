@@ -42,8 +42,16 @@ async function plan({records,candidateBytes,candidateApproval,heartManifest,sour
  for(const s of fields.filter(x=>x!=='easterEggs')){
   const prior=old[s]??[];check(Array.isArray(prior),'舊分頁格式不符：'+s);
   const seen=new Map();for(const x of prior){check(str(x.id)&&!seen.has(x.id),'既有紀錄 ID 重複');seen.set(x.id,x)}
-  const next=structuredClone(prior);let added=0,unchanged=0;
-  for(const g of t[s]){const row=await ordinary(b,s,g),existing=seen.get(row.id);
+  const next=structuredClone(prior),incomingRanges=new Map();let added=0,unchanged=0;
+  // Old automated entries may carry sourceEventId, not the native source ID.
+  // A manager name or exact text is a conflict signal, never ownership proof.
+  const unbound=prior.filter(x=>!str(x.predecessorSource?.chatId)||!str(x.predecessorSource?.id));
+  if(t[s].length)for(const x of unbound)check(x.manager!==r.manager,'舊紀錄來源未綁定且同前輩，需獨立核對：'+s+'｜'+x.id);
+  for(const g of t[s]){const row=await ordinary(b,s,g),existing=seen.get(row.id),rs=row.predecessorSource,oldRanges=incomingRanges.get(rs.id)||[];
+   const overlaps=(a,b)=>a.rangeUtf16[0]<b.rangeUtf16[1]&&b.rangeUtf16[0]<a.rangeUtf16[1];
+   check(!oldRanges.some(a=>rs.fragments.some(b=>overlaps(a,b))),'同分頁候選片段交疊，需獨立核對：'+s);
+   incomingRanges.set(rs.id,[...oldRanges,...rs.fragments]);
+   for(const x of unbound)if((!str(x.manager)||x.manager===r.manager)&&x.role===row.role&&typeof x.text==='string'&&x.text.trim())check(x.text!==row.text&&!g.fragments.some(f=>f.text===x.text),'舊紀錄未綁定且文字相同，可能重複，需獨立核對：'+s+'｜'+x.id);
    if(existing){check(eq(existing,row),'既有 V6 片段曾修改或來源不同，須獨立修正：'+s);unchanged++;continue}
    // Do not silently overlap an old importer row or a different V6 selection.
    const peers=prior.filter(x=>x.predecessorSource?.chatId===raw.chatId&&x.predecessorSource?.id===row.predecessorSource.id);
