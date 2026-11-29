@@ -14,7 +14,7 @@ async function fileData(id){const file=$(id).files[0];if(!file)throw Error('請�
 async function run(fn){if(busy||!auth.isActive(lease))return;busy=true;try{await fn()}catch(e){status('⛔ '+String(e.message||e))}finally{busy=false}}
 function clear(){selected=null;classification=null;$('detail').textContent='尚未選擇聊天';$('messages').replaceChildren();$('classes').replaceChildren();$('page').textContent='';for(const k of ['downloadRaw','task','downloadClass','importClass','prev','next'])$(k).disabled=true}
 async function refresh(preferred){
- all=await read('raw');lease.guard();const groups=new Map();
+ all=(await read('raw')).filter(r=>!r.personalCatalog&&(!r.personalSource||r.personalFormat===c.FORMAT));lease.guard();const groups=new Map();
  for(const r of all){const list=groups.get(r.chatId)||[];list.push(r);groups.set(r.chatId,list)}
  const choice=preferred||$('chats').value;$('chats').replaceChildren();
  for(const [id,list] of groups){list.sort((a,b)=>Date.parse(b.finishedAt)-Date.parse(a.finishedAt));$('chats').append(option(id,list[0].title+'｜'+id))}
