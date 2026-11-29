@@ -8,7 +8,7 @@ const manifest={format:people.FORMAT,version:1,...flags,people:[{id:'p1',name:'F
 people.validate(manifest,heart);
 function fixtureLease(){
  const rows=new Map([['personal-catalog-v1',{hash:'personal-catalog-v1',personalCatalog:true,manifest:structuredClone(manifest),heart:structuredClone(heart)}]]),cycles=new Map([['cy',{id:'cy',world:'sentinel',title:'Fixture cycle',messages:[{id:'native',text:'原生正史不動'}],pilotMessages:[]}]]);let active=true;
- const clone=x=>structuredClone(x),read=(map,o)=>o.type==='all'?[...map.values()].map(clone):clone(map.get(o.key));
+ const clone=x=>structuredClone(x),read=(map,o)=>o.type==='all'?[...map.values()].map(clone):o.type==='keys'?[...map.keys()]:clone(map.get(o.key));
  const lease={guard(){if(!active)throw Error('帳號工作階段已變更');return true},async execute(zone,ops){lease.guard();return ops.map(o=>read(zone==='cycles'?cycles:rows,o))},async atomicUpdate(zone,reads,planner){lease.guard();a.equal(zone,'predecessor-raw');const p=planner(reads.map(o=>read(rows,o)));const copy=new Map(rows);for(const w of p.writes){a.equal(w.store,'raw');a.equal(w.type,'add');if(copy.has(w.value.hash))throw Error('duplicate key');copy.set(w.value.hash,clone(w.value))}rows.clear();for(const [k,v] of copy)rows.set(k,v);return {result:p.result}}};
  return {lease,rows,cycles,revoke:()=>active=false}
 }
@@ -49,5 +49,5 @@ test('large unordered batch needs no per-file classification and legacy records 
  const incoming=await parse(...entries.reverse()),p=await core.plan(lease,incoming);a.equal(p.unresolved.length,0);a.equal(p.chain.turns.get(g.generationId).length,128);a.deepEqual(await core.commit(lease,p),{added:129,images:0,routes:1});
  const all=await core.read(lease);a.equal(all.chain.turns.get(g.generationId).at(-1).data.request.playerText,'player 128');
  const legacy=gen('legacy-alias'),lt=turn(legacy);for(const x of [legacy,lt]){const e=await live.parse(x.bytes);rows.set(e.hash,{hash:e.hash,personId:'p2',predecessorId:legacy.predecessorId,generationId:legacy.generationId,liveRecord:true,liveKind:e.kind,blob:e.blob})}
- const old=await core.read(lease);a.equal(old.routes.get(legacy.generationId).personId,'p2');a.equal(old.routes.get(legacy.generationId).scope,'original');a.equal(old.chain.turns.get(legacy.generationId).length,1);
+ const old=await core.read(lease);a.equal(old.routes.get(legacy.generationId).personId,'p2');a.equal(old.routes.get(legacy.generationId).scope,null);a.equal(old.chain.turns.get(legacy.generationId).length,1);a.equal(old.unresolved.length,1);const assigned=await core.plan(lease,{entries:[],images:[]},{generations:{[legacy.generationId]:{scope:'tea'}}});a.deepEqual(await core.commit(lease,assigned),{added:0,images:0,routes:1});a.equal((await core.read(lease)).routes.get(legacy.generationId).scope,'tea');
 });
