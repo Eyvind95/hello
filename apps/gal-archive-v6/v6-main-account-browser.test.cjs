@@ -117,6 +117,27 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const thumb=page.locator('[data-archive-image-open="m1"]');await thumb.click();await page.waitForFunction(()=>document.querySelector('#archiveImageFull')?.naturalWidth===1&&!document.querySelector('#archiveImageModal').classList.contains('hidden'));
   const downloadImage=page.waitForEvent('download');await page.locator('#archiveImageDownload').click();const downloadedImage=fs.readFileSync(await (await downloadImage).path());a.deepEqual(downloadedImage,Buffer.from(inlineSaved.images[0].data.split(',')[1],'base64'));
   await page.locator('#archiveImageClose').click();a.equal(await page.locator('#archiveImageFull').getAttribute('src'),null);
+  // Exercise capture-phase clipboard and drop routes using real File/DataTransfer objects.
+  const emitImageFiles=async(kind,count,size=0)=>page.evaluate(({kind,count,size,bytes})=>{
+   const dt=new DataTransfer();for(let i=0;i<count;i++)dt.items.add(new File([size?new Uint8Array(size):Uint8Array.from(bytes)],kind+'-'+i+'.png',{type:'image/png'}));
+   const event=kind==='paste'?new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}):new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true});
+   return !document.querySelector('#messageInput').dispatchEvent(event);
+  },{kind,count,size,bytes:[...mainPng]});
+  await page.locator('#messageInput').fill('A_PASTE_DROP');
+  a.equal(await emitImageFiles('paste',1),true);
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveComposeImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
+  a.equal(await emitImageFiles('drop',1),true);
+  await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveComposeImages [data-scoped-image-count]')?.textContent.includes('新增圖片 2 張'));
+  const draftBeforeReject=await page.evaluate(()=>structuredClone(archiveScopedSectionDraft.images));
+  const dbBeforeReject=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  a.equal(await emitImageFiles('drop',7),true);await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.deepEqual(await page.evaluate(()=>archiveScopedSectionDraft.images),draftBeforeReject);
+  a.equal(await emitImageFiles('paste',1,25*1024*1024+1),true);await page.waitForFunction(()=>!archiveScopedDocBusy);
+  a.deepEqual(await page.evaluate(()=>archiveScopedSectionDraft.images),draftBeforeReject);
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),dbBeforeReject);
+  await page.locator('#addMessage').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
+  const pasted=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same').messages.find(x=>x.text==='A_PASTE_DROP'));
+  a.deepEqual(pasted.images,draftBeforeReject);
   // Time machine uses a separate scoped snapshot zone, never the old fixed database.
   await page.locator('button[data-world="sentinel"]').click();await page.locator('#timeMachineOpen').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('0 份'));
   await page.locator('#tmSave').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('1 份'));
@@ -204,6 +225,20 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-A'));
   const restored=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
   a.equal(restored.opening,'A_UPDATED_OPENING');a.equal(restored.hero,'A_EDITED_HERO');a.equal(restored.personality,'A_UPDATED_PERSONALITY');a.equal(restored.easterEggs,'A_UPDATED_EASTER');
+  // Pause the actual image decoder, revoke the account while conversion is pending, then release it.
+  await page.locator('button[data-tab="chat"]').click();
+  const beforeImageSwitch=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  await page.evaluate(()=>{const original=window.createImageBitmap.bind(window);window.createImageBitmap=async(...args)=>{window.__imageDecodeStarted=true;await new Promise(resolve=>{window.__releaseImageDecode=resolve});return original(...args)}});
+  await page.locator('#archiveComposeImages input').setInputFiles({name:'revoked.png',mimeType:'image/png',buffer:mainPng});
+  await page.waitForFunction(()=>window.__imageDecodeStarted&&archiveScopedDocBusy);
+  const imageNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
+  const imageCleared=await page.evaluate(()=>{__emit('owner-B');const clear=document.documentElement.dataset.archiveAccount==='locked'&&document.querySelector('#content').childElementCount===0&&!document.querySelector('#archiveComposeImages');window.__releaseImageDecode();return clear});
+  a.equal(imageCleared,true);await imageNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
+  a.equal(await page.locator('button[data-cycle]').count(),0);a.doesNotMatch(await page.locator('body').innerText(),/A_PASTE_DROP|revoked.png/);
+  const imageReturn=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-A'));await imageReturn;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-A'));
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),beforeImageSwitch);
   a.deepEqual(errors,[]);a.deepEqual(external,[]);
   await page.goto(base+'/seed');const old=await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-reincarnation-archive',2);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});const row=await new Promise((r,j)=>{const q=db.transaction('cycles').objectStore('cycles').get('same');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});db.close();return row.title});a.equal(old,'LEGACY_DO_NOT_READ');
   await ctx.close();
