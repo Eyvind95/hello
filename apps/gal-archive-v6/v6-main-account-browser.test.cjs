@@ -83,6 +83,22 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
   a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);a.doesNotMatch(await page.locator('body').innerText(),/LEGACY_DO_NOT_READ/);
+  // Revoke the real account session after the IndexedDB put is queued.
+  await page.locator('button[data-tab="opening"]').click();await page.locator('#docEditor').fill('A_REVOKED_WRITE');
+  await page.evaluate(()=>{const original=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){
+   const request=original.apply(this,args);
+   if(this.name==='cycles'){IDBObjectStore.prototype.put=original;__emit('owner-B');sessionStorage.setItem('revocation-proof',JSON.stringify({locked:document.documentElement.dataset.archiveAccount==='locked',cleared:document.querySelector('#content').childElementCount===0}))}
+   return request
+  }});
+  const revokeNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());
+  await page.locator('#saveDoc').click();await revokeNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
+  a.deepEqual(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('revocation-proof'))),{locked:true,cleared:true});
+  a.equal(await page.locator('button[data-cycle]').count(),0);
+  const restoreNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-A'));await restoreNav;
+  await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-A'));
+  const restored=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  a.equal(restored.opening,'A_UPDATED_OPENING');a.equal(restored.hero,'A_EDITED_HERO');a.equal(restored.personality,'A_UPDATED_PERSONALITY');a.equal(restored.easterEggs,'A_UPDATED_EASTER');
   a.deepEqual(errors,[]);a.deepEqual(external,[]);
   await page.goto(base+'/seed');const old=await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-reincarnation-archive',2);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});const row=await new Promise((r,j)=>{const q=db.transaction('cycles').objectStore('cycles').get('same');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});db.close();return row.title});a.equal(old,'LEGACY_DO_NOT_READ');
   await ctx.close();

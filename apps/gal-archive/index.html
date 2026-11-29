@@ -2896,6 +2896,7 @@ document.addEventListener('click',e=>{
  const metadata=e.target.closest('#newCycle,#editCycle,#saveCycle,#closeModal,#newWorld,#editWorld,#saveWorld,#renameWorld,#backFromWorld');
  if(metadata){e.preventDefault();e.stopImmediatePropagation();if(!archiveScopedReadable()||archiveScopedDocBusy)return;
   const action=metadata.id;
+  if(archiveScopedCycleDraft&&!['saveCycle','closeModal'].includes(action))return;
   if(action==='newCycle')archiveScopedOpenCycle(null);
   else if(action==='editCycle'&&current())archiveScopedOpenCycle(current());
   else if(action==='saveCycle')void archiveScopedSaveCycle();
