@@ -1,6 +1,6 @@
 (()=>{'use strict';
 const auth=GalArchiveV6GalleryAuth,api=GalArchiveV6AccountLocal,root=document.querySelector('main'),$=id=>root.querySelector('#'+id);
-let lease=null,operator=false,busy=false,receipt=null;
+let lease=null,operator=false,busy=false,receipt=null,migrationPlan=null;
 const active=()=>auth.isActive(lease),picker=()=>typeof window.showDirectoryPicker==='function';
 const status=msg=>{if(active())$('status').textContent=msg};
 function controls(){
@@ -8,7 +8,10 @@ function controls(){
  $('freeze').disabled=$('privateFolder').disabled=!ok||busy||!operator;
  $('preserve').disabled=!ok||busy||!operator||!picker()||!$('freeze').checked||!$('privateFolder').checked;
  $('verify').disabled=!ok||busy||!picker()||!/^[a-f0-9]{64}$/.test($('manifestHash').value.trim());
- $('manifestHash').disabled=busy||!ok;$('downloadReceipt').disabled=!ok||busy||!receipt
+ $('manifestHash').disabled=busy||!ok;$('downloadReceipt').disabled=!ok||busy||!receipt;
+ for(const id of ['migrationOwner','migrationFreeze','migrationBackup'])$(id).disabled=!ok||busy;
+ const migrationReady=ok&&!busy&&picker()&&/^[a-f0-9]{64}$/.test($('manifestHash').value.trim())&&['migrationOwner','migrationFreeze','migrationBackup'].every(id=>$(id).checked);
+ $('migrationPreflight').disabled=!migrationReady;$('migrationApply').disabled=!migrationReady||migrationPlan?.hash!==$('manifestHash').value.trim()
 }
 async function run(fn){if(busy||!active())return;const handle=lease;busy=true;receipt=null;$('result').textContent='';controls();
  try{await fn(handle);handle.guard()}catch(e){if(active())status('停止：'+String(e.message||e))}finally{busy=false;controls()}}
@@ -18,7 +21,10 @@ async function checkOperator(){
  catch(e){if(active())$('operatorStatus').textContent='未獲專用授權：'+String(e.message||e)}
 }
 $('checkOperator').onclick=()=>run(checkOperator);
-$('freeze').onchange=$('privateFolder').onchange=$('manifestHash').oninput=controls;
+$('freeze').onchange=$('privateFolder').onchange=controls;
+const invalidateMigration=()=>{migrationPlan=null;controls()};
+$('manifestHash').oninput=invalidateMigration;
+for(const id of ['migrationOwner','migrationFreeze','migrationBackup'])$(id).onchange=invalidateMigration;
 $('preserve').onclick=()=>run(async handle=>{
  if(!operator||!$('freeze').checked||!$('privateFolder').checked||!picker())throw Error('保全前置條件未完成');
  // Invoke picker synchronously in the user gesture before any awaited network call.
@@ -36,7 +42,25 @@ $('verify').onclick=()=>run(async handle=>{
  handle.guard();const {manifest,...summary}=result;receipt={...summary,operation:'offline-verification'};
  $('result').textContent=JSON.stringify(receipt,null,2);status('離線核對完成；未讀原庫，也未確認歷史所有權或授權遷移。')
 });
+async function migration(handle,dryRun){
+ const manifestSha256=$('manifestHash').value.trim();
+ if(!/^[a-f0-9]{64}$/.test(manifestSha256)||!['migrationOwner','migrationFreeze','migrationBackup'].every(id=>$(id).checked)||!picker())throw Error('遷移前置條件未完成');
+ if(!dryRun&&migrationPlan?.hash!==manifestSha256)throw Error('請先對同一份備份完成預檢');
+ if(!dryRun&&!window.confirm('確認將此備份新增至目前 Google 帳號？原庫保留；中途停止時需續行同一備份。'))return;
+ migrationPlan=null;
+ const directory=await window.showDirectoryPicker({mode:'read'});handle.guard();
+ const authorize=()=>auth.requireLegacyMigration(handle,manifestSha256);
+ await authorize();handle.guard();
+ status(dryRun?'正在核對來源、備份及目的庫，不寫入館藏。':'正在分批遷移及逐筆回讀。勿恢復其他分頁或舊版寫入。');
+ const result=await api.migrateLegacyCollection({idb:indexedDB,lease:handle,expectedOwnerUid:handle.uid,confirm:'MIGRATE-VERIFIED-LEGACY-ADD-ONLY',externalFreezeConfirmed:true,externalBackupConfirmed:true,directory,manifestSha256,dryRun,authorize});
+ handle.guard();receipt={...result,operation:dryRun?'migration-preflight':'migration',historicalOwnershipConfirmedByOperator:true,externalDirectoryIndependenceConfirmedByOperator:true};
+ if(dryRun)migrationPlan={hash:manifestSha256};
+ $('result').textContent=JSON.stringify(receipt,null,2);
+ status(dryRun?'遷移預檢通過；尚未寫入館藏。':'本機遷移及全部回讀完成；舊庫保留，雲端未更動。')
+}
+$('migrationPreflight').onclick=()=>run(handle=>migration(handle,true));
+$('migrationApply').onclick=()=>run(handle=>migration(handle,false));
 $('downloadReceipt').onclick=()=>{if(active()&&!busy&&receipt)auth.download(lease,JSON.stringify(receipt,null,2),'gal-archive-preservation-receipt.json')};
 root.addEventListener('gallery:ready',()=>{controls();if(!picker())status('此瀏覽器沒有資料夾選擇介面，保全與回讀停用。')},{once:true});
-controls();auth.start(root,async handle=>{lease=handle},()=>{lease=null;operator=false;receipt=null;$('result').replaceChildren()});
+controls();auth.start(root,async handle=>{lease=handle},()=>{lease=null;operator=false;receipt=null;migrationPlan=null;$('result').replaceChildren()});
 })();

@@ -21,6 +21,14 @@ async function requireLegacyOperator(handle){
  if(handle!==capture()||auth.currentUser?.uid!==handle.uid||token?.claims?.galArchiveLegacyPreserve!==true)throw Error('目前帳號未獲舊庫保全專用授權');
  return true
 }
+// A migration grant must bind this exact independently verified backup digest.
+async function requireLegacyMigration(handle,manifestSha256){
+ if(handle!==capture()||!/^[a-f0-9]{64}$/.test(manifestSha256))throw Error('遷移授權身分或雜湊不符');
+ const user=auth.currentUser;if(!user||user.uid!==handle.uid||typeof user.getIdTokenResult!=='function')throw Error('缺少遷移專用授權');
+ const token=await user.getIdTokenResult(true);handle.guard();
+ if(handle!==capture()||auth.currentUser?.uid!==handle.uid||token?.claims?.galArchiveLegacyPreserve!==true||token?.claims?.galArchiveLegacyMigrationSha256!==manifestSha256)throw Error('未獲此備份與目前 Google 帳號綁定的遷移專用授權');
+ return true
+}
 function objectUrl(handle,bytes,type){handle.guard();if(handle!==capture())throw Error('帳號已變更');const url=URL.createObjectURL(new Blob([bytes],{type}));urls.add(url);return url}
 function revokeUrl(url){if(urls.has(url)){URL.revokeObjectURL(url);urls.delete(url)}}
 function download(handle,bytes,filename,type='application/json'){
@@ -47,7 +55,7 @@ async function start(main,initialize,cleanup=null){
    pinned=uid;
    try{
     const token=controller.select(uid),guard=()=>{controller.assertActive(token);return true};
-    const handle=Object.freeze({uid,guard,execute:(zone,ops)=>controller.execute(token,zone,ops),atomicUpdate:(zone,reads,planner)=>controller.atomicUpdate(token,zone,reads,planner)});
+    const handle=Object.freeze({uid,guard,execute:(zone,ops)=>controller.execute(token,zone,ops),atomicUpdate:(zone,reads,planner)=>controller.atomicUpdate(token,zone,reads,planner),withMigration:work=>controller.withMigration(token,work)});
     lease=handle;await initialize(handle);guard();if(dead||handle!==lease)return;
     ready=true;root.inert=false;root.hidden=false;root.dispatchEvent(new Event('gallery:ready'));status('已登入：'+(user.email||'Google 帳號')+'。僅使用本帳號的獨立本機館藏。')
    }catch(e){if(!dead&&auth.currentUser?.uid===uid)fail(e)}
@@ -56,5 +64,5 @@ async function start(main,initialize,cleanup=null){
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
  }catch(e){fail(e)}
 }
-globalThis.GalArchiveV6GalleryAuth=Object.freeze({start,capture,isActive,download,objectUrl,revokeUrl,requireLegacyOperator});
+globalThis.GalArchiveV6GalleryAuth=Object.freeze({start,capture,isActive,download,objectUrl,revokeUrl,requireLegacyOperator,requireLegacyMigration});
 })();
