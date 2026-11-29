@@ -535,7 +535,7 @@ async function importPack(file,forcedWorld=null){
  for(const item of raw.worldReviews||[])addSharedFromBackup(item);
  if(source.binary&&source.dataStart+expectedOffset!==file.size)throw Error('備份檔案長度與附件清單不符，已取消匯入');
  // Import as NEW conversations. No existing local records or canon cycles are overwritten.
- if(scoped){handle.guard();if(!confirm('將此備份匯入目前帳號的 '+worldName(w)+'，新增 '+restored.length+' 個交接對話？不覆蓋原有對話，使用新 ID。'))return;handle.guard();const result=await adapter.importNew(w,restored,newSharedReviews);await reloadThreads();if(restored.length&&w===worldId())openThread(restored[0].thread.id,false);message('✅ 已匯入 '+result.threads+' 個交接對話及 '+result.reviews+' 則新的共用評語');return}
+ if(scoped){handle.guard();if(!confirm('將此備份匯入目前帳號的 '+worldName(w)+'，新增 '+restored.length+' 個交接對話？不覆蓋原有對話，使用新 ID。'))return;handle.guard();const result=await adapter.importNew(w,restored,newSharedReviews);await reloadThreads();handle.guard();if(restored.length&&w===worldId()){openThread(restored[0].thread.id,false);await renderActive(w)}handle.guard();const summary='✅ 已匯入 '+result.threads+' 個交接對話及 '+result.reviews+' 則新的共用評語';$('handoverStorageStatus').textContent=summary;message(summary);return}
  await transaction([THREADS,ENTRIES],'readwrite',tx=>{
   for(const group of restored){
    tx.objectStore(THREADS).put(group.thread);

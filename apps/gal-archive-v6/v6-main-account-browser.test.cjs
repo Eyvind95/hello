@@ -126,9 +126,9 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.ok(packBytes.toString('utf8',0,25).startsWith('GAL-ARCHIVE-HANDOVER-V3'));
   await page.waitForFunction(()=>!ArchiveHandover.isBusy());await page.locator('[data-ha-action="back"]').click();
   page.once('dialog',dialog=>dialog.accept());await page.locator('#handoverImportFile').setInputFiles({name:'test.ghb',mimeType:'application/octet-stream',buffer:packBytes});
-  await page.waitForFunction(async()=>!ArchiveHandover.isBusy()&&(await GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel')).threads.length===2);
+  await page.waitForFunction(()=>!ArchiveHandover.isBusy()&&document.querySelector('#handoverStorageStatus')?.textContent.includes('已匯入 1 個交接對話'));
   const imported=await page.evaluate(async()=>{const r=await GalArchiveV6AccountLocal.handovers(archiveScopedLease).snapshot('sentinel');return {threads:r.threads,files:await Promise.all(r.entries.filter(e=>e.kind==='file').map(async e=>({id:e.id,text:await e.blob.text()}))),reviews:r.entries.filter(e=>e.kind==='review').length,self:r.entries.filter(e=>e.kind==='self-review').length}});
-  a.equal(imported.threads.length,2);a.equal(imported.files.length,2);a.ok(imported.files.every(e=>e.text==='A_FILE_BYTES'));a.equal(imported.reviews,1);a.equal(imported.self,2);a.equal(new Set(imported.threads.map(x=>x.id)).size,2);
+  a.equal(imported.threads.length,2,'import threads');a.equal(imported.files.length,2,'import attachment count');a.ok(imported.files.every(e=>e.text==='A_FILE_BYTES'),'import attachment bytes');a.equal(imported.reviews,1,'shared review deduplication');a.equal(imported.self,2,'import self-review count');a.equal(new Set(imported.threads.map(x=>x.id)).size,2);
   await page.locator('[data-ha-action="back"]').click();
   // Restore the original visible record before switching.
   await page.locator('button[data-world="sentinel"]').click();
