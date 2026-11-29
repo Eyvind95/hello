@@ -13,16 +13,16 @@ function routePlan({chain,c,existing,routes,choices={},cycleIds=new Set()}){
  for(const e of existing){check(c.manifest.people.some(p=>p.id===e.personId),'既有持續聊天人物已不存在');setUnique(owners,e.data.predecessorId,e.personId,'既有人物身分衝突')}
  for(const r of routes.values())setUnique(owners,r.predecessorId,r.personId,'既有世代人物衝突');
  for(const g of chain.generations.values()){const d=g.data,match=matchChat(g,c);if(match)setUnique(owners,d.predecessorId,match.personId,'自記錄 ID 與原始聊天人物衝突');const exact=c.manifest.people.filter(p=>p.id===d.predecessorId||p.name===d.predecessorId);if(exact.length===1)setUnique(owners,d.predecessorId,exact[0].id,'自記錄 ID 與人物清冊衝突');byIdentity.set(d.predecessorId,true)}
- for(const id of byIdentity.keys()){const chosen=choices.owners?.[id];if(chosen){check(c.manifest.people.some(p=>p.id===chosen),'未知人物選擇');setUnique(owners,id,chosen,'不得重新綁定既有人物')}}
+ for(const id of byIdentity.keys()){const chosen=choices.owners&&Object.hasOwn(choices.owners,id)?choices.owners[id]:null;if(chosen){check(c.manifest.people.some(p=>p.id===chosen),'未知人物選擇');setUnique(owners,id,chosen,'不得重新綁定既有人物')}}
  const ordered=[],visiting=new Set(),done=new Set();function visit(id){if(done.has(id))return;check(!visiting.has(id),'世代循環');visiting.add(id);const g=chain.generations.get(id);if(g.data.parentGenerationId)visit(g.data.parentGenerationId);visiting.delete(id);done.add(id);ordered.push(g)}
  for(const id of [...chain.generations.keys()].sort((a,b)=>Date.parse(chain.generations.get(a).data.createdAt)-Date.parse(chain.generations.get(b).data.createdAt)||a.localeCompare(b)))visit(id);
  const knownChats=new Map();for(const g of ordered){const r=routes.get(g.data.generationId),id=g.data.reportedChatId;if(r&&id){const prior=knownChats.get(id);check(!prior||prior.personId===r.personId&&prior.scope===r.scope,'已保存聊天分類衝突');knownChats.set(id,r)}}
  for(const g of ordered){const d=g.data,id=d.generationId,personId=owners.get(d.predecessorId),old=routes.get(id),match=matchChat(g,c)||knownChats.get(d.reportedChatId),parent=out.get(d.parentGenerationId),choice=choices.generations?.[id]||{},oldRows=existing.filter(e=>e.data.generationId===id);
   check(!match||!personId||match.personId===personId,'世代人物與聊天來源衝突');check(!old||!match||old.scope===match.scope,'已保存世代與原始聊天分類衝突');
   const inherited=parent&&(!d.reportedChatId||d.reportedChatId===chain.generations.get(d.parentGenerationId)?.data.reportedChatId)?parent.scope:null;
-  const fixed=old?.scope||match?.scope||inherited||(oldRows.length?'original':null);
+  const fixed=old?.scope||match?.scope||null;
   if(choice.scope){check(['original','supplement','tea'].includes(choice.scope),'未知聊天分類');check(!fixed||choice.scope===fixed,'不得改寫已核定聊天分類')}
-  const scope=fixed||choice.scope||null,cycleId=old?old.cycleId:(choice.cycleId||((inherited&&scope!=='tea')?parent?.cycleId:null)||null);
+  const scope=fixed||choice.scope||inherited||(oldRows.length?'original':null),cycleId=old?old.cycleId:(scope==='tea'?null:(Object.hasOwn(choice,'cycleId')?choice.cycleId:((inherited&&scope!=='tea')?parent?.cycleId:null))||null);
   if(choice.cycleId)check(cycleIds.has(choice.cycleId)&&(!old||old.cycleId===choice.cycleId),'輪迴身分不存在或已綁定');
   check(scope!=='tea'||cycleId===null,'茶話會不能綁定為輪迴正史');
   const r={generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,cycleId};out.set(id,r);
@@ -45,5 +45,9 @@ async function commit(lease,p){check(p.unresolved.length===0,'請先確認全部
   return {writes,result:{added,images,routes}}});
  lease.guard();const final=await plan(lease,{entries:[],images:[]});check(final.unresolved.length===0&&[...p.byHash.keys()].every(h=>final.byHash.has(h)),'保存後世代回讀不符');for(const [hash,img] of p.imageRows){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:imageKey(hash)}]);lease.guard();check(r?.blob instanceof Blob&&await base.digest(new Uint8Array(await r.blob.arrayBuffer()))===hash,'保存後圖片回讀不符')}return outcome.result}
 async function read(lease){return plan(lease,{entries:[],images:[]})}
-return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey});
+function hasWhif(text){return typeof text==='string'&&/(?:^|\n)\s*(?:我|他)[：:]/u.test(text)}
+async function cycleEvidence(lease,cycleId){lease.guard();const [rows]=await lease.execute(zone,[rowRead]);lease.guard();if(!rows.some(r=>r.liveRoute===true&&r.route?.cycleId===cycleId))return [];
+ const p=await read(lease),out=[];for(const g of p.ordered){const r=p.routes.get(g.data.generationId);if(r?.cycleId!==cycleId||r.scope==='tea')continue;for(const e of p.chain.turns.get(r.generationId)||[])out.push({...e,route:r,personName:p.c.manifest.people.find(x=>x.id===r.personId)?.name||r.personId})}return out
+}
+return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,cycleEvidence,hasWhif});
 });
