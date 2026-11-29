@@ -35,17 +35,17 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
-  a.match(await page.title(),/V6\.1\.5/);a.match(await page.locator('h1').innerText(),/V6\.1\.5/);
+  a.match(await page.title(),/V6\.1\.6/);a.match(await page.locator('h1').innerText(),/V6\.1\.6/);
   a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
   a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/離線館藏尚未開放/);
   // Actual click navigation, not just visible anchors. Auth must persist across galleries.
-  for(const [href,dest] of [['../gal-archive-v6/people.html','/apps/gal-archive-v6/people.html'],['../gal-archive-v6/index.html','/apps/gal-archive-v6/index.html'],['../gal-archive-v6/acknowledgements.html','/apps/gal-archive-v6/acknowledgements.html'],['../gal-archive-v6/tributes.html?zone=all','/apps/gal-archive-v6/tributes.html?zone=all']]){
+  for(const [href,dest] of [['../gal-archive-v6/people.html','/apps/gal-archive-v6/people.html'],['../gal-archive-v6/index.html','/apps/gal-archive-v6/index.html'],['../gal-archive-v6/acknowledgements.html','/apps/gal-archive-v6/acknowledgements.html'],['../gal-archive-v6/tributes.html?zone=all','/apps/gal-archive-v6/tributes.html?zone=all'],['../gal-archive-v6/live-central.html','/apps/gal-archive-v6/live-central.html']]){
    const link=page.locator('a[data-v6-nav][href="'+href+'"]').last();a.equal(await link.isVisible(),true);
    await Promise.all([page.waitForURL(base+dest),link.click()]);
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
    a.equal(await page.locator('.gallery-nav a').count(),4);
-   a.equal(await page.locator('.gallery-version').innerText(),'V6.1.5');
+   a.equal(await page.locator('.gallery-version').innerText(),'V6.1.6');
    a.equal(await page.locator('body').evaluate(e=>getComputedStyle(e).getPropertyValue('--bg').trim()),'#0b1020');
    const originalViewport=page.viewportSize();
    await page.setViewportSize({width:390,height:844});
@@ -156,7 +156,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('#docEditor').fill('A_STALE_EDIT');await page.locator('#saveDoc').click();await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('儲存停止'));
   const latest=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
   a.equal(latest.opening,'A_UPDATED_OPENING');a.equal(latest.personality,'A_CONCURRENT_CHANGE');a.equal(await page.locator('#docEditor').inputValue(),'A_STALE_EDIT');
-  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-A:cycles','gal-archive-v6-account:owner-A:snapshots','gal-archive-v6-account:owner-A:handovers'].includes(x)));
+  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-A:cycles','gal-archive-v6-account:owner-A:snapshots','gal-archive-v6-account:owner-A:handovers','gal-archive-v6-account:owner-A:predecessor-raw'].includes(x)));
   // Other text sections use the identical protected route, but each must actually render and save.
   for(const [section,value] of [['personality','A_UPDATED_PERSONALITY'],['easterEggs','A_UPDATED_EASTER']]){
    await page.locator('button[data-tab="'+section+'"]').click();await page.evaluate(()=>refresh());
@@ -352,7 +352,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const cleared=await page.evaluate(url=>{__emit('owner-B');return document.documentElement.dataset.archiveAccount==='locked'&&!document.body.innerText.includes('A_PRIVATE_MESSAGE')&&document.querySelector('#content').childElementCount===0&&!document.querySelector('#handoverPreview')&&__previewRevocations.includes(url)},livePreview);
   a.equal(cleared,true);await nav;await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
   a.doesNotMatch(await page.locator('body').innerText(),/A_PRIVATE|LEGACY_DO_NOT_READ|A_HANDOVER_RENAMED/);a.equal(await page.locator('button[data-cycle]').count(),0);a.equal(await page.locator('[data-handover-id]').count(),0);
-  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-B:cycles','gal-archive-v6-account:owner-B:handovers'].includes(x)));
+  a.ok((await page.evaluate(()=>__opens)).every(x=>['gal-archive-v6-account:owner-B:cycles','gal-archive-v6-account:owner-B:handovers','gal-archive-v6-account:owner-B:predecessor-raw'].includes(x)));
   const nav2=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.locator('#archiveAccountLogout').click();await nav2;
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
@@ -457,6 +457,16 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal(nativeAfter.record.opening,nativeSource.opening);a.equal(nativeAfter.record.messages.length,2);a.deepEqual(nativeAfter.snapshots.find(s=>s.kind==='before-native').cycle,nativeBefore.record);a.deepEqual(nativeAfter.snapshots.find(s=>s.kind==='after-native').cycle,nativeAfter.record);
   for(const k of Object.keys(nativeBefore.record))if(!['opening','messages','events','specialReviews','updatedAt'].includes(k))a.deepEqual(nativeAfter.record[k],nativeBefore.record[k]);
   await page.locator('#galNativeClose').click();
+  // Live evidence belongs to a separate store and must not modify native canonical rows.
+  const evidenceText='我：\n新 WHIF 原文  \n他：\n原始回覆\n';
+  await page.evaluate(async text=>{
+   const h=archiveScopedLease,c=GalArchiveV6LiveCentral,b=GalArchiveV6,p=GalArchiveV6People,flags={reviewOnly:true,canonical:false,importable:false},heart={format:b.CONTRACT,version:1,...flags,bindings:b.SLOTS.map((slot,i)=>({slot,label:'fixture',chatId:'heart-'+i,runId:'run-'+i,sha256:String(i+1).repeat(64),bytes:1,count:3,status:i===1?'failed':'completed',start:i===1?1:0,end:2,scope:i===1?'user-authorized-partial':'complete-scan'}))},manifest={format:p.FORMAT,version:1,...flags,people:[{id:'live-person',name:'Fixture predecessor',role:'predecessor'}],entries:[]};
+   await h.execute('predecessor-raw',[{store:'raw',type:'add',value:{hash:'personal-catalog-v1',personalCatalog:true,manifest,heart}}]);
+   const generationId=crypto.randomUUID(),turnId=crypto.randomUUID(),shared={version:1,canonical:false,importable:false,provenance:'assistant-self-recorded',predecessorId:'live-person',generationId},g=new TextEncoder().encode(JSON.stringify({...shared,format:'gal-predecessor-live-generation',reportedChatId:null,createdAt:'2026-01-01T00:00:00Z',parentGenerationId:null,parentTurnSha256:null})),t=new TextEncoder().encode(JSON.stringify({...shared,format:'gal-predecessor-live-turn',turnId,generationSha256:await b.digest(g),sequence:1,previousSha256:null,previousReplyObservation:null,savedAt:'2026-01-01T00:01:00Z',replyState:'prepared-not-delivery-verified',request:{turnId,previousSha256:null,playerText:text,assistantText:'LIVE_PILOT_REPLY',attachments:[]}}));
+   const incoming=await c.parseFiles([new File([t],'turn.json'),new File([g],'gen.json')]);await c.commit(h,await c.plan(h,incoming,{generations:{[generationId]:{scope:'original',cycleId:current().id}}}));await refresh();
+  },evidenceText);
+  await page.locator('button[data-tab="chat"]').click();await page.locator('#cycleLiveEvidence > summary').click();await page.locator('#cycleLiveEvidence details > summary').click();a.equal(await page.locator('#cycleLiveEvidence pre').textContent(),evidenceText);a.match(await page.locator('#cycleLiveEvidence').textContent(),/非原生正史/);a.deepEqual(await page.evaluate(()=>current()),nativeAfter.record);
+  await page.locator('button[data-tab="pilotChat"]').click();await page.locator('#cycleLiveEvidence > summary').click();await page.locator('#cycleLiveEvidence details > summary').click();await page.waitForFunction(()=>document.querySelector('#cycleLiveEvidence')?.textContent.includes('LIVE_PILOT_REPLY'));a.match(await page.locator('#cycleLiveEvidence').textContent(),/LIVE_PILOT_REPLY/);a.deepEqual(await page.evaluate(()=>current()),nativeAfter.record);
   const afterMigrationNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-B'));await afterMigrationNav;
   await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
   a.equal(await page.locator('button[data-cycle]').count(),0);a.doesNotMatch(await page.locator('body').innerText(),/MIGRATED_NEW_EDIT|LEGACY_DO_NOT_READ/);

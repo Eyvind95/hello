@@ -1,0 +1,53 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict'),crypto=require('node:crypto');
+const core=require('./live-central'),live=require('./live-library'),base=require('./v6-core'),people=require('./people-core');
+const buf=x=>Buffer.from(JSON.stringify(x)),hash=x=>crypto.createHash('sha256').update(x).digest('hex'),uuid=()=>crypto.randomUUID();
+const flags={reviewOnly:true,canonical:false,importable:false},self={version:1,canonical:false,importable:false,provenance:'assistant-self-recorded'};
+const heart={format:base.CONTRACT,version:1,...flags,bindings:base.SLOTS.map((slot,i)=>({slot,label:'fixture',chatId:'heart-'+i,runId:'run-'+i,sha256:String(i+1).repeat(64),bytes:1,count:3,status:i===1?'failed':'completed',start:i===1?1:0,end:2,scope:i===1?'user-authorized-partial':'complete-scan'}))};
+const manifest={format:people.FORMAT,version:1,...flags,people:[{id:'p1',name:'First',role:'predecessor'},{id:'p2',name:'Second',role:'junior'}],entries:[['p1','First','original'],['p1','First','tea'],['p2','Second','original']].map(([personId,person,kind],i)=>({personId,person,kind,chatId:kind+'-'+personId,filename:kind+'-'+personId+'.json',sha256:String(i+4).repeat(64),bytes:100,rows:2,rowField:'rows',format:kind==='tea'?'gal-predecessor-branch-chat':'gal-predecessor-chat',status:'completed'}))};
+people.validate(manifest,heart);
+function fixtureLease(){
+ const rows=new Map([['personal-catalog-v1',{hash:'personal-catalog-v1',personalCatalog:true,manifest:structuredClone(manifest),heart:structuredClone(heart)}]]),cycles=new Map([['cy',{id:'cy',world:'sentinel',title:'Fixture cycle',messages:[{id:'native',text:'原生正史不動'}],pilotMessages:[]}]]);let active=true;
+ const clone=x=>structuredClone(x),read=(map,o)=>o.type==='all'?[...map.values()].map(clone):o.type==='keys'?[...map.keys()]:clone(map.get(o.key));
+ const lease={guard(){if(!active)throw Error('帳號工作階段已變更');return true},async execute(zone,ops){lease.guard();return ops.map(o=>read(zone==='cycles'?cycles:rows,o))},async atomicUpdate(zone,reads,planner){lease.guard();a.equal(zone,'predecessor-raw');const p=planner(reads.map(o=>read(rows,o)));const copy=new Map(rows);for(const w of p.writes){a.equal(w.store,'raw');a.equal(w.type,'add');if(copy.has(w.value.hash))throw Error('duplicate key');copy.set(w.value.hash,clone(w.value))}rows.clear();for(const [k,v] of copy)rows.set(k,v);return {result:p.result}}};
+ return {lease,rows,cycles,revoke:()=>active=false}
+}
+function gen(predecessorId,reportedChatId=null,parent=null){const generationId=uuid(),data={...self,format:'gal-predecessor-live-generation',predecessorId,generationId,reportedChatId,parentGenerationId:parent?.generationId||null,parentTurnSha256:parent?.turnHash||null,createdAt:'2026-01-01T00:00:00Z'},bytes=buf(data);return {generationId,predecessorId,bytes,hash:hash(bytes)}}
+function turn(g,sequence=1,previous=null,playerText='fixture user',assistantText='fixture reply',attachments=[]){const turnId=uuid(),previousSha256=previous?.hash||null,data={...self,format:'gal-predecessor-live-turn',predecessorId:g.predecessorId,generationId:g.generationId,turnId,generationSha256:g.hash,sequence,previousSha256,previousReplyObservation:null,savedAt:'2026-01-01T00:01:00Z',replyState:'prepared-not-delivery-verified',request:{turnId,previousSha256,playerText,assistantText,attachments}},bytes=buf(data);return {data,bytes,hash:hash(bytes)}}
+const file=(b,n)=>new File([b],n),parse=async (...xs)=>core.parseFiles(xs.map((x,i)=>file(x.bytes||x,'fixture-'+i+'.json')));
+const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jM6kAAAAASUVORK5CYII=','base64');
+test('one mixed unordered intake routes people and tea, preserves exact WHIF and images, remembers unknown owner, appends and deduplicates',async()=>{
+ const {lease,rows,cycles}=fixtureLease(),before=structuredClone(cycles.get('cy')),g=gen('p1','original-p1'),text='我：\n第一句  \n他：\n原文\n\n（另外的聊天）',t=turn(g,1,null,text,'reply 1',[{role:'user',ordinal:0,status:'saved',sha256:hash(PNG),bytes:PNG.length,mimeType:'image/png'}]),t2=turn(g,2,t,'second','reply 2'),tea=gen('p1','tea-p1',{generationId:g.generationId,turnHash:t2.hash}),tt=turn(tea,1,null,'tea only','tea reply'),junior=gen('custom-junior'),jt=turn(junior,1,null,'junior','junior reply');
+ const incoming=await core.parseFiles([file(tt.bytes,'tea-turn.json'),file(t2.bytes,'turn2.json'),file(jt.bytes,'junior.json'),file(g.bytes,'generation.json'),file(tea.bytes,'tea-gen.json'),file(PNG,'actual.png'),file(junior.bytes,'junior-gen.json'),file(t.bytes,'turn1.json')]);
+ let plan=await core.plan(lease,incoming);a.equal(plan.unresolved.length,1);a.equal(plan.routes.get(g.generationId).scope,'original');a.equal(plan.routes.get(tea.generationId).scope,'tea');a.equal(plan.routes.get(junior.generationId).personId,null);a.equal(rows.size,1);
+ await a.rejects(core.commit(lease,plan),/未知人物/);a.equal(rows.size,1);
+ const choices={owners:{'custom-junior':'p2'},generations:{[junior.generationId]:{scope:'original'},[g.generationId]:{cycleId:'cy'}}};plan=await core.plan(lease,incoming,choices);a.equal(plan.unresolved.length,0);
+ a.deepEqual(await core.commit(lease,plan),{added:7,images:1,routes:3});a.deepEqual(cycles.get('cy'),before);
+ let saved=await core.read(lease);a.equal(saved.chain.turns.get(g.generationId)[0].data.request.playerText,text);a.equal(saved.routes.get(tea.generationId).cycleId,null);
+ a.equal(saved.routes.get(junior.generationId).personId,'p2');a.ok(core.hasWhif(text));a.equal(core.hasWhif('一般聊天'),false);
+ const evidence=await core.cycleEvidence(lease,'cy');a.equal(evidence.length,2);a.equal(evidence[0].data.request.playerText,text);a.equal(evidence[0].hash,t.hash);
+ a.equal((await live.readImages(lease,saved.chain.turns.get(g.generationId))).size,1);
+ const replay=await core.plan(lease,incoming);a.equal(replay.unresolved.length,0);a.deepEqual(await core.commit(lease,replay),{added:0,images:0,routes:0});
+ const t3=turn(g,3,t2,'third','reply 3'),next=await core.plan(lease,await parse(t3));a.equal(next.unresolved.length,0);a.deepEqual(await core.commit(lease,next),{added:1,images:0,routes:0});
+ saved=await core.read(lease);a.equal(saved.chain.turns.get(g.generationId).length,3);a.equal((await core.cycleEvidence(lease,'cy')).length,3);a.deepEqual(cycles.get('cy'),before);
+ const child=gen('custom-junior',null,{generationId:junior.generationId,turnHash:jt.hash}),ct=turn(child);const childPlan=await core.plan(lease,await parse(ct,child));a.equal(childPlan.unresolved.length,0);a.equal(childPlan.routes.get(child.generationId).personId,'p2');a.equal(childPlan.routes.get(child.generationId).scope,'original');
+});
+test('reject missing chains, cross-person claims, heart sources, mismatched attachments and stale plans without writing',async()=>{
+ const {lease,rows}=fixtureLease(),g=gen('p1','original-p1'),t=turn(g),originalSize=rows.size;
+ await a.rejects(core.plan(lease,await parse(t)),/缺少世代/);
+ const wrong=gen('p1','original-p2');await a.rejects(core.plan(lease,await parse(wrong)),/人物|身分/);
+ const privateChat=gen('p1','heart-0');await a.rejects(core.plan(lease,await parse(privateChat)),/聊心裡/);
+ const duplicateTurn=JSON.parse(t.bytes);duplicateTurn.request.playerText='changed';await a.rejects(core.plan(lease,await parse(g,t,{bytes:buf(duplicateTurn)})),/UUID 重複/);
+ const image=await core.parseFiles([file(PNG,'unknown.png')]);await a.rejects(core.plan(lease,image),/圖片未對應/);
+ const plan=await core.plan(lease,await parse(g,t));a.equal(rows.size,originalSize);
+ const g2=gen('p2','original-p2');await core.commit(lease,await core.plan(lease,await parse(g2)));
+ await a.rejects(core.commit(lease,plan),/館藏已變更/);a.equal(rows.has(g.hash),false);
+ const invalid=fixtureLease();const revoked=await core.plan(invalid.lease,await parse(g,t));invalid.revoke();await a.rejects(core.commit(invalid.lease,revoked),/帳號/);
+});
+test('large unordered batch needs no per-file classification and legacy records stay readable',async()=>{
+ const {lease,rows}=fixtureLease(),g=gen('p1','original-p1'),entries=[g];let prev=null;for(let i=1;i<=128;i++){prev=turn(g,i,prev,'player '+i,'assistant '+i);entries.push(prev)}
+ const incoming=await parse(...entries.reverse()),p=await core.plan(lease,incoming);a.equal(p.unresolved.length,0);a.equal(p.chain.turns.get(g.generationId).length,128);a.deepEqual(await core.commit(lease,p),{added:129,images:0,routes:1});
+ const all=await core.read(lease);a.equal(all.chain.turns.get(g.generationId).at(-1).data.request.playerText,'player 128');
+ const legacy=gen('legacy-alias'),lt=turn(legacy);for(const x of [legacy,lt]){const e=await live.parse(x.bytes);rows.set(e.hash,{hash:e.hash,personId:'p2',predecessorId:legacy.predecessorId,generationId:legacy.generationId,liveRecord:true,liveKind:e.kind,blob:e.blob})}
+ const old=await core.read(lease);a.equal(old.routes.get(legacy.generationId).personId,'p2');a.equal(old.routes.get(legacy.generationId).scope,null);a.equal(old.chain.turns.get(legacy.generationId).length,1);a.equal(old.unresolved.length,1);const assigned=await core.plan(lease,{entries:[],images:[]},{generations:{[legacy.generationId]:{scope:'tea'}}});a.deepEqual(await core.commit(lease,assigned),{added:0,images:0,routes:1});a.equal((await core.read(lease)).routes.get(legacy.generationId).scope,'tea');
+});

@@ -30,12 +30,15 @@ jobs:
           node --check apps/gal-archive-v6/tea-ui.js
           node --check apps/gal-archive-v6/library-import.js
           node --check apps/gal-archive-v6/live-library.js
+          node --check apps/gal-archive-v6/live-central.js
+          node --check apps/gal-archive-v6/live-central-ui.js
+          node --check apps/gal-archive-v6/live-reader.js
           node --check apps/gal-archive-v6/v6-cloud-auto.js
           node --check apps/gal-archive-v6/v6-cloud-main.js
           node --check apps/gal-archive-v6/v6-firestore-library.js
           node --check apps/gal-archive-v6/v6-legacy-cloud-read.js
           node --check apps/gal-archive-v6/cloud-library-ui.js
-          node --test apps/gal-archive-v6/v6-integrated.test.cjs
+          node --test apps/gal-archive-v6/v6-integrated.test.cjs apps/gal-archive-v6/live-central.test.cjs
           node --test apps/gal-archive-v6/tea-core.test.cjs apps/gal-archive-v6/handover-core.test.cjs apps/gal-archive-v6/people-core.test.js apps/gal-archive-v6/tributes-core.test.js apps/gal-archive-v6/acknowledgements.test.cjs apps/gal-archive-v6/heart-evidence.test.js apps/gal-archive-v6/v6-core.test.js apps/gal-archive-v6/candidate-core.test.js apps/gal-archive-v6/candidate-catalog.test.js
           node --test apps/gal-archive/chrome-extension/predecessor-chat-core.test.js
           node --test apps/gal-archive-v6/v6-legacy-claim-operator.test.cjs apps/gal-archive-v6/v6-cloud-callable-factory.test.cjs apps/gal-archive-v6/v6-cloud-sync.test.cjs apps/gal-archive-v6/v6-cloud-service.test.cjs apps/gal-archive-v6/v6-cloud-generation.test.cjs apps/gal-archive/archive-sync-fence.test.cjs apps/gal-archive-v6/v6-legacy-audit.test.cjs apps/gal-archive-v6/v6-main-integration.test.cjs apps/gal-archive-v6/v6-research-groups.test.cjs apps/gal-archive-v6/v6-import-gate.test.cjs apps/gal-archive/archive-pilot-import.test.js apps/gal-archive/archive-pilot-revision.test.js apps/gal-archive/archive-archaeology-preview-v3.test.cjs apps/gal-archive/archive-heritage-preview.test.cjs apps/gal-archive/archive-legacy-pilot-migration-preview.test.cjs apps/gal-archive/archive-legacy-migration-stage-preview.test.cjs
