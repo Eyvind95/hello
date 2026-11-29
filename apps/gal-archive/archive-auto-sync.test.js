@@ -90,7 +90,9 @@ test('no automatic sync is performed without account authentication, and only se
  assert.match(js,/archive-world-before-auto-sync/);
  assert.match(js,/ArchiveTimeMachine\.captureBeforeNative/);
  assert.match(js,/safeAuto:true/);
- assert.match(js,/navigator\.locks\.request/);
+ assert.match(js,/ArchiveSyncFence\.run\(navigator\.locks,account/);
+ const fence=fs.readFileSync(path.join(root,'archive-sync-fence.js'),'utf8');assert.match(fence,/locks\.request\(NAME/);assert.match(fence,/locks\.request\(legacy\(uid\)/);
+ assert.match(js,/await app\.refreshCanonical\(\)/);
  assert.match(js,/remote-only/);
  assert.match(js,/lastAttempt/);
  assert.match(handover,/if\(safeAuto&&\(removedThreads\.length\|\|removedEntries\.length\)\)/);
@@ -102,7 +104,8 @@ test('no automatic sync is performed without account authentication, and only se
  assert.match(html,/id="archiveAutoSyncNow"/);
  assert.match(html,/id="archiveAutoSyncStatus"/);
  assert.match(html,/archive-auto-sync-core\.js\?v=1/);
- assert.match(html,/archive-auto-sync\.js\?v=2/);
+ assert.match(html,/archive-auto-sync\.js\?v=3/);
+ assert.match(html,/archive-sync-fence\.js\?v=1/);
  assert.match(html,/archive:cloud-auth/);
  assert.match(html,/archive:local-changed/);
  assert.match(html,/archive:local-ready/);
@@ -120,15 +123,17 @@ test('PWA and self contained HTML download both include automatic sync code',()=
  assert.ok(cache&&Number(cache[1])>=100,'auto sync cache generation must be v100 or newer');
  assert.match(sw,/archive-auto-sync-core\.js/);
  assert.match(sw,/archive-auto-sync\.js/);
- assert.match(html,/for\(const asset of \[.*'archive-auto-sync-core\.js\?v=1','archive-auto-sync\.js\?v=2'/);
+ assert.match(sw,/archive-sync-fence\.js\?v=1/);
+ assert.match(sw,/archive-auto-sync\.js\?v=3/);
+ assert.match(html,/for\(const asset of \[.*'archive-auto-sync-core\.js\?v=1','archive-sync-fence\.js\?v=1','archive-auto-sync\.js\?v=3'/);
 });
 
 test('handover sync runs independently of canonical conflicts, even with no canonical changes',async()=>{
  const vm=require('node:vm'),js=fs.readFileSync(path.join(root,'archive-auto-sync.js'),'utf8');
  const calls=[],nodes=new Map(),handlers={};let failCanonical=true,auto=false;
  const node=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},addEventListener:(type,fn)=>handlers[id+':'+type]=fn});return nodes.get(id)};
- const app={autoReady:async()=>{},user:()=>({uid:'u'}),isSignedIn:u=>u==='u',ensureRoot:async()=>{},isManualBusy:()=>false,isApplyingCloud:()=>false,setApplyingCloud:()=>{},currentWorldId:()=> 'adventure',localCycles:()=>[],localWorlds:()=>[],remoteMetadata:async()=>{calls.push('canon');if(failCanonical)throw Error('canonical conflict');return {cycles:[],worlds:[]}},firestore:()=>({})};
- const ctx={ArchiveAutoSyncCore:planner,ArchiveAutoSyncBridge:app,ArchiveHandoverCloud:{pull:async()=>{calls.push('pull');return {threads:1,text:1,files:0}},push:async()=>{calls.push('push');return {threads:0,text:0,files:0,worldInventory:{adventure:{local:2,remote:2}}}}},navigator:{locks:{request:async(_k,_o,fn)=>fn({})},onLine:true},localStorage:{getItem:k=>k.includes(':enabled:')?String(auto):null,setItem(){}},document:{readyState:'complete',hidden:false,getElementById:node,addEventListener(){}},window:{addEventListener:(k,fn)=>handlers[k]=fn},console:{error(){},warn(){}},setTimeout:()=>1,clearTimeout(){},setInterval:fn=>{handlers.poll=fn},Date};
+ const app={autoReady:async()=>{},user:()=>({uid:'u'}),isSignedIn:u=>u==='u',ensureRoot:async()=>{},isManualBusy:()=>false,isApplyingCloud:()=>false,setApplyingCloud:()=>{},currentWorldId:()=> 'adventure',localCycles:()=>[],localWorlds:()=>[],refreshCanonical:async()=>{},remoteMetadata:async()=>{calls.push('canon');if(failCanonical)throw Error('canonical conflict');return {cycles:[],worlds:[]}},firestore:()=>({})};
+ const ctx={ArchiveSyncFence:require('./archive-sync-fence.js'),ArchiveAutoSyncCore:planner,ArchiveAutoSyncBridge:app,ArchiveHandoverCloud:{pull:async()=>{calls.push('pull');return {threads:1,text:1,files:0}},push:async()=>{calls.push('push');return {threads:0,text:0,files:0,worldInventory:{adventure:{local:2,remote:2}}}}},navigator:{locks:{request:async(_k,_o,fn)=>fn({})},onLine:true},localStorage:{getItem:k=>k.includes(':enabled:')?String(auto):null,setItem(){}},document:{readyState:'complete',hidden:false,getElementById:node,addEventListener(){}},window:{addEventListener:(k,fn)=>handlers[k]=fn},console:{error(){},warn(){}},setTimeout:()=>1,clearTimeout(){},setInterval:fn=>{handlers.poll=fn},Date};
  vm.createContext(ctx);vm.runInContext(js,ctx);await new Promise(setImmediate);
  handlers['archiveHandoverSyncNow:click']();await new Promise(setImmediate);
  assert.deepEqual(calls,['pull','push']);assert.match(node('archiveAutoSyncDetail').textContent,/本機 2、雲端 2/);
