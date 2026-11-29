@@ -16,8 +16,8 @@ test('Chromium shared lock across pages and persisted snapshot CAS',async()=>{
    const read=()=>new Promise((r,j)=>{const q=db.transaction('cycles').objectStore('cycles').get('c');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
    const api=ArchiveSyncFence,old={id:'c',world:'w',messages:['native']},edit={...old,messages:['edited']},remote={...old,messages:['remote']};
    await api.comparePut(db,'cycles',old,undefined);await api.comparePut(db,'cycles',edit,old);
-   let rejected=false;try{await api.comparePut(db,'cycles',remote,old)}catch(e){rejected=e.message.includes('本機資料已變更')}
-   const preserved=JSON.stringify(await read())===JSON.stringify(edit);await api.comparePut(db,'cycles',remote,edit);const updated=JSON.stringify(await read())===JSON.stringify(remote);db.close();return {rejected,preserved,updated}
-  });a.deepEqual(result,{rejected:true,preserved:true,updated:true});await ctx.close();
+   let rejected=false,reason=null;try{await api.comparePut(db,'cycles',remote,old)}catch(e){reason={code:e.code??null,message:String(e.message||e)};rejected=e.code==='ARCHIVE_SYNC_SNAPSHOT_CONFLICT'&&reason.message.includes('本機資料已變更')}
+   const preserved=JSON.stringify(await read())===JSON.stringify(edit);await api.comparePut(db,'cycles',remote,edit);const updated=JSON.stringify(await read())===JSON.stringify(remote);db.close();return {rejected,preserved,updated,reason}
+  });a.deepEqual(result,{rejected:true,preserved:true,updated:true,reason:{code:'ARCHIVE_SYNC_SNAPSHOT_CONFLICT',message:'同步期間本機資料已變更，請重新核對'}});await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });

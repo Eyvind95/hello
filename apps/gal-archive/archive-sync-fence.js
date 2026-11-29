@@ -43,10 +43,18 @@ function assertPreserves(before,after){
 // Compare the same stored snapshot inside the IDB write transaction.
 function comparePut(db,store,item,expected){
  return new Promise((resolve,reject)=>{
-  let tx,error;try{tx=db.transaction(store,'readwrite',{durability:'strict'})}catch(e){reject(e);return}
-  const os=tx.objectStore(store),q=os.get(item.id);
-  q.onsuccess=()=>{try{check(eq(q.result,expected??undefined),'同步期間本機資料已變更，請重新核對');os.put(item)}catch(e){error=e;tx.abort()}};
-  tx.oncomplete=()=>resolve();tx.onabort=()=>reject(error||tx.error||Error('同步寫入中止'));tx.onerror=()=>{};
+  let tx,error,conflict=false;
+  const conflictError=()=>Object.assign(new Error('同步期間本機資料已變更，請重新核對'),{code:'ARCHIVE_SYNC_SNAPSHOT_CONFLICT'});
+  const next=structuredClone(item),expectedJson=JSON.stringify(expected??undefined);
+  try{tx=db.transaction(store,'readwrite',{durability:'strict'})}catch(e){reject(e);return}
+  tx.oncomplete=()=>conflict?reject(conflictError()):error?reject(error):resolve();
+  tx.onabort=()=>reject(conflict?conflictError():error||tx.error||Error('同步寫入中止'));
+  tx.onerror=()=>{};
+  const os=tx.objectStore(store),q=os.get(next.id);
+  q.onsuccess=()=>{
+   if(JSON.stringify(q.result)!==expectedJson){conflict=true;tx.abort();return}
+   try{os.put(next)}catch(e){error=e;tx.abort()}
+  };
  });
 }
 return Object.freeze({NAME,run,assertPreserves,comparePut});
