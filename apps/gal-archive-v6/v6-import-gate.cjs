@@ -3,8 +3,8 @@
 // No production write adapter or source data is bundled.
 const crypto=require('node:crypto'),core=require('./v6-core');
 const v3=require('../gal-archive/archive-archaeology-preview-v3.cjs'),joint=require('../gal-archive/archive-archaeology-preview-v3-joint.cjs'),heritage=require('../gal-archive/archive-heritage-preview.cjs'),revision=require('../gal-archive/archive-pilot-revision.js'),legacy=require('../gal-archive/archive-legacy-pilot-migration-preview.cjs'),stage=require('../gal-archive/archive-legacy-migration-stage-preview.cjs');
-const research=require('./v6-research-groups.cjs');
-const MODES=Object.freeze({'research-groups':['cycles','cycle-archaeology'],archaeology:['cycles','cycle-archaeology'],joint:['cycles','joint-research'],revision:['cycles','cycle-archaeology'],heritage:['predecessors','unbound-heritage'],legacy:['cycles','cycle-archaeology'],unbound:['predecessors','unbound-heritage'],staging:['cycles','cycle-archaeology']});
+const research=require('./v6-research-groups.cjs'),sections=require('./v6-section-ledger.cjs');
+const MODES=Object.freeze({'section-ledger':['cycles','cycle-archaeology'],'research-groups':['cycles','cycle-archaeology'],archaeology:['cycles','cycle-archaeology'],joint:['cycles','joint-research'],revision:['cycles','cycle-archaeology'],heritage:['predecessors','unbound-heritage'],legacy:['cycles','cycle-archaeology'],unbound:['predecessors','unbound-heritage'],staging:['cycles','cycle-archaeology']});
 const check=(ok,msg)=>{if(!ok)throw Error(msg)},str=x=>typeof x==='string'&&x.trim().length>0,hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
 function read(bytes,sha){check(Buffer.isBuffer(bytes)&&hex(sha)&&digest(bytes)===sha,'原件位元組 SHA-256 不符');return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}
@@ -32,6 +32,10 @@ function operator({heartManifest,sourceRegistry}){
  async function plan(mode,input){
   check(Object.hasOwn(MODES,mode),'未知離線驗證用途');core.assertRoute(...MODES[mode]);check(input&&typeof input==='object','缺少輸入');
   switch(mode){
+   case 'section-ledger': {
+    source(input.sourceBytes,input.approval?.sourceSha256,mode,input.approval?.manager);
+    return wrap(mode,sections.preview(input));
+   }
    case 'research-groups': {
     source(input.sourceBytes,input.approval?.sourceSha256,mode,input.approval?.manager);
     return wrap(mode,research.preview(input));
