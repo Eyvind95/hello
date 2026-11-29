@@ -1,21 +1,23 @@
-# V6.1.0 — single integrated release gate
+# V6.1.0 — integrated release gate (direct Firestore revision)
 
-This branch is a candidate, not a production release. No intermediate website versions are published. The existing site remains V6.0.5 while the integrated changes are verified.
+This branch remains a candidate; no intermediate website release. Existing V6.0.5 stays deployed until acceptance.
 
-## Local changes
+## Architecture decision
 
-- Personal gallery: verified archaeology bundles with a separate source manifest, preview, explicit backup confirmation, compare-and-commit, and readback.
-- Live gallery: assistant-recorded generation and turn JSON with immutable hashes; exact attachment bytes; opt-in read-only directory connection where supported. These are not proof of platform delivery. No external service is contacted.
-- Restore account-scoped main tools and shared navigation and reading layout.
-- Automatic canonical-cycle synchronization has an explicit opt-in, account and provider checks, common-version hashes and conflict stop. Never run the old V5 unscoped sync path.
-- The automatic cloud client currently covers canonical cycle records only, not worlds, handover documents, personal archives, live files, or all other stores. Do not describe it as full all-store cloud recovery.
+Following review of V5.164 and the owner-supplied rules, the private gallery uses the existing Firebase Auth and browser Firestore SDK, not Cloud Functions. The new namespace is `galArchive/{uid}/v6Sync/library/rows/{identity}` with versioned parts beneath it. The current recursive UID rule covers this namespace. No rule changes, App Check registration, custom claims, billing upgrade, Cloud Functions deployment or old-cloud writes are required for this design. The previous callable implementation is retained as an inactive development reference only.
 
-## Firebase gate (authorized operator only)
+The current rule permits the authenticated owner to write their own data directly; the version and integrity checks are application-level safeguards, not immutable enforcement against another client using the same UID. Separate UID access remains enforced by Firestore rules. Firestore usage and storage quotas apply; prior versions are retained, so storage grows.
 
-1. Confirm actual Firebase project, region, billing and App Check registration. Review the existing production rules and ensure direct client access to isolated generation documents is denied; preserve unrelated application rules. Do not deploy the standalone emulator rules.
-2. Preserve existing local and cloud data and independently identify each account and its legacy data. Reconcile per-cycle source counts and hashes; do not rename, delete or migrate legacy paths automatically.
-3. Run `node apps/gal-archive-v6/prepare-cloud-deployment.cjs REGION PROJECT_ID` from the checked-out candidate. It creates a temporary Functions package only. Review its source, install/lock dependencies, validate runtime project configuration and run a restricted test deployment. It defaults to disabled. Do not deploy other Functions or Firestore rules.
-4. Only after explicit operational approval, set `GAL_ARCHIVE_V6_CLOUD_ENABLED=true` in the Functions environment and deploy only this function/codebase from that reviewed package. Assign the dedicated `galArchiveV6Cloud: true` custom claim only to explicitly authorized Google accounts while preserving their unrelated claims. Never publish credentials or service-account keys.
-5. Configure the matching public App Check site key and exact endpoint/CSP allowlist. Activate the frontend only after an authorized two-account test and a denied unauthorized-account test. Check both upload and download, conflicting edits, interrupted writes, revoked claims, account switches, data sizes and readback. Verify older cloud records are preserved.
-6. All-store synchronization and legacy migration require implementation and independent end-to-end acceptance; do not claim completion on the basis of the current cycle-only callable.
-7. Run full CI and actual device/browser acceptance; then update website/cache versions to V6.1.0 together, merge and verify the actual deployed site. Do not release a partially enabled candidate as complete.
+## Acceptance
+
+- Keep canonical and all nine logical storage zones isolated by UID. Reuse the lossless GAB row codec, including PDF/image Blob bytes. The codec has bounded memory/size limits; never truncate.
+- Server reads, staged version chunks, SHA-256 readback, transaction compare-and-publish, common baseline, no silent delete or overwrite on divergent edits. Per-record transactions, not an atomic all-store snapshot. Preserve prior generations and recover from interrupted operations.
+- Old cloud paths `galArchive/{uid}` and `users/{uid}` are read-only recovery sources; compare actual original records, supplement missing records only, preserve differences, never delete old data. Check all applicable old formats and PDF chunks before production acceptance.
+- Existing archaeology import, live conversation generations, exact attachments, gallery layout, and restored main tools must pass regression acceptance.
+- Test the actual rules in an emulator: A/B and unauthenticated access, multipart, interrupted staging, concurrent publication, conflict detection, legacy import and readback. Test the actual browser integration, including switching accounts and sync while editing.
+- Verify real-account access and device behavior with authorized operator, including first backup, real quota/capacity and both directions. No synthetic test is a substitute for the actual site.
+- Only after integrated acceptance, update all website/cache versions to V6.1.0, merge, and verify the deployed pages.
+
+## Operator note
+
+Stop the previous V6-CLOUD-DEPLOY-002 callable/App Check deployment plan. Do not alter any already-existing function, project rules, API or billing configuration in order to roll it back. Report any operations already performed. The callable package generator remains an inactive artifact, not the selected deployment path.
