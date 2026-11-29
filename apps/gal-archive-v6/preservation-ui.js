@@ -23,7 +23,7 @@ $('preserve').onclick=()=>run(async handle=>{
  if(!operator||!$('freeze').checked||!$('privateFolder').checked||!picker())throw Error('保全前置條件未完成');
  // Invoke picker synchronously in the user gesture before any awaited network call.
  const parentDirectory=await window.showDirectoryPicker({mode:'readwrite'});handle.guard();
- await auth.requireLegacyOperator(handle);handle.guard();
+ try{await auth.requireLegacyOperator(handle);handle.guard()}catch(e){operator=false;$('freeze').checked=$('privateFolder').checked=false;if(active())$('operatorStatus').textContent='專用授權已失效，須重新核對。';throw e}
  status('正在逐批保全與回讀，請勿關閉頁面或恢復舊版寫入。');
  const result=await api.saveLegacyCollection({idb:indexedDB,lease:handle,expectedOwnerUid:handle.uid,confirm:'READ-ONLY-LEGACY-PRESERVE',parentDirectory});
  handle.guard();receipt={...result,operation:'preservation',externalDirectoryIndependenceConfirmedByOperator:true};
@@ -37,7 +37,6 @@ $('verify').onclick=()=>run(async handle=>{
  $('result').textContent=JSON.stringify(receipt,null,2);status('離線核對完成；未讀原庫，也未確認歷史所有權或授權遷移。')
 });
 $('downloadReceipt').onclick=()=>{if(active()&&!busy&&receipt)auth.download(lease,JSON.stringify(receipt,null,2),'gal-archive-preservation-receipt.json')};
-auth.start(root,async handle=>{lease=handle},()=>{lease=null;operator=false;receipt=null;$('result').replaceChildren()});
-const ready=()=>{controls();if(active()){if(!picker())status('此瀏覽器沒有資料夾選擇介面，保全與回讀停用。');return}requestAnimationFrame(ready)};
-requestAnimationFrame(ready);
+root.addEventListener('gallery:ready',()=>{controls();if(!picker())status('此瀏覽器沒有資料夾選擇介面，保全與回讀停用。')},{once:true});
+controls();auth.start(root,async handle=>{lease=handle},()=>{lease=null;operator=false;receipt=null;$('result').replaceChildren()});
 })();

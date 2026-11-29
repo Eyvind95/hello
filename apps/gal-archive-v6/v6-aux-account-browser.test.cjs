@@ -39,16 +39,22 @@ test('actual preservation page requires server claim and explicit confirmations,
  await page.goto(origin+'/seed');
  await page.evaluate(async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('gal-reincarnation-archive',2);q.onupgradeneeded=()=>{q.result.createObjectStore('cycles',{keyPath:'id'});q.result.createObjectStore('worlds',{keyPath:'id'})};q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});await new Promise((r,j)=>{const tx=db.transaction('cycles','readwrite');tx.objectStore('cycles').add({id:'fixture',title:'synthetic only'});tx.oncomplete=r;tx.onabort=()=>j(tx.error)});db.close()});
  await page.addInitScript(()=>{
-  window.__legacyClaim=false;window.__legacyOpens=[];const open=indexedDB.open.bind(indexedDB);indexedDB.open=(...a)=>{window.__legacyOpens.push(a[0]);return open(...a)};
+  window.__legacyClaim=false;window.__legacyOpens=[];window.__pickerCalls=0;const open=indexedDB.open.bind(indexedDB);indexedDB.open=(...a)=>{window.__legacyOpens.push(a[0]);return open(...a)};
   // Test-only directory picker uses real OPFS; no external directory or real user data.
-  window.showDirectoryPicker=async({mode})=>{const root=await navigator.storage.getDirectory();const parent=await root.getDirectoryHandle('synthetic-preserve',{create:true});if(mode==='readwrite')return parent;const name=sessionStorage.getItem('test-collection');return parent.getDirectoryHandle(name)};
+  window.showDirectoryPicker=async({mode})=>{window.__pickerCalls++;const root=await navigator.storage.getDirectory();const parent=await root.getDirectoryHandle('synthetic-preserve',{create:true});if(mode==='readwrite')return parent;const name=sessionStorage.getItem('test-collection');return parent.getDirectoryHandle(name)};
  });
  await page.goto(origin+'/apps/gal-archive-v6/preservation.html');await authTest.login(page,['gal-reincarnation-archive']);
  await page.locator('#checkOperator').click();await page.waitForFunction(()=>document.querySelector('#operatorStatus')?.textContent.includes('未獲專用授權'));
  a.equal(await page.locator('#preserve').isDisabled(),true);a.deepEqual(await page.evaluate(()=>__legacyOpens),[]);
- await page.evaluate(()=>{const u=firebase.auth().currentUser;u.getIdTokenResult=async()=>({claims:{galArchiveLegacyPreserve:true}})});
+ await page.evaluate(()=>{const u=firebase.auth().currentUser;u.getIdTokenResult=async()=>({claims:{galArchiveLegacyPreserve:window.__legacyClaim}});window.__legacyClaim=true});
  await page.locator('#checkOperator').click();await page.waitForFunction(()=>document.querySelector('#operatorStatus')?.textContent.includes('專用操作授權已核對'));
  a.equal(await page.locator('#preserve').isDisabled(),true);await page.locator('#freeze').check();a.equal(await page.locator('#preserve').isDisabled(),true);await page.locator('#privateFolder').check();
+ await page.evaluate(()=>{window.__legacyClaim=false});
+ await page.locator('#preserve').click();await page.waitForFunction(()=>document.querySelector('#operatorStatus')?.textContent.includes('專用授權已失效'));
+ a.deepEqual(await page.evaluate(()=>__legacyOpens),[]);a.equal(await page.locator('#preserve').isDisabled(),true);
+ a.equal(await page.locator('#freeze').isChecked(),false);a.equal(await page.locator('#privateFolder').isChecked(),false);
+ await page.evaluate(()=>{window.__legacyClaim=true});await page.locator('#checkOperator').click();await page.waitForFunction(()=>document.querySelector('#operatorStatus')?.textContent.includes('專用操作授權已核對'));
+ await page.locator('#freeze').check();await page.locator('#privateFolder').check();
  await page.locator('#preserve').click();await page.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('檔案保全與回讀完成'));
  const receipt=JSON.parse(await page.locator('#result').textContent());a.equal(receipt.rows,1);a.equal(receipt.migrationAllowed,false);a.equal(receipt.fileReadbackVerified,true);
  await page.evaluate(name=>sessionStorage.setItem('test-collection',name),receipt.name);
