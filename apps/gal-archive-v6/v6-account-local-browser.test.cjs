@@ -26,10 +26,31 @@ test('Chromium account-scoped databases, all gallery namespaces, logout and stal
   // Multiple ops are atomic on key collision.
   await refuse(()=>c.execute(z,'cycles',[{store:'cycles',type:'add',value:{id:'new',text:'new'}},{store:'cycles',type:'add',value:{id:'same'}}]));
   check((await c.execute(z,'cycles',[{store:'cycles',type:'all'}]))[0].length===1,'partial transaction');
+
+  // Real IDB read/merge/write, multi-store commit, CAS, no-op, invalid plan and rollback.
+  const reads=[{store:'cycles',type:'get',key:'same'},{store:'worlds',type:'get',key:'same'}];
+  const merged=await c.atomicUpdate(z,'cycles',reads,([cycle,w])=>({writes:[{store:'cycles',type:'put',value:{...cycle,extra:'kept'}},{store:'worlds',type:'put',value:{...w,extra:'kept'}}],result:cycle.text}));
+  check(merged.changed&&merged.result==='A-cycles','atomic merge failed');
+  const after=await c.execute(z,'cycles',reads);check(after.every(x=>x.extra==='kept'),'multi-store merge lost');
+  const noop=await c.atomicUpdate(z,'cycles',reads,()=>({writes:[],result:'unchanged'}));check(!noop.changed&&noop.result==='unchanged','no-op');
+  await refuse(()=>c.atomicUpdate(z,'cycles',reads,()=>{throw Error('CAS conflict')}));
+  await refuse(()=>c.atomicUpdate(z,'cycles',reads,()=>({writes:[{store:'cycles',type:'put',value:{id:'same',text:'bad'}},{store:'worlds',type:'add',value:{id:'same'}}]})));
+  await refuse(()=>c.atomicUpdate(z,'cycles',reads,()=>({writes:[{store:'cycles',type:'put',value:{id:'same',text:'bad'}},{store:'invalid',type:'put',value:{id:'bad'}}]})));
+  await refuse(()=>c.atomicUpdate(z,'cycles',reads,()=>({then(){},writes:[]})));
+  check(eq(await c.execute(z,'cycles',reads),after),'failed atomic update changed data');
+  // Two connections cannot both succeed from the same previous value.
+  const second=api.create({idb,currentUid:()=>uid,onClear:()=>{}}),other=second.select(uid);
+  const increment=([cycle])=>{check(cycle.extra==='kept','CAS conflict');return {writes:[{store:'cycles',type:'put',value:{...cycle,extra:'updated'}}]}};
+  const race=await Promise.allSettled([c.atomicUpdate(z,'cycles',reads,increment),second.atomicUpdate(other,'cycles',reads,increment)]);
+  check(race.filter(x=>x.status==='fulfilled').length===1,'CAS race');second.dispose();
+  const actual=await c.execute(z,'cycles',reads);check(actual[0].extra==='updated','CAS did not persist');
+  // Revocation inside planner must stop all writes.
+  await refuse(()=>c.atomicUpdate(z,'cycles',reads,()=>{uid=null;c.select(null);return {writes:[{store:'cycles',type:'put',value:{id:'same',text:'bad'}}]}}));
+  uid='owner-A';const resumed=c.select(uid);check(eq(await c.execute(resumed,'cycles',reads),actual),'revoked planner wrote');
   // Revoke while a write transaction has queued its first real request.
   const originalPut=IDBObjectStore.prototype.put;let injected=false;
   IDBObjectStore.prototype.put=function(...args){const req=originalPut.apply(this,args);if(!injected&&this.name==='cycles'){injected=true;uid=null;c.select(null)}return req};
-  try{await refuse(()=>c.execute(z,'cycles',[{store:'cycles',type:'put',value:{id:'same',text:'stale write'}}]))}finally{IDBObjectStore.prototype.put=originalPut}
+  try{await refuse(()=>c.atomicUpdate(resumed,'cycles',[{store:'cycles',type:'get',key:'same'}],()=>({writes:[{store:'cycles',type:'put',value:{id:'same',text:'stale write'}}]})))}finally{IDBObjectStore.prototype.put=originalPut}
   check(injected,'did not reach actual write');uid='owner-A';const restored=c.select(uid);check((await c.execute(restored,'cycles',[{store:'cycles',type:'get',key:'same'}]))[0].text==='A-cycles','revoked transaction committed');
   // Pending first open races with an auth change. No late result can render.
   uid='owner-C';const u=c.select(uid),pending=c.execute(u,'cycles',[{store:'cycles',type:'add',value:{id:'late',text:'C'}}]);uid=null;c.select(null);await refuse(()=>pending);await refuse(()=>c.render(u,()=>view.textContent='late'));check(view.textContent==='','logout exposed view');

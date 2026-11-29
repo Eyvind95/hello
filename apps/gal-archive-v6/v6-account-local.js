@@ -58,11 +58,39 @@ function create({idb,currentUid,onClear}){
    next(0);
   })
  }
+
+ // Atomic read/modify/write for existing archive merge and CAS routes.
+ // Planner is synchronous and receives detached results, never a raw DB handle.
+ async function atomicUpdate(token,zone,reads,planner){
+  assert(token);const schema=schemas[zone];
+  check(schema&&Array.isArray(reads)&&reads.length>0&&reads.length<=100000&&typeof planner==='function','原子更新規格不符');
+  const requests=structuredClone(reads);
+  for(const o of requests)check(o&&Object.hasOwn(schema,o.store)&&['get','all'].includes(o.type)&&(o.type==='all'||typeof o.key==='string'&&o.key.length>0),'原子讀取規格不符');
+  const db=await open(token,zone),s=assert(token);
+  return new Promise((resolve,reject)=>{
+   let t;try{t=db.transaction(Object.keys(schema),'readwrite',{durability:'strict'})}catch(e){reject(e);return}
+   s.transactions.add(t);let error,result,changed=false;const rows=[];
+   function abort(e){error=e;try{t.abort()}catch(_){}}
+   t.onabort=()=>{s.transactions.delete(t);reject(error||t.error||Error('原子更新中止'))};t.onerror=()=>{};
+   t.oncomplete=()=>{s.transactions.delete(t);try{assert(token);resolve({changed,result})}catch(e){reject(Object.assign(e,{committed:changed}))}};
+   function write(ops,i){try{assert(token);if(i===ops.length)return;const o=ops[i],st=t.objectStore(o.store),q=o.type==='delete'?st.delete(o.key):st[o.type](o.value);q.onsuccess=()=>write(ops,i+1)}catch(e){abort(e)}}
+   function read(i){try{assert(token);if(i===requests.length){
+     const plan=planner(structuredClone(rows));assert(token);
+     check(plan&&typeof plan==='object'&&Array.isArray(plan.writes)&&plan.writes.length<=100000&&typeof plan.then!=='function','原子更新必須同步回傳寫入清冊');
+     const ops=structuredClone(plan.writes);result=structuredClone(plan.result);
+     for(const o of ops){check(o&&Object.hasOwn(schema,o.store)&&['put','add','delete'].includes(o.type),'原子寫入規格不符');if(o.type==='delete')check(typeof o.key==='string'&&o.key.length>0,'紀錄鍵不符');else check(o.value&&typeof o.value[schema[o.store]]==='string'&&o.value[schema[o.store]].length>0,'紀錄身分不符')}
+     changed=ops.length>0;write(ops,0);return;
+    }
+    const o=requests[i],st=t.objectStore(o.store),q=o.type==='all'?st.getAll():st.get(o.key);q.onsuccess=()=>{rows.push(q.result);read(i+1)};
+   }catch(e){abort(e)}}
+   read(0);
+  })
+ }
  // Rendering must also check the original token after asynchronous work.
  // callback is synchronous; do not pass an async callback.
  function render(token,callback){assert(token);check(typeof callback==='function','缺少畫面更新函式');return callback()}
  function dispose(){if(!disposed){disposed=true;revoke()}}
- return Object.freeze({select,execute,render,assertActive:token=>{assert(token);return true},dispose});
+ return Object.freeze({select,execute,atomicUpdate,render,assertActive:token=>{assert(token);return true},dispose});
 }
 return Object.freeze({schemas,name,create});
 });
