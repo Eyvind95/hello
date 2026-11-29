@@ -138,6 +138,22 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.locator('#addMessage').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
   const pasted=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same').messages.find(x=>x.text==='A_PASTE_DROP'));
   a.deepEqual(pasted.images,draftBeforeReject);
+  // Remove only the selected raw array index, preserving opaque original records and other fields.
+  await page.evaluate(async()=>{const api=archiveScopedGuard(),r=(await api.snapshot()).cycles.find(x=>x.id==='same'),next=structuredClone(r),m=next.messages.find(x=>x.id==='m1');m.images=[{...m.images[0],sourceMetadata:{keep:true}},{opaqueLegacy:'not-renderable'}, {...m.images[0],id:'remove-image',name:'remove-me.png'}];await api.comparePut('cycles',next,r);await refresh()});
+  const imageRemovalBefore=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  await page.locator('[data-edit="0"]').click();
+  a.equal(await page.locator('[data-scoped-image-toggle]').count(),2);
+  await page.locator('[data-scoped-image-toggle="2"]').click();
+  a.match(await page.locator('#archiveScopedInlineImages [data-scoped-image-count]').textContent(),/待移除 1 張/);
+  await page.locator('[data-scoped-inline-cancel]').click();
+  a.deepEqual(await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')),imageRemovalBefore);
+  await page.locator('[data-edit="0"]').click();await page.locator('[data-scoped-image-toggle="2"]').click();await page.locator('[data-scoped-image-toggle="2"]').click();
+  a.doesNotMatch(await page.locator('#archiveScopedInlineImages [data-scoped-image-count]').textContent(),/待移除/);
+  await page.locator('[data-scoped-image-toggle="2"]').click();await page.locator('[data-scoped-inline-save]').click();await page.waitForFunction(()=>!archiveScopedDocBusy&&!archiveScopedInline);
+  const imageRemovalAfter=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
+  const expectedRemoval=structuredClone(imageRemovalBefore);expectedRemoval.messages.find(x=>x.id==='m1').images.splice(2,1);expectedRemoval.updatedAt=imageRemovalAfter.updatedAt;
+  a.deepEqual(imageRemovalAfter,expectedRemoval);
+
   // Time machine uses a separate scoped snapshot zone, never the old fixed database.
   await page.locator('button[data-world="sentinel"]').click();await page.locator('#timeMachineOpen').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('0 份'));
   await page.locator('#tmSave').click();await page.waitForFunction(()=>document.querySelector('#tmCycleName')?.textContent.includes('1 份'));
