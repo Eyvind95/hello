@@ -7,7 +7,7 @@ const decode=b=>new TextDecoder('utf-8',{fatal:true}).decode(b);
 const hash=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
 const zone='predecessor-raw';
 async function read(store,key){lease.guard();const [result]=await lease.execute(zone,[key===undefined?{store,type:'all'}:{store,type:'get',key}]);lease.guard();return result}
-async function add(store,row){lease.guard();const out=await lease.atomicUpdate(zone,[{store,type:'get',key:row.hash}],([old])=>{if(old)return {writes:[],result:false};return {writes:[{store,type:'add',value:row}],result:true}});lease.guard();return out.result}
+async function add(store,row){lease.guard();const out=await lease.atomicUpdate(zone,[{store,type:'get',key:row.hash}],([old])=>{if(old){if(store==='raw'&&['chatId','title','status','finishedAt','count'].some(k=>old[k]!==row[k])||store==='classes'&&(old.sourceSha256!==row.sourceSha256||JSON.stringify(old.data)!==JSON.stringify(row.data)))throw Error('相同雜湊的館藏索引衝突，禁止覆寫');return {writes:[],result:false}};return {writes:[{store,type:'add',value:row}],result:true}});lease.guard();return out.result}
 function option(value,label){const el=document.createElement('option');el.value=value;el.textContent=label;return el}
 function download(blob,name){if(!auth.isActive(lease))return;auth.download(lease,blob,name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,'_'))}
 async function fileData(id){const file=$(id).files[0];if(!file)throw Error('請選擇 JSON');if(file.size>256*1024*1024)throw Error('單檔超過256 MiB，請保留原檔');const bytes=await file.arrayBuffer(),text=decode(bytes);return {file,bytes,text,data:JSON.parse(text),hash:await hash(bytes)}}
@@ -28,7 +28,10 @@ async function versions(){
 }
 async function select(){
  const ticket=++renderTicket;clear();const r=all.find(x=>x.hash===$('versions').value);if(!r)return;
- const data=JSON.parse(decode(await r.blob.arrayBuffer()));c.validateRaw(data);const classes=(await read('classes')).filter(x=>x.sourceSha256===r.hash).sort((a,b)=>b.savedAt.localeCompare(a.savedAt));if(ticket!==renderTicket||!auth.isActive(lease))return;
+ const bytes=await r.blob.arrayBuffer();lease.guard();if(await hash(bytes)!==r.hash)throw Error('原始聊天回讀雜湊不符');lease.guard();const data=JSON.parse(decode(bytes));c.validateRaw(data);
+ const classes=(await read('classes')).filter(x=>x.sourceSha256===r.hash).sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
+ for(const entry of classes){lease.guard();const b=await entry.blob.arrayBuffer();lease.guard();if(await hash(b)!==entry.hash)throw Error('分類回讀雜湊不符');lease.guard();const verified=JSON.parse(decode(b));c.validateClassification(data,verified,r.hash);if(JSON.stringify(verified)!==JSON.stringify(entry.data))throw Error('分類索引與原件不符')}
+ if(ticket!==renderTicket||!auth.isActive(lease))return;
  selected={...r,data};classification=classes[0]||null;page=0;
  $('detail').textContent=data.title+'｜'+data.status+'｜'+data.count+' 則｜'+data.sourceUrl+'｜SHA-256 '+r.hash+(data.error?'｜'+data.error:'');
  $('downloadRaw').disabled=false;$('task').disabled=$('importClass').disabled=data.status!=='completed';$('downloadClass').disabled=!classification;
