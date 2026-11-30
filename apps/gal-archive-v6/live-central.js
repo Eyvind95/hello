@@ -1,10 +1,48 @@
 (function(root,factory){const n=typeof module==='object'&&module.exports,api=factory(n?require('./v6-core'):root.GalArchiveV6,n?require('./people-core'):root.GalArchiveV6People,n?require('./live-library'):root.GalArchiveV6Live);if(n)module.exports=api;else root.GalArchiveV6LiveCentral=api})(globalThis,function(base,people,live){
 'use strict';
-const zone='predecessor-raw',catalogKey='personal-catalog-v1',routeKey=id=>'live-route:'+id,imageKey=h=>'live-image:'+h,fileKey=h=>'live-file:'+h,check=(v,m)=>{if(!v)throw Error(m)},eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const zone='predecessor-raw',catalogKey='personal-catalog-v1',routeKey=id=>'live-route:'+id,imageKey=h=>'live-image:'+h,fileKey=h=>'live-file:'+h,orderKey=id=>'live-reading-order:'+id,check=(v,m)=>{if(!v)throw Error(m)},eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const rowRead={store:'raw',type:'all'},cycleRead={store:'cycles',type:'all'};
 const isHeart=id=>base.SLOTS.includes(id),scopes=['original','supplement','tea','heart'];
 function catalog(rows){const x=rows.find(r=>r.hash===catalogKey&&r.personalCatalog===true);check(x,'請先在歷代前輩記憶館保存私人來源清冊（只需一次）');const m=people.validate(x.manifest,x.heart);check(!m.people.some(p=>isHeart(p.id)),'前輩人物 ID 與聊心裡館位衝突');return {manifest:{...m,people:[...people.displayPeople(m,rows,x.heart),...x.heart.bindings.map(b=>({id:b.slot,name:b.label,role:'heart'}))]},heart:x.heart}}
-function metadata(rows){return rows.filter(r=>r.personalCatalog||r.liveRecord||r.liveRoute||r.liveImage||r.liveFile||r.personDisplayName).map(r=>r.personDisplayName?{hash:r.hash,personId:r.personId,names:r.names}:r.personalCatalog?{hash:r.hash,manifest:r.manifest,heart:r.heart}:r.liveRoute?{hash:r.hash,route:r.route}:r.liveRecord?{hash:r.hash,personId:r.personId,predecessorId:r.predecessorId,generationId:r.generationId,kind:r.liveKind,size:r.blob?.size}:r.liveFile?{hash:r.hash,fileSha256:r.fileSha256,size:r.blob?.size}:{hash:r.hash,imageSha256:r.imageSha256,mimeType:r.mimeType,size:r.blob?.size}).sort((a,b)=>a.hash.localeCompare(b.hash))}
+function metadata(rows){return rows.filter(r=>r.personalCatalog||r.liveRecord||r.liveRoute||r.liveImage||r.liveFile||r.liveReadingOrder||r.personDisplayName).map(r=>r.liveReadingOrder?{hash:r.hash,generationId:r.generationId,order:r.order,notes:r.notes,updatedAt:r.updatedAt}:r.personDisplayName?{hash:r.hash,personId:r.personId,names:r.names}:r.personalCatalog?{hash:r.hash,manifest:r.manifest,heart:r.heart}:r.liveRoute?{hash:r.hash,route:r.route}:r.liveRecord?{hash:r.hash,personId:r.personId,predecessorId:r.predecessorId,generationId:r.generationId,kind:r.liveKind,size:r.blob?.size}:r.liveFile?{hash:r.hash,fileSha256:r.fileSha256,size:r.blob?.size}:{hash:r.hash,imageSha256:r.imageSha256,mimeType:r.mimeType,size:r.blob?.size}).sort((a,b)=>a.hash.localeCompare(b.hash))}
+
+// Reading order is a separate, account-scoped projection; the immutable chain always uses sequence.
+function readingOrders(rows,chain){
+ const out=new Map();
+ for(const r of rows.filter(x=>x.liveReadingOrder===true)){
+  const turns=chain.turns.get(r.generationId)||[],hashes=new Set(turns.map(e=>e.hash));
+  check(chain.generations.has(r.generationId)&&r.hash===orderKey(r.generationId)&&!out.has(r.generationId)&&Array.isArray(r.order)&&r.order.length>0&&new Set(r.order).size===r.order.length&&r.order.every(h=>hashes.has(h))&&r.notes&&typeof r.notes==='object'&&!Array.isArray(r.notes)&&Object.entries(r.notes).every(([h,n])=>hashes.has(h)&&typeof n==='string'&&n.trim()&&n.length<=512),'歷史閱讀順序資料不符');
+  out.set(r.generationId,r);
+ }
+ return out;
+}
+function readingView(p,id,mode='history'){
+ const original=p.chain.turns.get(id)||[],record=p.readingOrders?.get(id),byHash=new Map(original.map(e=>[e.hash,e]));
+ if(mode==='saved')return original.map(e=>({...e,historyNote:record?.notes?.[e.hash]||e.data.request.historicalPosition?.reason||null}));
+ const order=record?[...record.order]:[],notes={...(record?.notes||{})},covered=new Set(order);
+ for(const e of original){
+  if(covered.has(e.hash))continue;
+  const hint=e.data.request.historicalPosition;
+  if(hint){
+   const before=hint.beforeTurnSha256,after=hint.afterTurnSha256,b=before===null?order.length:order.indexOf(before),a=after===null?-1:order.indexOf(after);
+   const valid=(before===null||b>=0)&&(after===null||a>=0)&&b===a+1;
+   if(valid)order.splice(b,0,e.hash);else order.push(e.hash);
+   notes[e.hash]=hint.reason+(valid?'（自記錄位置，尚未由使用者核定）':'（補存位置未能對應，請手動調整）');
+  }else order.push(e.hash);
+  covered.add(e.hash)
+ }
+ return order.map(h=>({...byHash.get(h),historyNote:notes[h]||byHash.get(h).data.request.historicalPosition?.reason||null}));
+}
+async function editReadingOrder(lease,p,id,hash,position,note){
+ lease.guard();check(p.routes.get(id)?.personId&&p.stored.has(id),'請先保存此世代分類');
+ const view=readingView(p,id),old=p.readingOrders.get(id);check(view.some(e=>e.hash===hash)&&Number.isSafeInteger(position)&&position>=1&&position<=view.length,'閱讀位置不符');
+ check(typeof note==='string'&&note.length<=512,'補存備註過長');
+ const order=view.map(e=>e.hash).filter(h=>h!==hash);order.splice(position-1,0,hash);
+ const notes={...(old?.notes||{})};if(note.trim())notes[hash]=note.trim();else delete notes[hash];
+ const row={hash:orderKey(id),liveReadingOrder:true,generationId:id,order,notes,updatedAt:new Date().toISOString()};
+ const result=await lease.atomicUpdate(zone,[rowRead],([rows])=>{check(eq(metadata(rows),p.snapshot),'本機館藏已變更，請重新讀取後再調整');const prior=rows.find(r=>r.hash===row.hash);check(!prior||prior.liveReadingOrder===true,'閱讀順序紀錄鍵衝突');return {writes:[{store:'raw',type:prior?'put':'add',value:row}],result:true}});
+ lease.guard();const fresh=await read(lease);check(eq(fresh.readingOrders.get(id),row),'閱讀順序保存後回讀不符');return fresh;
+}
 async function savedEntries(rows,guard){const out=[];for(const r of rows.filter(r=>r.liveRecord===true)){check(r.blob instanceof Blob,'本機持續聊天原件缺失');const e=await live.parse(new Uint8Array(await r.blob.arrayBuffer()));guard();check(r.hash===e.hash&&r.liveKind===e.kind&&r.predecessorId===e.data.predecessorId&&r.generationId===e.data.generationId,'本機持續聊天索引不符');out.push({...e,personId:r.personId})}return out}
 function matchChat(g,c){const id=g.data.reportedChatId;if(id==null||id==='')return null;check(typeof id==='string','自記錄聊天 ID 不符');const privateBinding=c.heart.bindings.find(b=>b.chatId===id);if(privateBinding)return {personId:privateBinding.slot,scope:'heart'};const entries=c.manifest.entries.filter(e=>e.chatId===id);if(!entries.length)return null;const first=entries[0];check(entries.every(e=>e.personId===first.personId&&e.kind===first.kind),'聊天來源身分衝突');return {personId:first.personId,scope:first.kind==='tea'?'tea':first.kind==='supplement'?'supplement':'original'}}
 function setUnique(map,key,value,message){if(value==null)return;check(!map.has(key)||map.get(key)===value,message);map.set(key,value)}
@@ -50,7 +88,7 @@ async function plan(lease,incoming,choices={}){lease.guard();const [rows]=await 
 
  const counts=new Map();for(const e of included){const r=resolution.routes.get(e.data.generationId);const k=r.generationId;const x=counts.get(k)||{...r,files:0,turns:0};x.files++;if(e.kind==='turn')x.turns++;counts.set(k,x)}
  for(const r of resolution.routes.values())if(!stored.has(r.generationId)&&!counts.has(r.generationId)&&existing.some(e=>e.data.generationId===r.generationId))counts.set(r.generationId,{...r,files:0,turns:0,legacy:true});
- return {c,cycles,existing,chain,byHash,stored,...resolution,imageRows,fileRows,snapshot:metadata(rows),summary:[...counts.values()],incoming:{entries:included,images:[...imageRows.values()],documents:[...fileRows.values()]},skippedFiles:excluded.length,skippedImages,skippedDocuments}
+ return {c,cycles,existing,chain,byHash,stored,readingOrders:readingOrders(rows,chain),...resolution,imageRows,fileRows,snapshot:metadata(rows),summary:[...counts.values()],incoming:{entries:included,images:[...imageRows.values()],documents:[...fileRows.values()]},skippedFiles:excluded.length,skippedImages,skippedDocuments}
 }
 async function commit(lease,p){check(p.unresolved.length===0,'請先確認全部未知人物／分類');lease.guard();const outcome=await lease.atomicUpdate(zone,[rowRead],([rows])=>{check(eq(metadata(rows),p.snapshot),'本機館藏已變更，請重新核對');const byKey=new Map(rows.map(r=>[r.hash,r])),writes=[];let added=0,images=0,routes=0,documents=0;
   for(const e of p.byHash.values()){const r=p.routes.get(e.data.generationId),old=byKey.get(e.hash);check(r.personId&&r.scope,'世代分類缺失');if(old){check(old.liveRecord===true&&old.personId===r.personId&&old.liveKind===e.kind,'原件已綁定其他用途');continue}writes.push({store:'raw',type:'add',value:{hash:e.hash,liveRecord:true,liveKind:e.kind,personId:r.personId,predecessorId:e.data.predecessorId,generationId:e.data.generationId,blob:e.blob}});added++}
@@ -62,7 +100,7 @@ async function commit(lease,p){check(p.unresolved.length===0,'請先確認全部
 async function read(lease){return plan(lease,{entries:[],images:[]})}
 function hasWhif(text){return typeof text==='string'&&/(?:^|\n)\s*(?:我|他)[：:]/u.test(text)}
 async function cycleEvidence(lease,cycleId){lease.guard();const [keys]=await lease.execute(zone,[{store:'raw',type:'keys'}]);lease.guard();const routeKeys=keys.filter(k=>typeof k==='string'&&k.startsWith('live-route:'));if(!routeKeys.length)return [];const routes=await lease.execute(zone,routeKeys.map(key=>({store:'raw',type:'get',key})));lease.guard();if(!routes.some(r=>r?.liveRoute===true&&r.route?.cycleId===cycleId))return [];
- const p=await read(lease),out=[];for(const g of p.ordered){const r=p.routes.get(g.data.generationId);if(r?.cycleId!==cycleId||!['original','supplement'].includes(r.scope))continue;for(const e of p.chain.turns.get(r.generationId)||[])out.push({...e,route:r,personName:p.c.manifest.people.find(x=>x.id===r.personId)?.name||r.personId})}return out
+ const p=await read(lease),out=[];for(const g of p.ordered){const r=p.routes.get(g.data.generationId);if(r?.cycleId!==cycleId||!['original','supplement'].includes(r.scope))continue;for(const e of readingView(p,r.generationId))out.push({...e,route:r,personName:p.c.manifest.people.find(x=>x.id===r.personId)?.name||r.personId})}return out
 }
-return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,cycleEvidence,hasWhif});
+return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,orderKey,readingView,editReadingOrder,cycleEvidence,hasWhif});
 });
