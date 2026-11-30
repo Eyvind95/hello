@@ -70,3 +70,15 @@ test('all three heart slots route separately, auto-classify new aliases, preserv
  const next=turn(gens[1],2,turns[1],'continued','reply'),again=await core.plan(lease,await parse(next));a.equal(again.unresolved.length,0);a.equal(again.routes.get(gens[1].generationId).personId,base.SLOTS[1]);a.deepEqual(await core.commit(lease,again),{added:1,images:0,routes:0});
  await a.rejects(core.plan(lease,await parse(gen('heart-alias','original-p1'))),/人物|身分/);
 });
+
+test('documents use exact bytes, original filename and separate download-only storage; pending metadata remains intact',async()=>{
+ const {lease,rows}=fixtureLease(),g=gen('p1','tea-p1'),doc=Buffer.from('exact\r\nTXT\u0000'),pdf=Buffer.from('%PDF-1.4\nfixture'),ref=(bytes,name,mime,ordinal)=>({role:'user',ordinal,status:'saved',sha256:hash(bytes),bytes:bytes.length,mimeType:mime,fileName:name}),pending={role:'user',ordinal:2,status:'pending',reason:'original unavailable',fileName:'missing.pdf',mimeType:'application/pdf'},t=turn(g,1,null,'fixture','reply',[ref(doc,'原文.txt','text/plain',0),ref(pdf,'report.pdf','application/pdf',1),pending]);
+ const incoming=await core.parseFiles([file(doc,hash(doc)+'.attachment'),file(pdf,'report.pdf'),file(t.bytes,'t.json'),file(g.bytes,'g.json')]);a.equal(incoming.documents.length,2);
+ const plan=await core.plan(lease,incoming);a.equal(plan.unresolved.length,0);a.deepEqual(await core.commit(lease,plan),{added:2,images:0,routes:1,documents:2});const read=await core.read(lease),turns=read.chain.turns.get(g.generationId),files=await live.readFiles(lease,turns);a.deepEqual(Buffer.from(await files.get(hash(doc)).arrayBuffer()),doc);a.equal(files.get(hash(pdf)).type,'application/octet-stream');a.deepEqual(turns[0].data.request.attachments[2],pending);a.equal((await live.readImages(lease,turns)).size,0);
+ a.deepEqual(await core.commit(lease,await core.plan(lease,incoming)),{added:0,images:0,routes:0,documents:0});
+ await a.rejects(core.parseFiles([file(doc,'0'.repeat(64)+'.attachment')]),/SHA-256/);await a.rejects(core.plan(lease,await core.parseFiles([file(Buffer.from('wrong'),'wrong.txt')])),/文件未對應/);
+ const skipped=await core.plan(lease,incoming,{skipGenerationIds:[g.generationId]});a.equal(skipped.skippedDocuments,0); // already saved turn still references the files
+ const fresh=fixtureLease(),skip=await core.plan(fresh.lease,incoming,{skipGenerationIds:[g.generationId]});a.equal(skip.skippedDocuments,2);a.equal(skip.fileRows.size,0);
+ for(const bad of [ref(doc,'../bad.txt','text/plain',0),ref(doc,'a.txt','bad',0),{...pending,ordinal:0,reason:''}])await a.rejects(live.parse(turn(g,1,null,'x','y',[bad]).bytes),/附件/);
+ const row=rows.get('live-file:'+hash(doc));rows.set(row.hash,{...row,blob:new Blob([Buffer.alloc(doc.length)])});await a.rejects(live.readFiles(lease,turns),/回讀不符/);
+});
