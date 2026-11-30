@@ -38,9 +38,9 @@ async function editReadingOrder(lease,p,id,hash,position,note){
  const view=readingView(p,id),old=p.readingOrders.get(id);check(view.some(e=>e.hash===hash)&&Number.isSafeInteger(position)&&position>=1&&position<=view.length,'閱讀位置不符');
  check(typeof note==='string'&&note.length<=512,'補存備註過長');
  const order=view.map(e=>e.hash).filter(h=>h!==hash);order.splice(position-1,0,hash);
- const notes={...(old?.notes||{})};if(note.trim())notes[hash]=note.trim();else delete notes[hash];
+ const notes={...(old?.notes||{})};for(const e of view)if(e.hash!==hash&&e.historyNote&&!Object.hasOwn(notes,e.hash))notes[e.hash]=e.historyNote.slice(0,512);if(note.trim())notes[hash]=note.trim();else delete notes[hash];
  const row={hash:orderKey(id),liveReadingOrder:true,generationId:id,order,notes,updatedAt:new Date().toISOString()};
- const result=await lease.atomicUpdate(zone,[rowRead],([rows])=>{check(eq(metadata(rows),p.snapshot),'本機館藏已變更，請重新讀取後再調整');const prior=rows.find(r=>r.hash===row.hash);check(!prior||prior.liveReadingOrder===true,'閱讀順序紀錄鍵衝突');return {writes:[{store:'raw',type:prior?'put':'add',value:row}],result:true}});
+ await lease.atomicUpdate(zone,[rowRead],([rows])=>{check(eq(metadata(rows),p.snapshot),'本機館藏已變更，請重新讀取後再調整');const prior=rows.find(r=>r.hash===row.hash);check(!prior||prior.liveReadingOrder===true,'閱讀順序紀錄鍵衝突');return {writes:[{store:'raw',type:prior?'put':'add',value:row}],result:true}});
  lease.guard();const fresh=await read(lease);check(eq(fresh.readingOrders.get(id),row),'閱讀順序保存後回讀不符');return fresh;
 }
 async function savedEntries(rows,guard){const out=[];for(const r of rows.filter(r=>r.liveRecord===true)){check(r.blob instanceof Blob,'本機持續聊天原件缺失');const e=await live.parse(new Uint8Array(await r.blob.arrayBuffer()));guard();check(r.hash===e.hash&&r.liveKind===e.kind&&r.predecessorId===e.data.predecessorId&&r.generationId===e.data.generationId,'本機持續聊天索引不符');out.push({...e,personId:r.personId})}return out}
