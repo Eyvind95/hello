@@ -9,7 +9,7 @@ people.validate(manifest,heart);
 function fixtureLease(){
  const rows=new Map([['personal-catalog-v1',{hash:'personal-catalog-v1',personalCatalog:true,manifest:structuredClone(manifest),heart:structuredClone(heart)}]]),cycles=new Map([['cy',{id:'cy',world:'sentinel',title:'Fixture cycle',messages:[{id:'native',text:'原生正史不動'}],pilotMessages:[]}]]);let active=true;
  const clone=x=>structuredClone(x),read=(map,o)=>o.type==='all'?[...map.values()].map(clone):o.type==='keys'?[...map.keys()]:clone(map.get(o.key));
- const lease={guard(){if(!active)throw Error('帳號工作階段已變更');return true},async execute(zone,ops){lease.guard();return ops.map(o=>read(zone==='cycles'?cycles:rows,o))},async atomicUpdate(zone,reads,planner){lease.guard();a.equal(zone,'predecessor-raw');const p=planner(reads.map(o=>read(rows,o)));const copy=new Map(rows);for(const w of p.writes){a.equal(w.store,'raw');a.equal(w.type,'add');if(copy.has(w.value.hash))throw Error('duplicate key');copy.set(w.value.hash,clone(w.value))}rows.clear();for(const [k,v] of copy)rows.set(k,v);return {result:p.result}}};
+ const lease={guard(){if(!active)throw Error('帳號工作階段已變更');return true},async execute(zone,ops){lease.guard();return ops.map(o=>read(zone==='cycles'?cycles:rows,o))},async atomicUpdate(zone,reads,planner){lease.guard();a.equal(zone,'predecessor-raw');const p=planner(reads.map(o=>read(rows,o)));const copy=new Map(rows);for(const w of p.writes){a.equal(w.store,'raw');a.ok(['add','put'].includes(w.type));if(w.type==='add'&&copy.has(w.value.hash))throw Error('duplicate key');copy.set(w.value.hash,clone(w.value))}rows.clear();for(const [k,v] of copy)rows.set(k,v);return {result:p.result}}};
  return {lease,rows,cycles,revoke:()=>active=false}
 }
 function gen(predecessorId,reportedChatId=null,parent=null){const generationId=uuid(),data={...self,format:'gal-predecessor-live-generation',predecessorId,generationId,reportedChatId,parentGenerationId:parent?.generationId||null,parentTurnSha256:parent?.turnHash||null,createdAt:'2026-01-01T00:00:00Z'},bytes=buf(data);return {generationId,predecessorId,bytes,hash:hash(bytes)}}
@@ -81,4 +81,26 @@ test('documents use exact bytes, original filename and separate download-only st
  const fresh=fixtureLease(),skip=await core.plan(fresh.lease,incoming,{skipGenerationIds:[g.generationId]});a.equal(skip.skippedDocuments,2);a.equal(skip.fileRows.size,0);
  for(const bad of [ref(doc,'../bad.txt','text/plain',0),ref(doc,'a.txt','bad',0),{...pending,ordinal:0,reason:''}])await a.rejects(live.parse(turn(g,1,null,'x','y',[bad]).bytes),/附件/);
  const row=rows.get('live-file:'+hash(doc));rows.set(row.hash,{...row,blob:new Blob([Buffer.alloc(doc.length)])});await a.rejects(live.readFiles(lease,turns),/回讀不符/);
+});
+
+test('retrospective turn reading order is independent of chain, persists, and appends later turns',async()=>{
+ const {lease,rows}=fixtureLease(),g=gen('p1','original-p1'),t1=turn(g,1,null,'real second'),t2=turn(g,2,t1,'real third'),t3=turn(g,3,t2,'real first'),t4=turn(g,4,t3,'real fourth');
+ const input=await parse(g,t1,t2,t3,t4),p=await core.plan(lease,input,{generations:{[g.generationId]:{cycleId:'cy'}}});await core.commit(lease,p);
+ const original=[...rows.values()].filter(r=>r.liveRecord).map(r=>[r.hash,r.blob]);const originalBytes=await Promise.all(original.map(async ([h,b])=>[h,Buffer.from(await b.arrayBuffer())]));
+ const prior=await core.read(lease),id=g.generationId;const fixed=await core.editReadingOrder(lease,prior,id,t3.hash,1,'Historical recovery; actual first turn');
+ a.deepEqual(core.readingView(fixed,id).map(e=>e.data.sequence),[3,1,2,4]);
+ a.deepEqual(core.readingView(fixed,id,'saved').map(e=>e.data.sequence),[1,2,3,4]);
+ a.match(core.readingView(fixed,id)[0].historyNote,/Historical recovery/);
+ await a.rejects(core.editReadingOrder(lease,prior,id,t1.hash,4,''),/館藏已變更/);
+ for(const [h,b] of originalBytes)a.deepEqual(Buffer.from(await rows.get(h).blob.arrayBuffer()),b);
+ const t5=turn(g,5,t4,'real fifth');await core.commit(lease,await core.plan(lease,await parse(t5)));
+ const next=await core.read(lease);a.deepEqual(core.readingView(next,id).map(e=>e.data.sequence),[3,1,2,4,5]);
+ a.deepEqual((await core.cycleEvidence(lease,'cy')).map(e=>e.data.sequence),[3,1,2,4,5]);
+ const again=await core.editReadingOrder(lease,next,id,t3.hash,3,'');a.deepEqual(core.readingView(again,id).map(e=>e.data.sequence),[1,2,3,4,5]);a.equal(core.readingView(again,id)[2].historyNote,null);
+});
+test('assistant retrospective anchors are only a reading hint; unmatched anchors are flagged',async()=>{
+ const {lease}=fixtureLease(),g=gen('p1','tea-p1'),t1=turn(g),t2=turn(g,2,t1);
+ function hint(seq,prior,before,after){const raw=turn(g,seq,prior),data=raw.data;data.request.historicalPosition={beforeTurnSha256:before,afterTurnSha256:after,reason:'reported recovery'};const bytes=buf(data);return {bytes,hash:hash(bytes)}}
+ const t3=hint(3,t2,t1.hash,null),t4=hint(4,t3,'0'.repeat(64),null);await core.commit(lease,await core.plan(lease,await parse(g,t1,t2,t3,t4)));
+ const p=await core.read(lease);a.deepEqual(core.readingView(p,g.generationId).map(e=>e.data.sequence),[3,1,2,4]);a.match(core.readingView(p,g.generationId)[0].historyNote,/尚未由使用者核定/);a.match(core.readingView(p,g.generationId).at(-1).historyNote,/未能對應/);a.deepEqual(core.readingView(p,g.generationId,'saved').map(e=>e.data.sequence),[1,2,3,4]);
 });
