@@ -85,11 +85,11 @@ function plan(cycles,worlds){
 const crcTable=Uint32Array.from({length:256},(_,i)=>{let n=i;for(let j=0;j<8;j++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
 function crc32(bytes){let n=0xffffffff;for(const x of bytes)n=crcTable[(n^x)&255]^(n>>>8);return (n^0xffffffff)>>>0}
 function zip(files){
- assert(files.size>0&&files.size<65535,'閱讀檔案數量超限');
+ assert(files.size>0&&files.size<65535,'ZIP32 檔案數量已達格式上限');
  const locals=[],central=[];let offset=0,centralSize=0;
  for(const [name,data] of files){
   assert(!name.startsWith('/')&&!name.split('/').some(x=>!x||x==='.'||x==='..'),'不安全的閱讀檔案路徑');
-  const n=utf(name),size=data.length;assert(n.length<=65535&&offset+size+30+n.length+centralSize+46+n.length+22<=256*1024*1024,'閱讀ZIP超過256MiB，請縮小匯出範圍');
+  const n=utf(name),size=data.length;assert(n.length<=65535&&size<0xffffffff&&offset+size+30+n.length+centralSize+46+n.length+22<0xffffffff,'閱讀 ZIP32 超出格式可表示範圍（需分卷或 ZIP64）');
   const crc=crc32(data),local=new Uint8Array(30+n.length),d=new DataView(local.buffer);
   d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint16(6,0x800,true);d.setUint16(12,33,true);d.setUint32(14,crc,true);d.setUint32(18,size,true);d.setUint32(22,size,true);d.setUint16(26,n.length,true);local.set(n,30);
   const c=new Uint8Array(46+n.length),v=new DataView(c.buffer);

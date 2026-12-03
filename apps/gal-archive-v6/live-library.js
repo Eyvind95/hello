@@ -1,6 +1,6 @@
 (function(root,factory){const n=typeof module==='object'&&module.exports,api=factory(n?require('./v6-core'):root.GalArchiveV6);if(n)module.exports=api;else root.GalArchiveV6Live=api})(globalThis,function(core){
 'use strict';const check=(v,m)=>{if(!v)throw Error(m)},uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x),sha=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x),time=x=>typeof x==='string'&&Number.isFinite(Date.parse(x)),eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const MAX=16*1024*1024,MAX_DOCUMENT=50*1024*1024,MAX_IMAGE=8*1024*1024;
+const MAX=Number.MAX_SAFE_INTEGER,MAX_DOCUMENT=Number.MAX_SAFE_INTEGER,MAX_IMAGE=Number.MAX_SAFE_INTEGER;
 const imageMimes=['image/png','image/jpeg','image/webp','image/gif'];
 const documentName=n=>typeof n==='string'&&Array.from(n).length>=1&&Array.from(n).length<=160&&n!=='.'&&n!=='..'&&!/[<>:"/\\|?*\u0000-\u001f]/u.test(n)&&!/[ .]$/u.test(n)&&!/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)(?:\.|$)/iu.test(n);
 const documentMime=m=>typeof m==='string'&&m.length<=120&&/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(m)&&!imageMimes.includes(m);
@@ -10,7 +10,7 @@ function validateClassification(v){check(v&&typeof v==='object'&&!Array.isArray(
 function attachmentRefs(entries,documents=false){const map=new Map();for(const e of entries)if(e.kind==='turn')for(const a of e.data.request.attachments)if(a.status==='saved'&&isDocument(a)===documents){const old=map.get(a.sha256);check(!old||old.bytes===a.bytes&&(documents||old.mimeType===a.mimeType),'附件參照衝突');map.set(a.sha256,a)}return map}
 
 function base(d,format){check(d?.format===format&&d.version===1&&d.canonical===false&&d.importable===false&&d.provenance==='assistant-self-recorded'&&uuid(d.generationId)&&typeof d.predecessorId==='string'&&d.predecessorId.length>0&&d.predecessorId.length<=160,'持續聊天原件身分不符')}
-async function parse(bytes){check(bytes.byteLength>0&&bytes.byteLength<=MAX,'持續聊天檔案大小不符');const data=core.parse(bytes),hash=await core.digest(bytes);if(data.format==='gal-predecessor-live-generation'){
+async function parse(bytes){check(bytes.byteLength>0,'持續聊天檔案大小不符');const data=core.parse(bytes),hash=await core.digest(bytes);if(data.format==='gal-predecessor-live-generation'){
  base(data,data.format);check(time(data.createdAt)&&(data.parentGenerationId===null&&data.parentTurnSha256===null||uuid(data.parentGenerationId)&&sha(data.parentTurnSha256)&&data.parentGenerationId!==data.generationId),'世代接續欄位不符');return {data,hash,kind:'generation',blob:new Blob([bytes],{type:'application/json'})}
  }
  if(data.format==='gal-predecessor-live-classification-supplement'){
@@ -21,7 +21,7 @@ async function parse(bytes){check(bytes.byteLength>0&&bytes.byteLength<=MAX,'持
  if(Object.hasOwn(r,'classification'))validateClassification(r.classification);
  if(r.historicalPosition!=null){const h=r.historicalPosition;check(h&&typeof h==='object'&&Object.keys(h).length===3&&typeof h.reason==='string'&&h.reason.trim()&&h.reason.length<=512&&(h.beforeTurnSha256===null||sha(h.beforeTurnSha256))&&(h.afterTurnSha256===null||sha(h.afterTurnSha256))&&(h.beforeTurnSha256!==null||h.afterTurnSha256!==null)&&h.beforeTurnSha256!==h.afterTurnSha256,'歷史補存位置格式不符')}
  const seen=new Set();check(r.attachments.length<=100,'附件數量不符');for(const a of r.attachments){check(a&&['user','assistant'].includes(a.role)&&Number.isSafeInteger(a.ordinal)&&a.ordinal>=0&&a.ordinal<100&&!seen.has(a.role+':'+a.ordinal),'附件序號不符');seen.add(a.role+':'+a.ordinal);
-  if(a.status==='saved'){const doc=isDocument(a);check(sha(a.sha256)&&Number.isSafeInteger(a.bytes)&&a.bytes>0&&a.bytes<=(doc?MAX_DOCUMENT:MAX_IMAGE)&&(doc?documentName(a.fileName)&&documentMime(a.mimeType):imageMimes.includes(a.mimeType)&&!Object.hasOwn(a,'fileName')),'附件參照不符')}
+  if(a.status==='saved'){const doc=isDocument(a);check(sha(a.sha256)&&Number.isSafeInteger(a.bytes)&&a.bytes>0&&(doc?documentName(a.fileName)&&documentMime(a.mimeType):imageMimes.includes(a.mimeType)&&!Object.hasOwn(a,'fileName')),'附件參照不符')}
   else check(a.status==='pending'&&typeof a.reason==='string'&&a.reason.length>0&&a.reason.length<=1024&&(!Object.hasOwn(a,'fileName')||documentName(a.fileName))&&(!Object.hasOwn(a,'mimeType')||imageMimes.includes(a.mimeType)||documentMime(a.mimeType)),'待補附件參照不符');
  }
  for(const role of ['user','assistant']){const ord=r.attachments.filter(a=>a.role===role).map(a=>a.ordinal).sort((a,b)=>a-b);check(ord.every((x,i)=>x===i),'附件序號缺漏')}
@@ -45,7 +45,7 @@ async function add(lease,personId,files){check(typeof personId==='string'&&perso
 function imageType(a){const at=(...xs)=>xs.every((x,i)=>a[i]===x);if(a.length>=8&&at(137,80,78,71,13,10,26,10))return 'image/png';if(a.length>=3&&at(255,216,255))return 'image/jpeg';if(a.length>=6&&at(71,73,70,56)&&(a[4]===55||a[4]===57)&&a[5]===97)return 'image/gif';if(a.length>=12&&at(82,73,70,70)&&[87,69,66,80].every((x,i)=>a[i+8]===x))return 'image/webp';return null}
 function references(entries){return attachmentRefs(entries,false)}
 async function addImages(lease,personId,files){
- const entries=await read(lease,personId),refs=references(entries),incoming=new Map();for(const a of files){check(a.byteLength>0&&a.byteLength<=8*1024*1024,'圖片大小不符');const digest=await core.digest(a),ref=refs.get(digest),mime=imageType(a);check(ref&&ref.bytes===a.byteLength&&ref.mimeType===mime,'圖片不是此人物已保存回合的精確附件');incoming.set(digest,{hash:'live-image:'+digest,liveImage:true,imageSha256:digest,mimeType:mime,blob:new Blob([a],{type:mime})})}
+ const entries=await read(lease,personId),refs=references(entries),incoming=new Map();for(const a of files){check(a.byteLength>0,'圖片大小不符');const digest=await core.digest(a),ref=refs.get(digest),mime=imageType(a);check(ref&&ref.bytes===a.byteLength&&ref.mimeType===mime,'圖片不是此人物已保存回合的精確附件');incoming.set(digest,{hash:'live-image:'+digest,liveImage:true,imageSha256:digest,mimeType:mime,blob:new Blob([a],{type:mime})})}
  lease.guard();const reads=[...incoming.values()].map(x=>({store:'raw',type:'get',key:x.hash}));if(!reads.length)return 0;
  const result=await lease.atomicUpdate('predecessor-raw',reads,old=>{const writes=[];let i=0;for(const r of incoming.values()){const prior=old[i++];if(prior){check(prior.liveImage===true&&prior.imageSha256===r.imageSha256&&prior.mimeType===r.mimeType&&prior.blob.size===r.blob.size,'圖片鍵衝突');continue}writes.push({store:'raw',type:'add',value:r})}return {writes,result:writes.length}});lease.guard();await readImages(lease,entries);return result.result
 }
