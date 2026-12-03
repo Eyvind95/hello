@@ -46,9 +46,13 @@ async function editReadingOrder(lease,p,id,hash,position,note){
 async function savedEntries(rows,guard){const out=[];for(const r of rows.filter(r=>r.liveRecord===true)){check(r.blob instanceof Blob,'本機持續聊天原件缺失');const e=await live.parse(new Uint8Array(await r.blob.arrayBuffer()));guard();check(r.hash===e.hash&&r.liveKind===e.kind&&r.predecessorId===e.data.predecessorId&&r.generationId===e.data.generationId,'本機持續聊天索引不符');out.push({...e,personId:r.personId})}return out}
 function matchChat(g,c){const id=g.data.reportedChatId;if(id==null||id==='')return null;check(typeof id==='string','自記錄聊天 ID 不符');const privateBinding=c.heart.bindings.find(b=>b.chatId===id);if(privateBinding)return {personId:privateBinding.slot,scope:'heart'};const entries=c.manifest.entries.filter(e=>e.chatId===id);if(!entries.length)return null;const first=entries[0];check(entries.every(e=>e.personId===first.personId&&e.kind===first.kind),'聊天來源身分衝突');return {personId:first.personId,scope:first.kind==='tea'?'tea':first.kind==='supplement'?'supplement':'original'}}
 function setUnique(map,key,value,message){if(value==null)return;check(!map.has(key)||map.get(key)===value,message);map.set(key,value)}
-function effectiveCycle(route,sequence){let id=route?.cycleId||null;for(const b of route?.cycleRanges||[]){if(b.from>sequence)break;id=b.cycleId}return id}
+function effectiveScope(route,sequence){return route?.teaFrom!==undefined&&sequence>=route.teaFrom?'tea':route?.scope||null}
+function scopeTurns(p,id,scope){const route=p.routes.get(id);return (p.chain.turns.get(id)||[]).filter(e=>!scope||effectiveScope(route,e.data.sequence)===scope)}
+function scopeMatches(p,id,scope){const ts=p.chain.turns.get(id)||[];return !scope|| (ts.length?scopeTurns(p,id,scope).length>0:effectiveScope(p.routes.get(id),1)===scope)}
+function validTeaFrom(r,chain){return r.teaFrom===undefined||['original','supplement'].includes(r.scope)&&!isHeart(r.personId)&&Number.isSafeInteger(r.teaFrom)&&r.teaFrom>=1&&r.teaFrom<=(chain.turns.get(r.generationId)?.length||0)+1}
+function effectiveCycle(route,sequence){if(!['original','supplement'].includes(effectiveScope(route,sequence)))return null;let id=route?.cycleId||null;for(const b of route?.cycleRanges||[]){if(b.from>sequence)break;id=b.cycleId}return id}
 function validRanges(r,chain){return r.cycleRanges===undefined||Array.isArray(r.cycleRanges)&&r.cycleRanges.every((b,i)=>b&&Number.isSafeInteger(b.from)&&b.from>=1&&b.from<=(chain.turns.get(r.generationId)?.length||0)+1&&(i===0||b.from>r.cycleRanges[i-1].from)&&(b.cycleId===null||typeof b.cycleId==='string'&&b.cycleId.length>0))&&['original','supplement'].includes(r.scope)}
-function knownRoutes(rows,chain,c){const out=new Map();for(const r of rows.filter(r=>r.liveRoute===true)){const v=r.route,g=chain.generations.get(v?.generationId);check(g&&r.hash===routeKey(v.generationId)&&v.predecessorId===g.data.predecessorId&&c.manifest.people.some(p=>p.id===v.personId)&&scopes.includes(v.scope)&&(isHeart(v.personId)===(v.scope==='heart'))&&(v.scope==='heart'?v.cycleId===null:(v.cycleId===null||typeof v.cycleId==='string')),'本機世代分類不符');check(validRanges(v,chain),'本機輪迴分段不符');check(!out.has(v.generationId),'世代分類重複');out.set(v.generationId,v)}return out}
+function knownRoutes(rows,chain,c){const out=new Map();for(const r of rows.filter(r=>r.liveRoute===true)){const v=r.route,g=chain.generations.get(v?.generationId);check(g&&r.hash===routeKey(v.generationId)&&v.predecessorId===g.data.predecessorId&&c.manifest.people.some(p=>p.id===v.personId)&&scopes.includes(v.scope)&&(isHeart(v.personId)===(v.scope==='heart'))&&(v.scope==='heart'?v.cycleId===null:(v.cycleId===null||typeof v.cycleId==='string')),'本機世代分類不符');check(validRanges(v,chain),'本機輪迴分段不符');check(validTeaFrom(v,chain),'本機退休茶話會分界不符');check(!out.has(v.generationId),'世代分類重複');out.set(v.generationId,v)}return out}
 function routePlan({chain,c,existing,routes,choices={},cycleIds=new Set()}){
  const owners=new Map(),out=new Map(),unresolved=[],byIdentity=new Map(),lockedScopes=new Set(),recordOwners=new Map(),successorEligible=new Set();
  for(const e of existing){check(c.manifest.people.some(p=>p.id===e.personId),'既有持續聊天人物已不存在');setUnique(recordOwners,e.data.generationId,e.personId,'既有世代原件人物衝突')}
@@ -68,7 +72,8 @@ function routePlan({chain,c,existing,routes,choices={},cycleIds=new Set()}){
   if(successor){check(eligible&&personId!==parent.personId&&c.manifest.people.some(p=>p.id===personId&&p.role==='junior'),'獨立接棒必須對應不同的後輩館位');}
   else check(!personId||!basePerson||personId===basePerson,'未核定接棒的人物身分衝突');
   check(!match||!personId||match.personId===personId,'世代人物與聊天來源衝突');check(!old||!match||old.scope===match.scope,'已保存世代與原始聊天分類衝突');
-  const inherited=parent&&(!d.reportedChatId||d.reportedChatId===chain.generations.get(d.parentGenerationId)?.data.reportedChatId)?parent.scope:null;
+  const inheritedBase=parent&&(!d.reportedChatId||d.reportedChatId===chain.generations.get(d.parentGenerationId)?.data.reportedChatId)?parent.scope:null;
+  const anchorSequence=(chain.turns.get(d.parentGenerationId)||[]).find(e=>e.hash===d.parentTurnSha256)?.data.sequence||1,retiredParent=!!(!old&&!successor&&inheritedBase&&parent.teaFrom!==undefined&&effectiveScope(parent,anchorSequence)==='tea'),inherited=retiredParent?'tea':inheritedBase;
   const fixed=old?.scope||match?.scope||(isHeart(personId)?'heart':null);if(fixed)lockedScopes.add(id);
   if(choice.scope){check(scopes.includes(choice.scope),'未知聊天分類');check(!fixed||choice.scope===fixed,'不得改寫已核定聊天分類')}
   const scope=fixed||choice.scope||inherited||null,cycleId=old?old.cycleId:(['tea','heart'].includes(scope)?null:(Object.hasOwn(choice,'cycleId')?choice.cycleId:((inherited&&!successor&&scope!=='tea')?effectiveCycle(parent,(chain.turns.get(d.parentGenerationId)||[]).find(e=>e.hash===d.parentTurnSha256)?.data.sequence||1):null))||null);
@@ -76,7 +81,9 @@ function routePlan({chain,c,existing,routes,choices={},cycleIds=new Set()}){
   check(scope!=='heart'||isHeart(personId),'聊心裡必須使用獨立館位');check(!isHeart(personId)||scope==='heart','聊心裡不可混入前輩館');check(!['tea','heart'].includes(scope)||cycleId===null&&!choice.cycleId,'茶話會及聊心裡不能綁定為輪迴正史');
   check(!successor||['original','supplement'].includes(scope),'接棒後輩不可綁定茶話會或聊心裡');
   const needsSuccessor=eligible&&!old&&!recordPerson&&!choice.inheritPerson&&!successor;
-  const r={generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,cycleId,...(successor?{successor:true}:{}),...(old?.cycleRanges?{cycleRanges:old.cycleRanges}:{})};out.set(id,r);
+  check(!old||choice.teaFrom===undefined||choice.teaFrom===old.teaFrom,'已保存世代請使用退休分段設定');
+  const teaFrom=old?old.teaFrom:(retiredParent&&['original','supplement'].includes(scope)?1:choice.teaFrom);
+  const r={generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,cycleId,...(successor?{successor:true}:{}),...(old?.cycleRanges?{cycleRanges:old.cycleRanges}:{}),...(teaFrom!==undefined?{teaFrom}:{})};check(validTeaFrom(r,chain),'退休茶話會起始保存序號不符');out.set(id,r);
   if(personId&&scope&&d.reportedChatId){const prev=knownChats.get(d.reportedChatId);check(!prev||prev.personId===personId&&prev.scope===scope,'同一聊天不可混合分類');knownChats.set(d.reportedChatId,r)}
   if(!personId||!scope||needsSuccessor)unresolved.push({generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,createdAt:d.createdAt,needsSuccessor});
  }
@@ -109,6 +116,7 @@ async function plan(lease,incoming,choices={}){lease.guard();const [rows]=await 
  }
  if(newPeople.length)c=catalog([...rows,...newPeople]);
  const resolution=routePlan({chain,c,existing,routes:stored,choices,cycleIds});
+ for(const route of resolution.routes.values())if(route.teaFrom!==undefined)checkRetirementProjection(chain,cycles,route);
  const references=live.attachmentRefs([...byHash.values()]),docRefs=live.attachmentRefs([...byHash.values()],true);
  const imageRows=new Map();let skippedImages=0;for(const img of incoming.images){const a=references.get(img.hash),omitted=omittedRefs.get(img.hash);if(!a&&omitted&&omitted.bytes===img.bytes&&omitted.mimeType===img.mime){skippedImages++;continue}check(a&&a.bytes===img.bytes&&a.mimeType===img.mime,'圖片未對應已核對回合：'+img.hash);imageRows.set(img.hash,img)}
  const fileRows=new Map();let skippedDocuments=0;for(const doc of incoming.documents||[]){const a=docRefs.get(doc.hash),omitted=omittedDocuments.get(doc.hash);if(!a&&omitted&&omitted.bytes===doc.bytes){skippedDocuments++;continue}check(a&&a.bytes===doc.bytes,'文件未對應已核對回合：'+doc.hash);fileRows.set(doc.hash,doc)}
@@ -155,11 +163,13 @@ function projectionRows(entry,section,parts){
 const tagOf=e=>e.classificationSupplement?.classification||e.data.request.classification||null;
 function storySplit(e){const tag=tagOf(e);return tag&&!tag.story?{kind:'plain',parts:[]}:splitWhif(e.data.request.playerText)}
 function tagConflict(e,id){const tag=tagOf(e);return !!(tag?.cycleId&&tag.cycleId!==id)}
+function checkRetirementProjection(chain,cycles,route){const hashes=new Set((chain.turns.get(route.generationId)||[]).filter(e=>effectiveScope(route,e.data.sequence)==='tea').map(e=>e.hash));for(const c of cycles){check(!Object.keys(c.liveProjection||{}).some(h=>hashes.has(h))&&!projectionKeys.filter(k=>k!=='easterEggs').some(k=>Array.isArray(c[k])&&c[k].some(row=>hashes.has(row?.sourceLiveSha256)))&&![...hashes].some(h=>typeof c.easterEggs==='string'&&c.easterEggs.includes('【持續聊天彩蛋討論｜'+h+'】')),'退休後已有輪迴收錄，請先保全與人工校正；不會自動刪除正史')}}
 function entriesFor(p,cycleId){const out=[];for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId))if(effectiveCycle(route,e.data.sequence)===cycleId)out.push({...e,route,personName:p.c.manifest.people.find(x=>x.id===route.personId)?.name||route.personId})}return out}
 function projectionPlan(p,{cycleIds=null,manual=null}={}){
  const ids=cycleIds?new Set(cycleIds):null,changes=[],issues=[],stats={storyAdded:0,pilotAdded:0,manualAdded:0,reclassified:0,overlap:0,already:0,plain:0,ambiguous:0,unbound:0};
+ if(manual){for(const [id,ts] of p.chain.turns)if(ts.some(e=>e.hash===manual.hash&&['tea','heart'].includes(effectiveScope(p.routes.get(id),e.data.sequence))))throw Error('茶話會及聊心裡不可加入輪迴分頁')}
  const owners=new Map();for(const r of p.cycles)for(const [h,v] of Object.entries(r.liveProjection||{})){check(!owners.has(h),'持續聊天投影來源跨輪迴重複');owners.set(h,r.id)}
- for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId)){const id=effectiveCycle(route,e.data.sequence);if(!id||!p.cycles.some(r=>r.id===id)){if(tagOf(e)?.category!=='archive-only'&&(tagOf(e)&&tagOf(e).category!=='unclassified'||storySplit(e).kind!=='plain'))stats.unbound++;continue}if(owners.has(e.hash)&&owners.get(e.hash)!==id)throw Error('已收錄回合與輪迴分段衝突：'+e.hash)}}
+ for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId)){if(!['original','supplement'].includes(effectiveScope(route,e.data.sequence)))continue;const id=effectiveCycle(route,e.data.sequence);if(!id||!p.cycles.some(r=>r.id===id)){if(tagOf(e)?.category!=='archive-only'&&(tagOf(e)&&tagOf(e).category!=='unclassified'||storySplit(e).kind!=='plain'))stats.unbound++;continue}if(owners.has(e.hash)&&owners.get(e.hash)!==id)throw Error('已收錄回合與輪迴分段衝突：'+e.hash)}}
  for(const old of p.cycles){if(ids&&!ids.has(old.id))continue;
   const next=structuredClone(old),ledger=structuredClone(old.liveProjection||{}),original=old.messages||[],turns=entriesFor(p,old.id),reports=[];
   // Existing messages are never reordered or overwritten. A matching prior pair
@@ -304,15 +314,24 @@ async function setCycleFrom(lease,generationId,from,cycleId){
  return lease.withLiveProjection(async h=>{
   const p=await read(h),old=p.stored.get(generationId);check(old&&['original','supplement'].includes(old.scope),'只允許已保存的原始／補充世代');
   check(Number.isSafeInteger(from)&&from>=1&&from<=(p.chain.turns.get(generationId)?.length||0)+1,'起始保存序號不符');
-  check(cycleId===null||p.cycles.some(c=>c.id===cycleId),'輪迴不存在');
+  check(cycleId===null||p.cycles.some(c=>c.id===cycleId),'輪迴不存在');check(cycleId===null||old.teaFrom===undefined||from<old.teaFrom,'退休後茶話會不可綁定輪迴');
   const ranges=[...(old.cycleRanges||[]).filter(x=>x.from<from),{from,cycleId}],route={...old,cycleRanges:ranges};
   for(const e of p.chain.turns.get(generationId)||[])for(const c of p.cycles)if(c.liveProjection?.[e.hash])check(effectiveCycle(route,e.data.sequence)===c.id,'已收錄回合不能直接改綁，請先保全與人工校正');
   await h.atomicUpdate(zone,[rowRead],([rows])=>{check(eq(metadata(rows),p.snapshot),'館藏已變更');return {writes:[{store:'raw',type:'put',value:{hash:routeKey(generationId),liveRoute:true,route}}],result:true}});
   const fresh=await read(h);check(eq(fresh.stored.get(generationId),route),'輪迴分段回讀不符');return fresh
  })
 }
+async function setTeaFrom(lease,generationId,from){
+ check(lease.withLiveProjection,'瀏覽器未提供安全投影鎖');
+ return lease.withLiveProjection(async h=>{
+  const p=await read(h),old=p.stored.get(generationId);check(old&&['original','supplement'].includes(old.scope),'只允許已保存的原始／補充世代設定退休分界');
+  const route={...old,teaFrom:from};check(validTeaFrom(route,p.chain),'退休茶話會起始保存序號不符');checkRetirementProjection(p.chain,p.cycles,route);
+  await h.atomicUpdate(zone,[rowRead],([rows])=>{check(eq(metadata(rows),p.snapshot),'館藏已變更');return {writes:[{store:'raw',type:'put',value:{hash:routeKey(generationId),liveRoute:true,route}}],result:true}});
+  const fresh=await read(h);check(eq(fresh.stored.get(generationId),route),'退休茶話會分界回讀不符');return fresh
+ })
+}
 async function cycleEvidence(lease,cycleId){lease.guard();const [keys]=await lease.execute(zone,[{store:'raw',type:'keys'}]);lease.guard();const routeKeys=keys.filter(k=>typeof k==='string'&&k.startsWith('live-route:'));if(!routeKeys.length)return [];const routes=await lease.execute(zone,routeKeys.map(key=>({store:'raw',type:'get',key})));lease.guard();if(!routes.some(r=>r?.liveRoute===true&&(r.route?.cycleId===cycleId||r.route?.cycleRanges?.some(b=>b.cycleId===cycleId))))return [];
  const p=await read(lease),out=[];for(const g of p.ordered){const r=p.routes.get(g.data.generationId);if(!r||!['original','supplement'].includes(r.scope))continue;for(const e of readingView(p,r.generationId))if(effectiveCycle(r,e.data.sequence)===cycleId)out.push({...e,route:{...r,cycleId},personName:p.c.manifest.people.find(x=>x.id===r.personId)?.name||r.personId})}return out
 }
-return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,orderKey,readingView,editReadingOrder,cycleEvidence,hasWhif,splitWhif,storySplit,tagOf,effectiveCycle,projectionPlan,applyProjection,setCycleFrom});
+return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,orderKey,readingView,editReadingOrder,cycleEvidence,hasWhif,splitWhif,storySplit,tagOf,effectiveScope,scopeTurns,scopeMatches,effectiveCycle,projectionPlan,applyProjection,setCycleFrom,setTeaFrom});
 });
