@@ -634,7 +634,7 @@ function archiveNativeTimeReadback(expected,actual){
 }
 const archiveExtraDrafts=new Map();
 function renderArchiveExtras(r,key){
- const reviews=key==='gptEvaluations',title=reviews?'GPT 評語與總結':'角色關係圖鑑',draftKey=r.world+'::'+r.id+'::'+key;
+ const reviews=key==='gptEvaluations',title=reviews?'總結':'角色關係圖鑑',draftKey=r.world+'::'+r.id+'::'+key;
  const rows=archiveVisibleExtras(r,key),managers=cycleManagerNames(r),draft=archiveExtraDrafts.get(draftKey)||(reviews&&managers.length===1?{author:managers[0]}:{});
  const fields=reviews?[['author','負責 GPT／前輩名稱',false],['review','評語',true],['summary','總結',true]]:
  [['from','角色 A',false],['to','角色 B',false],['relation','關係（例如：合作、伴侶、敵對）',false],['phase','劇情階段／時間（選填）',false],['description','關係說明／變化',true],['evidence','正史依據（事件、時間等，選填）',true]];
@@ -648,7 +648,7 @@ function renderArchiveExtras(r,key){
  <div class="archive-extra-cards">${rows.map((x,i)=>`<article class="archive-extra-card"><div class="sectionhead"><strong>#${i+1} ${safe(reviews?x.author:(x.from+' — '+x.to))}</strong><div class="actions"><button class="btn small" type="button" data-extra-edit="${safe(x.id)}">編輯</button><button class="btn small danger" type="button" data-extra-delete="${safe(x.id)}">刪除</button></div></div>
  ${fields.slice(reviews?1:2).filter(([k])=>x[k]).map(([k,label])=>`<div class="archive-extra-label">${safe(label)}</div><div class="archive-extra-text">${safe(x[k])}</div>`).join('')}
  ${!reviews&&x.sourceId?`<div class="topsp">${sources.some(y=>y.id===x.sourceId)?`<button type="button" class="btn small" data-extra-source="${safe(x.sourceId)}">查看正史原文</button>`:'<span class="note">舊來源目前不存在，原 ID 已保留。</span>'}</div>`:''}</article>`).join('')||'<p class="note">目前尚未填寫。</p>'}</div>
- <form id="archiveExtraForm" class="archive-extra-card topsp"><h3>${draft.id?'編輯':'新增'}${reviews?'評語與總結':'角色關係'}</h3>
+ <form id="archiveExtraForm" class="archive-extra-card topsp"><h3>${draft.id?'編輯':'新增'}${reviews?'總結':'角色關係'}</h3>
  <datalist id="archiveExtraOptions">${list.map(n=>`<option value="${safe(n)}"></option>`).join('')}</datalist>
  ${fields.map(([k,label,multi])=>`<label for="archiveExtra_${k}">${safe(label)}</label>${multi?`<textarea id="archiveExtra_${k}" ${reviews?'class="tall"':''}>${safe(draft[k]||'')}</textarea>`:`<input id="archiveExtra_${k}" maxlength="180" value="${safe(draft[k]||'')}" ${['author','from','to'].includes(k)?'list="archiveExtraOptions" required':''} ${k==='relation'?'required':''}>`}`).join('')}
  ${reviews?'':`<label for="archiveExtraSource">連結目前輪迴的正史訊息或已接事件（選填）</label><select id="archiveExtraSource">${sourceOptions}</select>`}
