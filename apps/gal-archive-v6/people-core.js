@@ -33,15 +33,34 @@ async function verify(bytes,m,heart,personId,hash,scanner){
 }
 // Display names are account-local metadata, never a rewrite of the source inventory.
 const nameKey=id=>'person-display-name:'+id;
+const localPersonKey=id=>'person-local:'+id;
+const validLocalId=id=>typeof id==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(id)&&!['constructor','prototype','__proto__'].includes(id);
+const validName=n=>typeof n==='string'&&n.trim()===n&&n.length>0&&n.length<=120&&!/[\u0000-\u001f\u007f]/u.test(n);
+function localPeople(m,rows,heart){
+ const all=[...m.people],ids=new Set(all.map(p=>p.id)),reserved=new Set(heart?.bindings?.flatMap(b=>[b.slot,b.label,b.chatId])||[]);
+ for(const r of rows.filter(r=>r.localPerson===true)){
+  const p=r.person;
+  check(p&&validLocalId(p.id)&&validName(p.name)&&['junior','predecessor'].includes(p.role)&&r.hash===localPersonKey(p.id)&&!ids.has(p.id)&&!reserved.has(p.id)&&!reserved.has(p.name)&&typeof r.createdAt==='string'&&Number.isFinite(Date.parse(r.createdAt)),'本機新增人物身分衝突或格式不符');
+  ids.add(p.id);all.push({...p,local:true})
+ }
+ return all
+}
 function displayPeople(m,rows,heart){
- const byId=new Map(m.people.map(p=>[p.id,p])),records=new Map();
+ const all=localPeople(m,rows,heart),byId=new Map(all.map(p=>[p.id,p])),records=new Map();
  for(const r of rows.filter(r=>r.personDisplayName===true)){
   check(byId.has(r.personId)&&r.hash===nameKey(r.personId)&&!records.has(r.personId)&&Array.isArray(r.names)&&r.names.length>0&&r.names.every(n=>str(n)&&n===n.trim()&&n.length<=120)&&new Set(r.names).size===r.names.length,'人物名稱歷史不符');
   records.set(r.personId,r.names);
  }
- const out=m.people.map(p=>{const history=records.get(p.id)||[];return {...p,originalName:p.name,name:history.at(-1)||p.name,historicalNames:[...new Set([p.name,...history])]}});
- for(const p of out){if(!records.has(p.id))continue;for(const n of p.historicalNames){check(!out.some(x=>x.id!==p.id&&(x.id===n||x.historicalNames.includes(n)))&&!heart?.bindings?.some(b=>b.slot===n||b.label===n),'人物名稱與其他館位衝突：'+n);}}
+ const out=all.map(p=>{const history=records.get(p.id)||[];return {...p,originalName:p.name,name:history.at(-1)||p.name,historicalNames:[...new Set([p.name,...history])]}});
+ for(const p of out){if(!records.has(p.id)&&!p.local)continue;for(const n of p.historicalNames){check(!out.some(x=>x.id!==p.id&&(x.id===n||x.historicalNames.includes(n)))&&!heart?.bindings?.some(b=>b.slot===n||b.label===n),'人物名稱與其他館位衝突：'+n);}}
  return out;
+}
+function newPersonRecord(m,rows,heart,id,name,role='junior',createdAt=new Date().toISOString()){
+ check(validLocalId(id)&&validName(name)&&['junior','predecessor'].includes(role),'新人 ID 或名稱格式不符');
+ const existing=displayPeople(m,rows,heart),reserved=heart.bindings.flatMap(b=>[b.slot,b.label,b.chatId]);
+ check(!reserved.includes(id)&&!reserved.includes(name)&&!existing.some(p=>p.id===id||p.id===name||p.historicalNames.includes(name)||p.historicalNames.includes(id)),'新人 ID 或名稱已存在；請勿合併不同人物');
+ const record={hash:localPersonKey(id),localPerson:true,person:{id,name,role},createdAt};
+ check(!rows.some(r=>r.hash===record.hash),'新人館位索引已存在');displayPeople(m,[...rows,record],heart);return record
 }
 function renamePlan(rows,id,newName,expectedName){
  const catalog=rows.find(r=>r.hash==='personal-catalog-v1'&&r.personalCatalog===true);check(catalog,'請先載入私人來源清冊');const m=validate(catalog.manifest,catalog.heart);
@@ -54,5 +73,5 @@ function renamePlan(rows,id,newName,expectedName){
  return {writes:[{store:'raw',type:old?'put':'add',value:record}],result:next}
 }
 async function rename(lease,id,newName,expectedName){lease.guard();const r=await lease.atomicUpdate('predecessor-raw',[{store:'raw',type:'all'}],([rows])=>renamePlan(rows,id,newName,expectedName));lease.guard();return r.result}
-return Object.freeze({FORMAT,MAX,validate,verify,nameKey,displayPeople,renamePlan,rename});
+return Object.freeze({FORMAT,MAX,validate,verify,nameKey,displayPeople,localPersonKey,newPersonRecord,renamePlan,rename});
 });
