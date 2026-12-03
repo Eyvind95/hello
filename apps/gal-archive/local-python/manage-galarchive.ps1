@@ -40,15 +40,15 @@ function WriteJson([string]$path,$value){
  $temp=$path+'.'+[Guid]::NewGuid().ToString('N')+'.tmp'
  try{
   [IO.File]::WriteAllText($temp,($value|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))
-  if([IO.File]::Exists($path)){[IO.File]::Replace($temp,$path,$null)}else{[IO.File]::Move($temp,$path)}
+  if([IO.File]::Exists($path)){[IO.File]::Replace($temp,$path,[NullString]::Value)}else{[IO.File]::Move($temp,$path)}
  }finally{if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Force}}
 }
-function ReadConfig{
+function ReadConfig([switch]$SkipReleaseCheck){
  Require (Test-Path -LiteralPath $configPath -PathType Leaf) 'Manager is not installed. Run -Action Install.'
  $c=Get-Content -LiteralPath $configPath -Raw|ConvertFrom-Json
  Require ($c.schema -eq 1 -and $c.version -match '^[0-9]{3}$' -and $c.gitBlob -match '^[0-9a-f]{40}$') 'Invalid manager configuration.'
  Require ($c.root -and (Test-Path -LiteralPath $c.root -PathType Container) -and $c.tunnelId -and $c.secret) 'Missing archive root or tunnel configuration.'
- $null=ResolveRelease $c.version $c.gitBlob
+ if(-not $SkipReleaseCheck){$null=ResolveRelease $c.version $c.gitBlob}
  return $c
 }
 function Ports{
@@ -228,7 +228,7 @@ function Run{
     State 'running-local-verified' $c.version $attempt 'Actual MCP version and local tunnel listener verified; remote connection not proven.'
     while(-not $py.HasExited -and -not $tunnel.HasExited -and -not (Test-Path -LiteralPath $stopPath)){Start-Sleep -Seconds 1}
    }catch{State 'retrying' $c.version $attempt 'Local startup/child exit failed; details suppressed to protect credentials.'}
-   finally{EndChild $tunnel;EndChild $py}
+   finally{try{EndChild $tunnel}finally{EndChild $py}}
    if(Test-Path -LiteralPath $stopPath){break}
    if($attempt -lt 4){State 'retrying' $c.version $attempt 'Retrying selected version only.';Start-Sleep -Seconds 5}
   }
@@ -253,7 +253,7 @@ try{
  'Status'{ShowStatus}
  'Stop'{if(Running){[IO.File]::WriteAllText($stopPath,'stop');for($i=0;$i -lt 25 -and (Running);$i++){Start-Sleep -Seconds 1};Require (-not (Running)) 'Stop requested but worker is still running. No unrelated process was killed.';ShowStatus}else{Write-Host 'Stable worker is not running. Unmanaged processes were not stopped.'}}
  'Run'{Run}
- 'SetVersion'{AssertIdle;$c=ReadConfig;$blob=$approved[$Version];if($ApprovedGitBlob){$blob=$ApprovedGitBlob};$server=ResolveRelease $Version $blob;SelfTestRelease $server;$c.version=$Version;$c.gitBlob=$blob;WriteJson $configPath $c;$null=ReadConfig;Write-Host ('Selected '+(ReleaseVersion $Version)+'. No process started.')}
+ 'SetVersion'{AssertIdle;$c=ReadConfig -SkipReleaseCheck;$blob=$approved[$Version];if($ApprovedGitBlob){$blob=$ApprovedGitBlob};$server=ResolveRelease $Version $blob;SelfTestRelease $server;$c.version=$Version;$c.gitBlob=$blob;WriteJson $configPath $c;$null=ReadConfig;Write-Host ('Selected '+(ReleaseVersion $Version)+'. No process started.')}
  'SelfTest'{
   Require (IsLegacy 'powershell.exe -File "C:\test\manage-galarchive-v005.ps1" -Action Run') 'Legacy match failed.'
   Require (-not (IsLegacy 'C:\test\manage-galarchive.ps1 -Action Run')) 'Stable match failed.'

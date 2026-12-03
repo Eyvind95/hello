@@ -15,5 +15,15 @@ jobs:
           $tokens = $null; $errors = $null
           $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $p).Path,[ref]$tokens,[ref]$errors)
           if ($errors.Count) { $errors | Format-List; throw 'Parse errors' }
+          # Use exact repository bytes: Windows checkout may translate LF to CRLF.
+          foreach ($v in @('007','008')) {
+            $f = "apps/gal-archive/local-python/galarchive_mcp_v$v.py"
+            $obj = (git rev-parse "HEAD:$f").Trim()
+            Write-Host "Repository blob $v : $obj"
+            Write-Host "Checkout raw blob: $(git hash-object --no-filters $f)"
+            cmd.exe /d /c "git cat-file blob $obj > $f"
+            if ($LASTEXITCODE -ne 0) { throw 'Git exact-byte extraction failed' }
+            if ((git hash-object --no-filters $f).Trim() -ne $obj) { throw 'Raw extraction mismatch' }
+          }
           & $p -Action SelfTest -NoPause
           if ($LASTEXITCODE -ne 0) { throw 'SelfTest failed' }
