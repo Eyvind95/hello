@@ -7,11 +7,12 @@ const list=(x,label)=>{assert(x===undefined||Array.isArray(x),label+'不是陣�
 const part=x=>{let s=String(x??'').replace(/[<>:"/\\|?*\u0000-\u001f]/gu,'_').replace(/[. ]+$/u,'').trim().slice(0,32);if(!s||/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(s))s='資料_'+s;return s};
 const utf=s=>new TextEncoder().encode(s);
 function block(m,i,kind){
- const who=kind==='event'?'事件｜'+text(m.status):m.role==='me'?'我（玩家）':m.role==='ai'?(kind==='story'?'Gal AI':text(m.manager)||'未指定副駕駛'):'未確認身分 '+String(m.role??'');
+ const who=kind==='event'?'事件｜'+text(m.status):m.role==='me'?'我（玩家）':m.role==='ai'?(kind==='story'?'Gal AI':text(m.manager)||text(m.author)||'未指定副駕駛'):'未確認身分 '+String(m.role??'');
  let s='【原始 '+kind+' #'+(i+1)+'｜'+who+'｜ID '+String(m.id??'未記錄')+'】\n';
  for(const k of ['sourceMessageId','sourceEventId','sourcePartIndex','messageOrder','sourceCreatedAt','gameTime','nativeGameTime','storyPlacement','autoContinue'])if(m[k]!==undefined)s+=k+'：'+JSON.stringify(m[k])+'\n';
  s+=text(m.title)?'標題：'+m.title+'\n':'';
- s+=text(m.text);
+ s+=kind==='gptEvaluations'?(text(m.text)||text(m.summary)||text(m.review)):text(m.text);
+ if(kind==='gptEvaluations'&&text(m.review)&&m.review!==m.text&&m.review!==m.summary)s+='\n【舊評語原文（歷史保留）】\n'+m.review;
  if(m.predecessorSource)s+='\n【考古來源】'+JSON.stringify(m.predecessorSource);
  if(m.sourceLiveSha256)s+='\n【持續聊天來源】'+JSON.stringify({sha256:m.sourceLiveSha256,sequence:m.sourceLiveSequence,classification:m.sourceLiveClassification});
  if(m.rejectedEvidence)s+='\n【非正史拒絕證據】'+JSON.stringify(m.rejectedEvidence);
@@ -25,7 +26,7 @@ function cycleReadingName(w,name,title,hero){
  const cycle=m?'第'+m[1].padStart(2,'0')+'輪迴':part(title);
  return shortWorld(w,name)+'｜'+cycle+(hero?'・'+part(hero):'');
 }
-const VOLUME_LABELS={'02・完整劇情原始對話':'完整劇情','03・副駕駛聊天':'副駕駛聊天','06・事件簿':'事件簿','02b・已證明定位的劇情閱讀順序':'含事件閱讀版','07a・10題':'10題','08a・賭場':'賭場','08b・現實聊天':'現實聊天','文字與評語':'文字與評語'};
+const VOLUME_LABELS={'02・完整劇情原始對話':'完整劇情','03・副駕駛聊天':'副駕駛聊天','06・事件簿':'事件簿','02b・已證明定位的劇情閱讀順序':'含事件閱讀版','07a・10題':'10題','05・總結':'總結','08a・賭場':'賭場','08b・現實聊天':'現實聊天','文字與評語':'文字與評語'};
 function writeVolumes(add,dir,label,items,heading,prefix,limit=32000){
  const addVolume=(suffix,bytes)=>add(dir+'/'+label+'/'+prefix+'｜'+VOLUME_LABELS[label]+'｜'+suffix,bytes,true);
  let buffer='',first=1,volume=1;
@@ -61,8 +62,9 @@ function plan(cycles,worlds){
   writeVolumes(add,dir,'02b・已證明定位的劇情閱讀順序',tl.out,head+'｜只按明確 storyPlacement 插入已接事件；未定位事件見索引，不推測時間或位置',prefix);
   writeVolumes(add,dir,'03・副駕駛聊天',pilot.map((m,i)=>block(m,i,'pilot')),head+'｜非 Gal AI 正史',prefix);
   writeVolumes(add,dir,'06・事件簿',[...events.map((m,i)=>block(m,i,'event')),...rejected.map((m,i)=>block(m,i,'rejectedEvents'))],head+'｜全部原生事件狀態及考古拒絕紀錄；拒絕討論不計為事件件數或正史',prefix);
+  const summaries=list(c.gptEvaluations,'總結').filter(m=>!m.deleted);writeVolumes(add,dir,'05・總結',summaries.map((m,i)=>block(m,i,'gptEvaluations')),head+'｜依保存順序；非 Gal AI 正史',prefix);
   for(const [k,label] of [['quizLogs','07a・10題'],['casinoLogs','08a・賭場'],['realChatLogs','08b・現實聊天']])writeVolumes(add,dir,label,list(c[k],label).map((m,i)=>block(m,i,k)),head+'｜非正史',prefix);
-  metadata.push({worldId:c.world,cycleId:c.id,title,hero:text(c.hero),path:dir,messages:msgs.length,events:events.length,pilot:pilot.length,casino:list(c.casinoLogs,'賭場').length,realChat:list(c.realChatLogs,'現實聊天').length,rejectedEvents:rejected.length,unplacedAcceptedEventIndexes:tl.unplaced});
+  metadata.push({worldId:c.world,cycleId:c.id,title,hero:text(c.hero),path:dir,messages:msgs.length,events:events.length,pilot:pilot.length,summary:summaries.length,casino:list(c.casinoLogs,'賭場').length,realChat:list(c.realChatLogs,'現實聊天').length,rejectedEvents:rejected.length,unplacedAcceptedEventIndexes:tl.unplaced});
  }
  add('00・閱讀索引.json',JSON.stringify({format:'gal-archive-reading-zip',version:1,canonical:false,cycles:metadata,notice:'僅閱讀副本，不含附件原始位元組或交接稿備份；請另存完整.gab。'},null,2)+'\n');
  return files;
