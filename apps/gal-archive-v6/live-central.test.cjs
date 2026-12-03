@@ -167,5 +167,6 @@ test('first-time live-only person registration is atomic, distinct, immutable an
  await people.rename(lease,g.predecessorId,'First Senior','First Junior');
  const plan=await core.plan(lease,await parse(next));a.equal(plan.unresolved.length,0);a.equal(plan.newPeople.length,0);a.equal(plan.routes.get(g.generationId).personId,g.predecessorId);
  a.deepEqual(await core.commit(lease,plan),{added:1,images:0,routes:0});a.deepEqual(await core.commit(lease,await core.plan(lease,incoming)),{added:0,images:0,routes:0});
- a.equal((await core.read(lease)).c.manifest.people.find(x=>x.id===g.predecessorId).name,'First Senior');a.equal(rows.get(key).person.name,'First Junior');a.deepEqual(rows.get('personal-catalog-v1'),old)
+ a.equal((await core.read(lease)).c.manifest.people.find(x=>x.id===g.predecessorId).name,'First Senior');a.equal(rows.get(key).person.name,'First Junior');a.deepEqual(rows.get('personal-catalog-v1'),old);
+ const alias=gen('First Senior'),unverified=await core.plan(lease,await parse(alias));a.equal(unverified.routes.get(alias.generationId).personId,null);a.equal(unverified.unresolved.length,1)
 });

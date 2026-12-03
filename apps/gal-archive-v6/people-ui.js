@@ -30,7 +30,10 @@ async function readLibrary(h){
 }
 async function saveCatalog(h,m,hb){
  c.validate(m,hb);assertActive(h);
- await h.atomicUpdate(zone,[{store:'raw',type:'get',key:catalogKey}],([old])=>{
+ await h.atomicUpdate(zone,[{store:'raw',type:'all'}],([rows])=>{
+  const old=rows.find(r=>r.hash===catalogKey);
+  // Validate local identities and rename history against any proposed source inventory before writing it.
+  c.displayPeople(m,rows,hb);
   if(old&&!old.personalCatalog)throw Error('清冊鍵衝突');
   // A newer catalogue cannot silently discard a previously approved source or change its identity.
   if(old){for(const e of old.manifest.entries){const next=m.entries.find(x=>x.sha256===e.sha256);if(!next||JSON.stringify(next)!==JSON.stringify(e))throw Error('新清冊移除或改變既有來源，請先保全並獨立核定');}for(const p of old.manifest.people){const next=m.people.find(x=>x.id===p.id);if(!next||JSON.stringify(next)!==JSON.stringify(p))throw Error('新清冊改變既有人物身分')}}
