@@ -43,9 +43,17 @@ function WriteJson([string]$path,$value){
   if([IO.File]::Exists($path)){[IO.File]::Replace($temp,$path,[NullString]::Value)}else{[IO.File]::Move($temp,$path)}
  }finally{if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Force}}
 }
+# Windows PowerShell 5.1 defaults to the ANSI code page for BOM-less files.
+# Use strict UTF-8, and never include raw JSON or credentials in parse errors.
+function ReadJson([string]$path){
+ try{
+  $json=[IO.File]::ReadAllText($path,[Text.UTF8Encoding]::new($false,$true))
+  return (ConvertFrom-Json -InputObject $json -ErrorAction Stop)
+ }catch{throw 'Local JSON settings cannot be decoded or parsed. Original file retained; no contents printed.'}
+}
 function ReadConfig([switch]$SkipReleaseCheck){
  Require (Test-Path -LiteralPath $configPath -PathType Leaf) 'Manager is not installed. Run -Action Install.'
- $c=Get-Content -LiteralPath $configPath -Raw|ConvertFrom-Json
+ $c=ReadJson $configPath
  Require ($c.schema -eq 1 -and $c.version -match '^[0-9]{3}$' -and $c.gitBlob -match '^[0-9a-f]{40}$') 'Invalid manager configuration.'
  Require ($c.root -and (Test-Path -LiteralPath $c.root -PathType Container) -and $c.tunnelId -and $c.secret) 'Missing archive root or tunnel configuration.'
  if(-not $SkipReleaseCheck){$null=ResolveRelease $c.version $c.gitBlob}
@@ -240,7 +248,7 @@ function ShowStatus{
  $c=ReadConfig
  Write-Host ('Selected version: '+(ReleaseVersion $c.version))
  $t=Task;if($t){Write-Host ('Scheduled task: '+$t.State)}else{Write-Warning 'Stable task missing.'}
- if(Test-Path -LiteralPath $statePath){$s=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json;Write-Host ('Last worker report: '+$s.status+' | '+(ReleaseVersion $s.version)+' | '+$s.at);Write-Host $s.detail}
+ if(Test-Path -LiteralPath $statePath){$s=ReadJson $statePath;Write-Host ('Last worker report: '+$s.status+' | '+(ReleaseVersion $s.version)+' | '+$s.at);Write-Host $s.detail}
  $ports=@(Ports)
  foreach($p in $ports){Write-Host ('Local port '+$p.LocalPort+' PID '+$p.OwningProcess)}
  if(-not (Running) -and $ports.Count){Write-Warning 'Unmanaged listener detected. Actual remote version is not established by this status.'}
@@ -262,9 +270,26 @@ try{
   $null=ResolveRelease '008' $approved['008']
   $null=ResolveRelease '007' $approved['007']
   $tmp=Join-Path ([IO.Path]::GetTempPath()) ('galarchive-manager-test-'+[Guid]::NewGuid()+'.json')
-  try{WriteJson $tmp @{version='008'};WriteJson $tmp @{version='007'};Require ((Get-Content -LiteralPath $tmp -Raw|ConvertFrom-Json).version -eq '007') 'Atomic config test failed.'}finally{Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue}
+  try{
+   $unicodeRoot='G:\'+[char]0x6211+[char]0x7684+[char]0x96F2+[char]0x7AEF+'\GalArchive-'+[char]0x5171+[char]0x4EAB+[char]0x4E2D+[char]0x8F49+[char]0x7AD9
+   WriteJson $tmp @{version='008';root=$unicodeRoot}
+   Require ((ReadJson $tmp).root -ceq $unicodeRoot) 'UTF-8 path roundtrip failed.'
+   WriteJson $tmp @{version='007';root=$unicodeRoot}
+   Require ((ReadJson $tmp).version -eq '007' -and (ReadJson $tmp).root -ceq $unicodeRoot) 'Atomic config test failed.'
+   [IO.File]::WriteAllText($tmp,'{"secret":"SYNTHETIC_SECRET", broken',[Text.UTF8Encoding]::new($false))
+   $caught=$false
+   try{$null=ReadJson $tmp}catch{$caught=$true;Require (-not $_.Exception.Message.Contains('SYNTHETIC_SECRET')) 'JSON parse leaked private content.'}
+   Require $caught 'Invalid JSON unexpectedly accepted.'
+  }finally{Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue}
   Write-Host 'Stable manager synthetic self-test PASS; no tasks or private archive changed.'
  }
  }
-}catch{Write-Host ('Manager stopped: '+$_.Exception.Message) -ForegroundColor Red;exit 1}
+}catch{
+ # Only show explicitly authored validation messages; unexpected exception text
+ # may include JSON, process arguments or credentials.
+ if($_.Exception -is [System.Management.Automation.RuntimeException] -and $_.Exception.Message -notmatch '[\r\n]' -and $_.Exception.Message.Length -le 300 -and $_.Exception.Message -match '^(?:Local JSON settings|Invalid |Missing |Selected |Manager is not installed|Existing |Archive folder|Select the existing|Tunnel |Synthetic |Save this file|Desktop |Stable |Ports |Other |Install scheduled|Stop requested|Another |No |MCP |Actual |Classification |Local MCP|Atomic |UTF-8 |Legacy |False |Version |Shortcut |JSON parse|Could not)'){
+  Write-Host ('Manager stopped: '+$_.Exception.Message) -ForegroundColor Red
+ }else{Write-Host 'Manager stopped: unexpected local error. Details withheld to protect private settings.' -ForegroundColor Red}
+ exit 1
+}
 finally{if(-not $NoPause -and $Action -ne 'Run'){Read-Host 'Press Enter to close'|Out-Null}}

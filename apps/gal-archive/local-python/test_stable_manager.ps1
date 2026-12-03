@@ -21,7 +21,8 @@ try{
  & (Join-Path $base '.venv\Scripts\python.exe') -m pip install 'mcp==1.30.0'
  Assert ($LASTEXITCODE -eq 0) 'MCP installation failed'
  $env:LOCALAPPDATA=Join-Path $base 'local'
- $env:GALARCHIVE_ROOT=Join-Path $base 'archive'
+ $unicodeName='GalArchive-'+[char]0x5171+[char]0x4EAB+[char]0x4E2D+[char]0x8F49+[char]0x7AD9
+ $env:GALARCHIVE_ROOT=Join-Path $base $unicodeName
  $null=New-Item -ItemType Directory -Path $env:GALARCHIVE_ROOT
  $env:CONTROL_PLANE_TUNNEL_ID='fixture-tunnel'
  $env:CONTROL_PLANE_API_KEY='fixture-not-a-real-credential'
@@ -43,19 +44,28 @@ try{
  Assert ((Get-ScheduledTask -TaskName $stable).Actions[0].Arguments -match 'manage-galarchive\.ps1') 'Stable task target incorrect'
  foreach($n in $names){$s=$shell.CreateShortcut((Join-Path $desktop $n));Assert ($s.Arguments -match 'manage-galarchive\.ps1') 'Stable shortcut incorrect'}
  $config=Join-Path $env:LOCALAPPDATA 'GalArchive\StableManager\config.json'
- $c=Get-Content -LiteralPath $config -Raw|ConvertFrom-Json
+ $c=[IO.File]::ReadAllText($config,[Text.UTF8Encoding]::new($false,$true))|ConvertFrom-Json
  Assert ($c.version -eq '008' -and $c.secret -ne $env:CONTROL_PLANE_API_KEY) 'Configuration or encryption incorrect'
  $secret=ConvertTo-SecureString $c.secret
  $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
  try{Assert ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) -eq $env:CONTROL_PLANE_API_KEY) 'DPAPI readback failed'}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr);$secret.Dispose()}
+ Assert ($c.root -ceq $env:GALARCHIVE_ROOT) 'Unicode archive path roundtrip failed'
  $before=$c.secret
  InvokeManager 'SetVersion' '007'
- Assert ((Get-Content -LiteralPath $config -Raw|ConvertFrom-Json).version -eq '007') 'Explicit rollback failed'
+ Assert (([IO.File]::ReadAllText($config,[Text.UTF8Encoding]::new($false,$true))|ConvertFrom-Json).version -eq '007') 'Explicit rollback failed'
  InvokeManager 'SetVersion' '008'
- $c=Get-Content -LiteralPath $config -Raw|ConvertFrom-Json
+ $c=[IO.File]::ReadAllText($config,[Text.UTF8Encoding]::new($false,$true))|ConvertFrom-Json
  Assert ($c.version -eq '008' -and $c.secret -eq $before) 'Version change modified credentials'
  $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,18767)
  try{$listener.Start();InvokeManager 'Start' '008' $false;Assert ($listener.Server.IsBound) 'Unmanaged listener was affected'}finally{$listener.Stop()}
+ InvokeManager 'Status'
+ $configBytes=[IO.File]::ReadAllBytes($config)
+ try{
+  [IO.File]::WriteAllText($config,'{"secret":"SYNTHETIC_PRIVATE_VALUE", broken',[Text.UTF8Encoding]::new($false))
+  $output=(& $ps -NoProfile -ExecutionPolicy Bypass -File $manager -Action Status -NoPause 2>&1 | Out-String)
+  Assert ($LASTEXITCODE -ne 0) 'Malformed config was accepted'
+  Assert (-not $output.Contains('SYNTHETIC_PRIVATE_VALUE')) 'Private config leaked in error'
+ }finally{[IO.File]::WriteAllBytes($config,$configBytes)}
  InvokeManager 'Status'
  InvokeManager 'Stop'
  Assert (@(Get-ChildItem -LiteralPath (Split-Path $config) -Directory -Filter 'migration-*').Count -eq 1) 'Missing migration backups'
