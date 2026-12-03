@@ -75,7 +75,7 @@ function routePlan({chain,c,existing,routes,choices={},cycleIds=new Set()}){
   if(choice.cycleId)check(cycleIds.has(choice.cycleId)&&(!old||old.cycleId===choice.cycleId),'輪迴身分不存在或已綁定');
   check(scope!=='heart'||isHeart(personId),'聊心裡必須使用獨立館位');check(!isHeart(personId)||scope==='heart','聊心裡不可混入前輩館');check(!['tea','heart'].includes(scope)||cycleId===null&&!choice.cycleId,'茶話會及聊心裡不能綁定為輪迴正史');
   check(!successor||['original','supplement'].includes(scope),'接棒後輩不可綁定茶話會或聊心裡');
-  const needsSuccessor=eligible&&!old&&!recordPerson&&!routes.has(d.parentGenerationId)&&!choice.inheritPerson&&!successor;
+  const needsSuccessor=eligible&&!old&&!recordPerson&&!choice.inheritPerson&&!successor;
   const r={generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,cycleId,...(successor?{successor:true}:{}),...(old?.cycleRanges?{cycleRanges:old.cycleRanges}:{})};out.set(id,r);
   if(personId&&scope&&d.reportedChatId){const prev=knownChats.get(d.reportedChatId);check(!prev||prev.personId===personId&&prev.scope===scope,'同一聊天不可混合分類');knownChats.set(d.reportedChatId,r)}
   if(!personId||!scope||needsSuccessor)unresolved.push({generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,createdAt:d.createdAt,needsSuccessor});
