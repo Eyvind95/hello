@@ -37,7 +37,7 @@ function sourceView(source,{verifiedObservedSummary=false}={}){
  const e=source.evidence,b=source.base,c=source.candidateRows;
  // A joined display snapshot is evidence, never a canonical native transcript.
  const observed=source.status==='joined-observed-prefix';
- if(observed&&!verifiedObservedSummary)fail('未核定開頭的接合原件：總結專用補件請至歷代前輩記憶館，使用已核定私人來源清冊匯入');
+ if(observed&&!verifiedObservedSummary)fail('頂端補掃・未核定開頭的接合原件：總結專用補件請至歷代前輩記憶館，使用已核定私人來源清冊匯入');
  if((source.status!=='joined-evidence'&&!observed)||source.canonical!==false||source.importable!==false||source.continuity!==false||source.fidelity!=='rendered-dom'||source.error!==null||!str(source.runId)||!obj(e)||!obj(b)||!Array.isArray(c))fail('頂端補掃尚未成功或證據格式不符');
  if((observed?e.openingVerified!==false:e.openingVerified!==true||!str(e.expectedId))||e.originalCheckpointUnchanged!==true||e.lastConflict!==null||!str(b.firstId)||!str(b.runId)||!/^[0-9a-f]{64}$/.test(b.sha256)||!Number.isSafeInteger(b.count)||!Number.isSafeInteger(e.added)||!Number.isSafeInteger(e.matched)||e.added<1||e.matched<2||b.count<e.matched||source.count!==e.added+e.matched||c.length!==b.count+e.added||e.joinedCandidateCount!==c.length)fail('頂端補掃拼接證據不一致');
  validateRows(source.rows,true);validateRows(c,true);
@@ -142,7 +142,7 @@ function plan(r,source,pack,sha,{repairOrder=false,verifiedObservedSummary=false
     const pair=x=>Array.isArray(x)&&x.length===2&&x.every(Number.isSafeInteger)&&x[0]>=0&&x[1]>x[0];
     const split=j=>j>0&&j<row.text.length&&/[\uD800-\uDBFF]/.test(row.text[j-1])&&/[\uDC00-\uDFFF]/.test(row.text[j]);let end=-1;
     fragments=entry.fragments.map(f=>{if(!obj(f)||!pair(f.rangeUtf16)||!pair(f.rangeCodePoint)||!str(f.text))fail('總結片段格式錯誤');const [a,b]=f.rangeUtf16;if(a<end||b>row.text.length||split(a)||split(b)||row.text.slice(a,b)!==f.text||!equal(f.rangeCodePoint,[[...row.text.slice(0,a)].length,[...row.text.slice(0,b)].length]))fail('總結片段原文、順序或 Unicode 範圍不符');end=b;return {sourceId:row.id,index:row.index,role:row.role,rangeUtf16:f.rangeUtf16.slice(),rangeCodePoint:f.rangeCodePoint.slice()}});
-    display=entry.fragments.map(f=>f.text).join(SUMMARY_GAP);if(Object.hasOwn(entry,'text')&&entry.text!==display)fail('總結顯示正文與精確片段不符');
+    display=entry.fragments.map((f,i)=>i&&f.rangeUtf16[0]>entry.fragments[i-1].rangeUtf16[1]?SUMMARY_GAP+f.text:f.text).join('');if(Object.hasOwn(entry,'text')&&entry.text!==display)fail('總結顯示正文與精確片段不符');
    }
    const marker=/(?:^|\n)[ \t]*(?:[（(][ \t]*)?(?:我|他)[ \t]*[：:][ \t]*(?:[）)])?/u;
    let allowed=row.text;
@@ -159,7 +159,7 @@ function plan(r,source,pack,sha,{repairOrder=false,verifiedObservedSummary=false
    const id='predecessor:'+key+':'+source.chatId+':'+row.id;
    if(existingIds.has(id))fail('訊息 ID 與其他分頁衝突');
    const time=typeof row.sourceCreatedAt==='string'&&Number.isFinite(Date.parse(row.sourceCreatedAt))?row.sourceCreatedAt:null;
-   return {...(rejectedEvidence?{rejectedEvidence}:{}),id,role:row.role==='user'?'me':'ai',manager:row.role==='assistant'?pack.manager:'',text:display,images:[],sourceCreatedAt:time,predecessorSource:{chatId:source.chatId,sha256:sha,id:row.id,index:row.index,attachments:structuredClone(row.attachments),...(view.joined?{sourceFormat:JOINED,sourceStatus:source.status,canonical:false,structure:structuredClone(row.structure),...(source.status==='joined-observed-prefix'?{openingVerified:false,continuity:false,rowField:'candidateRows'}:{})}:{}),...(fragments?{fragments,displayBasis:fragments.length===1?'exact-single-span':'explicit-gap-marked-display'}:{})}};
+   return {...(rejectedEvidence?{rejectedEvidence}:{}),id,role:row.role==='user'?'me':'ai',manager:row.role==='assistant'?pack.manager:'',text:display,images:[],sourceCreatedAt:time,predecessorSource:{chatId:source.chatId,sha256:sha,id:row.id,index:row.index,attachments:structuredClone(row.attachments),...(view.joined?{sourceFormat:JOINED,sourceStatus:source.status,canonical:false,structure:structuredClone(row.structure),...(source.status==='joined-observed-prefix'?{openingVerified:false,continuity:false,rowField:'candidateRows'}:{})}:{}),...(fragments?{fragments,displayBasis:fragments.length===1?'exact-single-span':fragments.some((f,i)=>i&&f.rangeUtf16[0]>fragments[i-1].rangeUtf16[1])?'explicit-gap-marked-display':'exact-adjacent-spans'}:{})}};
   });
  }
  const incomingPilot=logs('pilotMessages'),incomingQuiz=logs('quizLogs');
