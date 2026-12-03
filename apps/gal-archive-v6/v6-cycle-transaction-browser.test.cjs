@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),a=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{chromium}=require('playwright'),core=require('./v6-core'),candidate=require('./candidate-core'),bridge=require('./v6-cycle-bridge.js');
 const root=path.resolve(__dirname,'..','..'),hash=b=>crypto.createHash('sha256').update(b).digest('hex'),buf=x=>Buffer.from(JSON.stringify(x));
-const scripts=['apps/gal-archive/chrome-extension/predecessor-chat-core.js','apps/gal-archive-v6/v6-core.js','apps/gal-archive-v6/candidate-core.js','apps/gal-archive-v6/v6-cycle-bridge.js','apps/gal-archive-v6/v6-cycle-transaction.js'];
+const scripts=['apps/gal-archive/archive-pilot-import.js','apps/gal-archive/chrome-extension/predecessor-chat-core.js','apps/gal-archive-v6/v6-core.js','apps/gal-archive-v6/candidate-core.js','apps/gal-archive-v6/v6-cycle-bridge.js','apps/gal-archive-v6/v6-cycle-transaction.js'];
 function fixture(){
  const rows=['甲😀乙','研究','另一輪'].map((text,index)=>({index,id:'r'+index,role:index===0?'user':'assistant',identityBasis:'turn-key',sourceCreatedAt:null,structure:[],attachments:[],text}));
  const raw={format:'gal-predecessor-chat',version:1,canonical:false,fidelity:'rendered-dom',status:'completed',runId:'run',title:'synthetic',chatId:'ordinary',sourceUrl:'https://chatgpt.com/c/ordinary',startedAt:'2026-01-01T00:00:00Z',finishedAt:'2026-01-01T00:01:00Z',count:rows.length,rows,warnings:[],error:null,evidence:{bottomReached:true,topReached:true,bottomStableMs:3100,topStableMs:8400,continuity:true,firstId:'r0',lastId:'r2'}};
