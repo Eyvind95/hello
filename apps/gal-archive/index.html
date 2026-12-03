@@ -505,7 +505,7 @@ async function archiveRenderLiveEvidence(r,kind){
   const turns=await api.cycleEvidence(lease,r.id);if(!active())return;
   const list=kind==='whif'?turns.filter(e=>api.hasWhif(e.data.request.playerText)):turns;if(!list.length)return;
   const make=(tag,t)=>{const el=document.createElement(tag);if(t!==undefined)el.textContent=t;return el},details=make('details');details.id='cycleLiveEvidence';details.className='archive-audit-issues topsp';
-  const heading=kind==='whif'?'持續聊天原件與待收錄劇情（轉貼證據）':'持續聊天原件（自記錄證據）';
+  const heading=kind==='whif'?'持續聊天原件與待收錄劇情（轉貼證據・非原生正史）':'持續聊天原件（自記錄證據）';
   details.append(make('summary',heading+'（'+list.length+' 回合）'),make('p','與主館持續聊天共用原件；已收錄的我／他正文計入上方對話，這裡保留原始回合與來源雜湊，不重複計數。'));
   details.addEventListener('toggle',()=>{if(!details.open||details.dataset.loaded||!active())return;details.dataset.loaded='true';
    for(const {data:d,hash,personName} of list){const section=make('details'),head=make('summary',personName+'｜世代 '+d.generationId+'｜#'+d.sequence+'｜'+d.savedAt);section.append(head);section.addEventListener('toggle',()=>{if(!section.open||section.dataset.loaded||!active())return;section.dataset.loaded='true';section.append(make('p','玩家原始訊息'),make('pre',d.request.playerText));if(kind==='pilot')section.append(make('p','GPT 已準備回覆（送達未驗證）'),make('pre',d.request.assistantText));section.append(make('p','原件 SHA-256 '+hash))});details.append(section)}
