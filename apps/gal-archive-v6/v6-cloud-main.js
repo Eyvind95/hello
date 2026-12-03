@@ -6,7 +6,7 @@ const configured=()=>typeof firebase?.firestore==='function'&&!!navigator.locks;
 let session=null,enabled=false,running=false,timer=null,poll=null,pendingRefresh=false,blocked=false;
 const key=uid=>'gal-archive-v6-direct-auto:'+uid,paint=(message,state='idle')=>{status.textContent=message;status.dataset.state=state;button.setAttribute('aria-pressed',String(enabled));button.textContent=enabled?'關閉自動同步':'開啟自動同步';button.disabled=!session||!configured()||(running&&!enabled)};
 function active(s){try{return s&&s===session&&archiveScopedReadable()&&s===archiveScopedLease&&s.guard()&&firebase.auth().currentUser?.uid===s.uid}catch(_){return false}}
-function uiIdle(){return !archiveScopedDocBusy&&!archiveScopedInline&&!archiveScopedCycleDraft&&!archiveScopedWorldDraft&&!archiveScopedNativeDraft&&!archiveScopedImportDraft&&!archiveScopedSpecialPreview&&!window.ArchiveTimeMachine?.isOpen()&&!window.ArchiveObservatory?.isOpen()&&!window.ArchiveHandover?.isActive(world)&&$('archiveReplayModal').classList.contains('hidden')&&tab==='chat'&&!$('messageInput')?.value&&!$('bulkInput')?.value&&!(archiveScopedSectionDraft?.images?.length)&&!document.activeElement?.matches('textarea,input,select')}
+function uiIdle(){return !archiveScopedDocBusy&&!archiveScopedInline&&!archiveScopedCycleDraft&&!archiveScopedWorldDraft&&!archiveScopedNativeDraft&&!archiveScopedImportDraft&&!archiveScopedSpecialPreview&&!window.ArchiveTimeMachine?.isOpen()&&!window.ArchiveObservatory?.isOpen()&&!window.ArchiveHandover?.isActive(world)&&$('archiveReplayModal').classList.contains('hidden')&&!$('messageInput')?.value&&!$('bulkInput')?.value&&!(archiveScopedSectionDraft?.images?.length)&&!document.activeElement?.matches('textarea,input,select')}
 function stop(){clearTimeout(timer);clearInterval(poll);timer=poll=null;session=null;enabled=false;running=false;pendingRefresh=false;blocked=false;paint('☁ 等待帳號確認')}
 function schedule(delay=5000){if(!active(session)||!enabled||blocked)return;clearTimeout(timer);timer=setTimeout(()=>{timer=null;void run()},delay)}
 async function run(){
@@ -24,7 +24,7 @@ async function run(){
   if(!enabled){paint('☁ 自動同步已關閉；已完成的資料保留');return}
   if(outcome.stopped){blocked=true;paint('⚠ '+outcome.conflicts.length+' 筆衝突，自動同步停止；請開啟雲端同步核對','error');return}
   paint('☁ 已核對 '+outcome.checked+' 筆館藏；更新 '+outcome.updated+' 筆'+(pendingRefresh?'；畫面待刷新':''),'success');
- }catch(e){if(active(s)){if(!enabled){paint('☁ 自動同步已關閉；已完成的資料保留，重新開啟時再次核對')}else{paint('⚠ 同步暫停：'+String(e.message||e).slice(0,160),'error');if(uiIdle()){blocked=true}else pendingRefresh=true}}}
+ }catch(e){if(active(s)){if(!enabled){paint('☁ 自動同步已關閉；已完成的資料保留，重新開啟時再次核對')}else{paint('⚠ 同步暫停：'+String(e.message||e).slice(0,160),'error');if(String(e.message||e)==='同步已暫停'){blocked=false;pendingRefresh=true;paint('☁ 暫停以保護目前操作；閒置後重新核對')}else if(uiIdle()){blocked=true}else pendingRefresh=true}}}
  finally{clearInterval(heartbeat);if(active(s)){running=false;button.disabled=!configured()}}
 }
 function ready(){if(!archiveScopedReadable()){stop();return}if(active(session))return;session=archiveScopedLease;if(!configured()){paint('☁ Firestore 或安全同步鎖尚未就緒');return}try{enabled=localStorage.getItem(key(session.uid))==='true'}catch(_){enabled=false}paint(enabled?'☁ 自動同步已開啟，等待核對':'☁ 尚未開啟自動同步');poll=setInterval(()=>{if(enabled&&!blocked&&uiIdle()&&!document.hidden)void run()},300000);if(enabled)schedule()}

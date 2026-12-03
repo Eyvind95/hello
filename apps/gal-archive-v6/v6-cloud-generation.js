@@ -1,20 +1,20 @@
 /* Isolated protocol core. No Firebase path, credentials or production writer. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.GalArchiveV6CloudGeneration=api})(globalThis,function(){
 'use strict';
-const FORMAT='gal-archive-v6-cloud-generation',MAX_BYTES=64*1024*1024,PART_BYTES=120*1024,MAX_PARTS=Math.ceil(MAX_BYTES/PART_BYTES),enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+const FORMAT='gal-archive-v6-cloud-generation',MAX_BYTES=Number.MAX_SAFE_INTEGER,PART_BYTES=120*1024,enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
 const check=(v,m)=>{if(!v)throw Error(m)},sha=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s),id=s=>typeof s==='string'&&s.length>0&&s.length<=160&&!/[\u0000-\u001f/]/.test(s),uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(s),eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 async function digest(b){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),n=>n.toString(16).padStart(2,'0')).join('')}
 function encode(bytes){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)}
 function decode(s){check(typeof s==='string'&&s.length<=Math.ceil(PART_BYTES/3)*4,'片段大小錯誤');const b=Uint8Array.from(atob(s),x=>x.charCodeAt(0));check(encode(b)===s,'片段編碼不是標準 Base64');return b}
 function validate(p,cycleId){
- check(p&&p.format===FORMAT&&p.version===1&&p.cycleId===cycleId&&id(p.cycleId)&&id(p.world)&&uuid(p.generation)&&sha(p.sha256)&&Number.isSafeInteger(p.bytes)&&p.bytes>0&&p.bytes<=MAX_BYTES&&Number.isSafeInteger(p.partCount)&&p.partCount===Math.ceil(p.bytes/PART_BYTES)&&p.partCount<=MAX_PARTS&&typeof p.updatedAt==='string'&&Number.isFinite(Date.parse(p.updatedAt)),'版本索引不符');
+ check(p&&p.format===FORMAT&&p.version===1&&p.cycleId===cycleId&&id(p.cycleId)&&id(p.world)&&uuid(p.generation)&&sha(p.sha256)&&Number.isSafeInteger(p.bytes)&&p.bytes>0&&Number.isSafeInteger(p.partCount)&&p.partCount===Math.ceil(p.bytes/PART_BYTES)&&typeof p.updatedAt==='string'&&Number.isFinite(Date.parse(p.updatedAt)),'版本索引不符');
  return p;
 }
 // Do not let JSON serialization silently erase structured-clone-only local data.
 function exactJson(value){
- const seen=new Set();let count=0;
+ const seen=new Set();
  function visit(v,depth){
-  check(++count<=4000000&&depth<=128,'雲端版本結構超限');
+  check(depth<=128,'舊版 JSON 遞迴深度超限');
   if(v===null||typeof v==='string'||typeof v==='boolean')return;
   if(typeof v==='number'){check(Number.isFinite(v)&&!Object.is(v,-0),'雲端版本含非無損 JSON 數值');return}
   check(v&&typeof v==='object'&&(Array.isArray(v)||Object.getPrototypeOf(v)===Object.prototype)&&!seen.has(v),'雲端版本含非 JSON 型別或共享參照，請保留本機完整備份');
@@ -27,7 +27,7 @@ function exactJson(value){
 async function recordDigest(record){return digest(enc.encode(exactJson(record)))}
 async function build(record){
  check(record&&id(record.id)&&id(record.world)&&typeof record.updatedAt==='string'&&Number.isFinite(Date.parse(record.updatedAt)),'輪迴或版本時間不符');
- const bytes=enc.encode(exactJson(record));check(bytes.length>0&&bytes.length<=MAX_BYTES,'輪迴版本超過容量限制');
+ const bytes=enc.encode(exactJson(record));check(bytes.length>0,'輪迴版本無內容');
  const generation=crypto.randomUUID(),pointer={format:FORMAT,version:1,cycleId:record.id,world:record.world,generation,updatedAt:record.updatedAt,bytes:bytes.length,partCount:Math.ceil(bytes.length/PART_BYTES),sha256:await digest(bytes)},parts=[];
  for(let index=0;index<pointer.partCount;index++){const b=bytes.subarray(index*PART_BYTES,(index+1)*PART_BYTES);parts.push({generation,index,bytes:b.length,sha256:await digest(b),data:encode(b)})}
  return {pointer,parts}
