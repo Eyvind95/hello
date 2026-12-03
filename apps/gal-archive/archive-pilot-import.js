@@ -41,7 +41,20 @@ function sourceView(source){
  return {rows:c,joined:true,localCount:source.count};
 }
 const unresolved=row=>row.identityBasis==='unresolved-native-composite'||row.id.startsWith('assistant|composite:')||row.compositeNative!==undefined||row.compositeHtml!==undefined;
-function plan(r,source,pack,sha){
+function mergeVerifiedOrder(prior,merged,incoming,repair=false){
+ const rank=new Map(incoming.map((m,i)=>[m.id,i])),old=merged.slice(0,prior.length),fresh=merged.slice(prior.length),matched=old.filter(m=>rank.has(m.id));
+ const conflicts=matched.reduce((n,m,i)=>n+(i>0&&rank.get(m.id)<rank.get(matched[i-1].id)?1:0),0);
+ let moved=0;
+ if(repair&&conflicts){const sorted=matched.slice().sort((a,b)=>rank.get(a.id)-rank.get(b.id));let i=0;
+  for(let j=0;j<old.length;j++)if(rank.has(old[j].id)){const item=sorted[i++];if(item.id!==old[j].id)moved++;old[j]=item}}
+ if(conflicts&&!repair){old.push(...fresh);return {rows:old,order:{conflicts,moved,inserted:fresh.length,repair:false}}}
+ for(const m of fresh.slice().sort((a,b)=>rank.get(a.id)-rank.get(b.id))){
+  let last=-1,before=-1;for(let i=0;i<old.length;i++){if(!rank.has(old[i].id))continue;if(rank.get(old[i].id)>rank.get(m.id)){before=i;break}last=i}
+  old.splice(before>=0?before:last>=0?last+1:old.length,0,m)
+ }
+ return {rows:old,order:{conflicts,moved,inserted:fresh.length,repair:repair===true}}
+}
+function plan(r,source,pack,sha,{repairOrder=false}={}){
  if(!obj(r)||!str(r.world)||!str(r.id)||!str(r.title))fail('缺少目前輪迴');
  if(!obj(pack)||pack.format!==FORMAT||![1,2,3].includes(pack.version))fail('不是支援的前輩考古匯入 JSON');
  if(!obj(pack.target)||!Object.entries(binding(r)).every(([k,v])=>pack.target[k]===v))fail('世界觀／輪迴 ID／輪迴名稱不符');
@@ -112,7 +125,7 @@ function plan(r,source,pack,sha){
    if(prior.text!==m.text)fail('既有同來源文字不同，請人工核對'+where);
    next[i]={...structuredClone(prior),...m,images:structuredClone(prior.images||[])};replaced++;
   }
-  return {rows:next,added,replaced,preserved:old.length-replaced,retainedEarlierDigest};
+  return {...mergeVerifiedOrder(old,next,incoming,repairOrder),added,replaced,preserved:old.length-replaced,retainedEarlierDigest};
  }
  const pilot=merge('pilotMessages',incomingPilot),quiz=merge('quizLogs',incomingQuiz),summary=merge('gptEvaluations',incomingSummaries),pilotMessages=pilot.rows,quizLogs=quiz.rows,gptEvaluations=summary.rows;
  if(!Array.isArray(pack.easterEggs))fail('彩蛋清單格式錯誤');
@@ -126,10 +139,10 @@ function plan(r,source,pack,sha){
  const block='【'+pack.manager+'・考古候選｜'+source.chatId+'｜'+sha+'】\n'+eggText;
  const easterEggs=!eggText||oldEggs.includes(block)?oldEggs:oldEggs+(oldEggs?'\n\n':'')+block;
  const extraMerge=Object.fromEntries(Object.entries(extraIncoming).map(([key,rows])=>[key,merge(key,rows)]));
- const updated={...structuredClone(r),pilotMessages,quizLogs,gptEvaluations,easterEggs,...Object.fromEntries(Object.entries(extraMerge).map(([key,v])=>[key,v.rows]))};
- const counts={pilotBefore:(r.pilotMessages||[]).length,pilotAfter:pilotMessages.length,quizBefore:(r.quizLogs||[]).length,quizAfter:quizLogs.length,summaryBefore:(r.gptEvaluations||[]).length,summaryAfter:gptEvaluations.length,eggsBefore:(r.easterEggs||'').length,eggsAfter:easterEggs.length,eggCount:pack.easterEggs.length,extra:Object.fromEntries(Object.entries(extraMerge).map(([key,v])=>[key,{before:(r[key]||[]).length,after:v.rows.length,added:v.added,preserved:v.preserved,retainedEarlierDigest:v.retainedEarlierDigest}]))};
+ const updated={...structuredClone(r),pilotMessages,quizLogs,...(summaryKey?{gptEvaluations}:{}),easterEggs,...Object.fromEntries(Object.entries(extraMerge).map(([key,v])=>[key,v.rows]))};
+ const counts={pilotBefore:(r.pilotMessages||[]).length,pilotAfter:pilotMessages.length,quizBefore:(r.quizLogs||[]).length,quizAfter:quizLogs.length,quizOrder:quiz.order,pilotOrder:pilot.order,summaryOrder:summary.order,summaryBefore:(r.gptEvaluations||[]).length,summaryAfter:gptEvaluations.length,eggsBefore:(r.easterEggs||'').length,eggsAfter:easterEggs.length,eggCount:pack.easterEggs.length,extra:Object.fromEntries(Object.entries(extraMerge).map(([key,v])=>[key,{before:(r[key]||[]).length,after:v.rows.length,added:v.added,preserved:v.preserved,retainedEarlierDigest:v.retainedEarlierDigest,order:v.order}]))};
  return {updated,counts,sourceCount:view.rows.length,sourceStatus:source.status,sourceEvidence:{joined:view.joined,localCount:view.localCount,isolated,canonical:source.canonical===true},merge:{pilot:{added:pilot.added,replaced:pilot.replaced,preserved:pilot.preserved,retainedEarlierDigest:pilot.retainedEarlierDigest},quiz:{added:quiz.added,replaced:quiz.replaced,preserved:quiz.preserved,retainedEarlierDigest:quiz.retainedEarlierDigest},summary:{added:summary.added,replaced:summary.replaced,preserved:summary.preserved,retainedEarlierDigest:summary.retainedEarlierDigest},quizMissing:incomingQuiz.length===0,quizPartial:incomingQuiz.length>0&&(!incomingQuiz.some(m=>m.role==='me')||!incomingQuiz.some(m=>m.role==='ai'))},attachments:incomingPilot.concat(incomingQuiz,incomingSummaries,...Object.values(extraIncoming)).reduce((n,m)=>n+m.predecessorSource.attachments.length+(m.rejectedEvidence?.decisionAttachments.length||0),0)};
 }
 function sameUnchanged(before,after){return equal(Object.fromEntries(Object.entries(before).filter(([k])=>!FIELDS.includes(k)&&k!=='updatedAt')),Object.fromEntries(Object.entries(after).filter(([k])=>!FIELDS.includes(k)&&k!=='updatedAt')))}
-return {FORMAT,BUNDLE,binding,resolveTarget,unpack,plan,sameUnchanged};
+return {FORMAT,BUNDLE,binding,resolveTarget,unpack,plan,sameUnchanged,mergeVerifiedOrder};
 });

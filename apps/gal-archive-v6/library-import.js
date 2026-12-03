@@ -1,21 +1,49 @@
 (function(root,factory){const n=typeof module==='object'&&module.exports,api=factory(n?require('./v6-core'):root.GalArchiveV6,n?require('./people-core'):root.GalArchiveV6People,n?require('../gal-archive/archive-pilot-import'):root.ArchivePilotImport,n?require('./v6-cycle-bridge'):root.GalArchiveV6CycleBridge,n?require('../gal-archive/chrome-extension/predecessor-chat-core'):root.GalPredecessorChat);if(n)module.exports=api;else root.GalArchiveV6LibraryImport=api})(globalThis,function(core,people,legacy,bridge,scanner){
 'use strict';
 const check=(v,m)=>{if(!v)throw Error(m)},eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),encode=s=>new TextEncoder().encode(s);
-async function plan({bundle,trust,manifest,heart,records,personId}){
+const RECOVERY='gal-archive-v6-reviewed-recovery-batch';
+const sections=['pilotMessages','quizLogs','casinoLogs','realChatLogs','rejectedEvents'];
+async function audit(records){
+ const out=[];
+ for(const r of records){const sectionsOut={};for(const key of sections){const rows=r[key]||[],groups=new Map(),inversions=[];
+   for(const [i,m] of rows.entries()){const s=m.predecessorSource;if(!s?.chatId||!Number.isSafeInteger(s.index))continue;const k=JSON.stringify([s.chatId,s.sha256,s.manager||null]);const old=groups.get(k),start=s.fragments?.[0]?.rangeUtf16?.[0]||0;
+    if(old&&(s.index<old.index||s.index===old.index&&start<old.start))inversions.push({previous:old.position,current:i+1,previousIndex:old.index,currentIndex:s.index,chatId:s.chatId});groups.set(k,{position:i+1,index:s.index,start})}
+   sectionsOut[key]={count:rows.length,inversions,unbound:rows.filter(m=>!m.predecessorSource?.chatId).length};
+   if(key==='quizLogs')sectionsOut[key].rows=await Promise.all(rows.map(async(m,i)=>({position:i+1,id:m.id,role:m.role,manager:m.manager||'',text:m.text||'',textSha256:await core.digest(encode(m.text||'')),predecessorSource:m.predecessorSource||null,images:m.images||[]})))
+  }out.push({target:legacy.binding(r),sections:sectionsOut})}
+ return {format:'gal-archive-v6-archaeology-audit',version:1,readOnly:true,createdAt:new Date().toISOString(),cycles:out}
+}
+async function recovery({bundle,trust,manifest,heart,records,loadSource,repairOrder}){
+ check(bundle.version===1&&bundle.reviewOnly===true&&bundle.canonical===false&&bundle.importable===false&&Array.isArray(bundle.candidateTexts)&&bundle.candidateTexts.length>0&&bundle.candidateTexts.length<=16&&typeof loadSource==='function','復原批次格式或本機原件讀取器不符');
+ bridge.validateTrust({format:bridge.TRUST,version:1,heartManifest:heart,candidateApproval:trust});
+ const working=structuredClone(records),combined=new Map(),seen=new Set();
+ for(const sourceText of bundle.candidateTexts){
+  check(typeof sourceText==='string','候選必須為原始 JSON 字串');const candidateBytes=encode(sourceText),digest=await core.digest(candidateBytes);
+  const approval=trust.entries.find(x=>x.sha256===digest&&x.mode==='reviewed-spans'&&x.zone==='cycles'&&x.bytes===candidateBytes.length);check(approval&&!seen.has(digest),'復原候選未核定或重複');seen.add(digest);
+  const candidate=core.parse(candidateBytes),sha=candidate.result?.sourceSha256,binding=manifest.entries.find(e=>e.sha256===sha&&['original','supplement'].includes(e.kind));check(binding,'復原來源不在私人原件清冊：'+sha);
+  const sourceBytes=await loadSource(sha);check(sourceBytes,'缺少已保存的私人原件：'+binding.filename);
+  await people.verify(sourceBytes,manifest,heart,binding.personId,sha,scanner);
+  const preview=await bridge.plan({records:working,candidateBytes,candidateApproval:trust,heartManifest:heart,sourceBytes,repairOrder});
+  for(const x of preview.changes){const id=x.target.cycleId,old=combined.get(id)||{target:x.target,before:structuredClone(x.before),counts:{sources:[]}};old.after=x.after;old.counts.sources.push({manager:candidate.result.manager,sourceSha256:sha,reviewId:approval.reviewId,counts:x.counts});combined.set(id,old);working[working.findIndex(r=>r.id===id)]=x.after}
+ }
+ return {recovery:true,changes:[...combined.values()]};
+}
+async function plan({bundle,trust,manifest,heart,records,personId,loadSource,repairOrder=false}){
  people.validate(manifest,heart);
  check(Array.isArray(records)&&new Set(records.map(x=>x.id)).size===records.length,'輪迴清冊不唯一');
+ if(bundle?.format===RECOVERY)return recovery({bundle,trust,manifest,heart,records,loadSource,repairOrder});
  check(bundle?.format===legacy.BUNDLE||bundle?.format===bridge.BUNDLE,'不是已支援的前輩考古單檔');
  const source=encode(bundle.sourceText),sha=await core.digest(source),binding=manifest.entries.find(e=>e.sha256===sha&&e.personId===personId&&e.kind==='original');
  check(binding,'原件不在此人物的獨立核定清冊');
  await people.verify(source,manifest,heart,personId,sha,scanner);
  let changes;
  if(bundle.format===legacy.BUNDLE){
-  const p=legacy.unpack(bundle),old=legacy.resolveTarget(records,p.pack),result=legacy.plan(old,p.source,p.pack,sha);
+  const p=legacy.unpack(bundle),old=legacy.resolveTarget(records,p.pack),result=legacy.plan(old,p.source,p.pack,sha,{repairOrder});
   check(legacy.sameUnchanged(old,result.updated),'非考古欄位變更');
   changes=[{target:legacy.binding(old),before:old,after:result.updated,counts:result.counts}];
  }else{
   bridge.validateTrust(trust);check(eq(trust.heartManifest,heart),'隔離清冊與獨立候選核定不同');
-  const p=await bridge.previewBundle({records,bundle,trust});changes=p.changes;
+  const p=await bridge.previewBundle({records,bundle,trust,repairOrder});changes=p.changes;
  }
  check(changes.length>0&&new Set(changes.map(x=>x.target.cycleId)).size===changes.length,'匯入目標不唯一');
  return {sourceSha256:sha,personId,changes:structuredClone(changes)};
@@ -32,7 +60,8 @@ async function commit(lease,preview,{confirmed=false}={}){
   }return {writes,result:writes.map(x=>x.value)}
  });lease.guard();
  for(const x of out.result){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:x.id}]);lease.guard();check(eq(saved,x),'已提交但回讀不同，請重新核對，不要盲目重試')}
- return {changed:out.result.length};
+ const readback=[];for(const change of changes){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:change.target.cycleId}]);lease.guard();const expected=out.result.find(x=>x.id===change.target.cycleId)||change.after;check(eq(saved,expected),'已提交但回讀不同：'+change.target.cycleTitle);readback.push({target:change.target,counts:Object.fromEntries(sections.map(k=>[k,(saved[k]||[]).length]))})}
+ return {changed:out.result.length,readback};
 }
-return Object.freeze({plan,commit});
+return Object.freeze({plan,commit,audit,RECOVERY});
 });

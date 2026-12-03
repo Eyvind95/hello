@@ -11,7 +11,7 @@ function filtered(){const q=$('search').value.toLowerCase();return verified?veri
 function controls(){
  $('renamePerson').disabled=busy||!active()||!currentPerson();
  $('archPreview').disabled=busy||!manifest||!person||!$('archPack').files.length;$('archBackup').disabled=busy||!archaeologyPlan;$('archApply').disabled=busy||!archaeologyPlan||!backupOffered;
- $('archPack').disabled=$('archTrust').disabled=busy;
+ $('archPack').disabled=$('archTrust').disabled=$('archRepairOrder').disabled=busy;$('archAudit').disabled=busy||!active();
  $('loadSaved').disabled=busy||!saved.has(selected()?.sha256);$('exportPack').disabled=busy||!verified||!saved.has(verified.binding.sha256);$('batchSave').disabled=busy||!manifest||!$('batchRaw').files.length;$('packSave').disabled=busy||!$('singlePack').files.length;for(const k of ['heart','manifest','source','raw','batchRaw','singlePack'])$(k).disabled=busy;$('open').disabled=busy||!selected()||!$('raw').files.length;$('search').disabled=busy||!verified;for(const x of root.querySelectorAll('#people button,#tabs button'))x.disabled=busy||!manifest;$('prev').disabled=busy||!verified||page===0;$('next').disabled=busy||!verified||(page+1)*15>=filtered().length}
 function clear(){verified=null;page=0;$('search').value='';$('summary').textContent='';$('page').textContent='';$('rows').replaceChildren();updateContinuationVisibility()}
 function resetContinuation(){continuationEpoch++;continuationPlan=null;continuation.clear();$('continuationPanel').hidden=true}
@@ -66,22 +66,23 @@ function encodeBytes(a){let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCh
 function decodeBytes(s){if(typeof s!=='string'||s.length>Math.ceil(c.MAX/3)*4)throw Error('單檔原件超限');const x=atob(s),a=new Uint8Array(x.length);for(let i=0;i<x.length;i++)a[i]=x.charCodeAt(i);if(encodeBytes(a)!==s)throw Error('單檔位元組編碼不符');return a}
 $('exportPack').onclick=()=>run(async()=>{const h=lease,e=verified.binding,row=saved.get(e.sha256),bytes=new Uint8Array(await row.blob.arrayBuffer());await c.verify(bytes,manifest,heart,e.personId,e.sha256,scanner);assertActive(h);auth.download(h,JSON.stringify({format:packageFormat,version:1,heart,manifest,sha256:e.sha256,rawBase64:encodeBytes(bytes)}),'前輩個人館單檔_'+e.sha256.slice(0,12)+'.json')});
 $('packSave').onclick=()=>run(async()=>{const h=lease,p=b.parse(await file('singlePack',Math.ceil(c.MAX/3)*4+9*1024*1024));if(p?.format!==packageFormat||p.version!==1)throw Error('這不是個人館單檔；考古候選請使用候選閱讀庫');const hb=b.validateManifest(p.heart),m=c.validate(p.manifest,hb);if(!heart||!manifest||JSON.stringify(hb)!==JSON.stringify(heart)||JSON.stringify(m)!==JSON.stringify(manifest))throw Error('單檔不能自行核定來源；請先獨立載入相同的私人清冊');const e=m.entries.find(x=>x.sha256===p.sha256);if(!e)throw Error('單檔未包含核定來源');const bytes=decodeBytes(p.rawBase64),result=await c.verify(bytes,m,hb,e.personId,e.sha256,scanner);assertActive(h);await storeVerified(h,bytes,result);kind=e.kind;showPeople(e.personId);$('source').value=e.sha256;present(result);$('singlePack').value='';status('單檔原件核對並保存完成')});
-$('archPack').onchange=$('archTrust').onchange=()=>{invalidateArchaeology();controls()};
+$('archPack').onchange=$('archTrust').onchange=$('archRepairOrder').onchange=()=>{invalidateArchaeology();controls()};
+$('archAudit').onclick=()=>run(async()=>{const h=lease,[records]=await h.execute('cycles',[{store:'cycles',type:'all'}]);const report=await GalArchiveV6LibraryImport.audit(records);assertActive(h);auth.download(h,JSON.stringify(report,null,2),'考古分頁與10題唯讀診斷.json');$('archStatus').textContent='已提供唯讀診斷：'+records.length+' 輪，包含完整10題正文與來源；沒有修改館藏。'});
 $('archPreview').onclick=()=>run(async()=>{
  invalidateArchaeology();const h=lease,owner=person,bundleFile=$('archPack').files[0],trustFile=$('archTrust').files[0];
  try{
  const bundle=b.parse(await file('archPack',256*1024*1024)),trust=trustFile?b.parse(await file('archTrust',8*1024*1024)):null;
  const [records]=await h.execute('cycles',[{store:'cycles',type:'all'}]);assertActive(h);
- const p=await GalArchiveV6LibraryImport.plan({bundle,trust,manifest,heart,records,personId:owner});assertActive(h);
+ const p=await GalArchiveV6LibraryImport.plan({bundle,trust,manifest,heart,records,personId:owner,repairOrder:$('archRepairOrder').checked,loadSource:async sha=>{const [row]=await h.execute(zone,[{store:'raw',type:'get',key:sha}]);assertActive(h);return row?.personalSource===true&&row.blob instanceof Blob?row.blob.arrayBuffer():null}});assertActive(h);
  if(person!==owner||$('archPack').files[0]!==bundleFile||$('archTrust').files[0]!==trustFile)throw Error('人物或檔案已變更');
  archaeologyPlan=p;
- $('archStatus').textContent='來源核對通過，尚未寫入。目標 '+p.changes.length+' 輪：\n'+p.changes.map(x=>x.target.cycleTitle+'\n'+JSON.stringify(x.counts,null,2)).join('\n\n');
+ $('archStatus').textContent='來源核對通過，尚未寫入。目標 '+p.changes.length+' 輪：\n'+p.changes.map(x=>x.target.cycleTitle+'\n'+JSON.stringify(x.counts,null,2)+'\n10題來源順序（原有→預覽；未綁定保留）：\n'+[x.before,x.after].map(r=>(r.quizLogs||[]).map(m=>(m.manager||m.predecessorSource?.manager||m.role)+'#'+(m.predecessorSource?.index??'未綁定')).join('、')).join('\n→\n')).join('\n\n');
  }catch(e){$('archStatus').textContent='停止：'+e.message;throw e}
 });
 $('archBackup').onclick=()=>run(async()=>{const h=lease,p=archaeologyPlan;if(!p)return;assertActive(h);
  auth.download(h,JSON.stringify({format:'gal-ai-archive',version:8,exportedAt:new Date().toISOString(),worlds:[],cycles:p.changes.map(x=>x.before)},null,2),'考古合併前輪迴備份.json');backupOffered=true;$('archStatus').textContent+='\n已提供備份下載，請確認實際保存。'});
 $('archApply').onclick=()=>run(async()=>{const h=lease,p=archaeologyPlan;if(!p||!backupOffered||!confirm('確認已保存備份，並只合併預覽中的考古資料？'))return;archaeologyPlan=null;backupOffered=false;
- try{const result=await GalArchiveV6LibraryImport.commit(h,p,{confirmed:true});assertActive(h);$('archStatus').textContent='合併及回讀完成：'+result.changed+' 輪已更新，未改動原始劇情及其他分頁。'}
+ try{const result=await GalArchiveV6LibraryImport.commit(h,p,{confirmed:true});assertActive(h);$('archStatus').textContent='合併及回讀完成：'+result.changed+' 輪已更新，未改動原始劇情及其他分頁。\n'+result.readback.map(x=>x.target.cycleTitle+'｜'+JSON.stringify(x.counts)).join('\n')}
  catch(e){if(active())$('archStatus').textContent='停止：'+e.message;throw e}});
 root.addEventListener('gallery:ready',()=>{void refreshContinuation()});$('search').oninput=()=>{page=0;render()};$('prev').onclick=()=>{if(page>0){page--;render()}};$('next').onclick=()=>{page++;render()};choose();auth.start(root,async handle=>{lease=handle;await readLibrary(handle);choose();if(saved.has(selected()?.sha256))await loadSaved()},()=>{heart=null;manifest=null;display=[];person=null;saved.clear();invalidateArchaeology();resetContinuation();clear();tribute.reset();$('person').textContent='';$('personOldNames').textContent='';$('renameStatus').textContent='';$('personTributes').href='./tributes.html?zone=general';$('people').replaceChildren();controls()});
 })();
