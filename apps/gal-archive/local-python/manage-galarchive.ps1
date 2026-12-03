@@ -374,10 +374,11 @@ function Run{
     while(-not $py.HasExited -and -not $tunnel.HasExited -and -not (Test-Path -LiteralPath $stopPath)){Start-Sleep -Seconds 1}
    }catch{State 'retrying' $c.version $attempt 'Local startup/child exit failed; details suppressed to protect credentials.'}
    finally{if($job){$job.Dispose()};try{EndChild $tunnel}finally{EndChild $py}}
+   for($i=0;$i -lt 10 -and @(Ports).Count;$i++){Start-Sleep -Milliseconds 500}
+   Require (@(Ports).Count -eq 0) 'Ports remain occupied after managed job shutdown.'
    if(Test-Path -LiteralPath $stopPath){break}
    if($attempt -lt 4){State 'retrying' $c.version $attempt 'Retrying selected version only.';Start-Sleep -Seconds 5}
   }
-  Require (@(Ports).Count -eq 0) 'Ports remain occupied after managed job shutdown.'
   if(Test-Path -LiteralPath $stopPath){State 'stopped' $c.version;Remove-Item -LiteralPath $stopPath -Force}
   else{State 'failed' $c.version 4 'Retry limit reached; no downgrade.'}
  }finally{if($lock){$lock.Dispose()};Remove-Item Env:CONTROL_PLANE_API_KEY,Env:GALARCHIVE_HTTP_KEY,Env:MCP_EXTRA_HEADERS,Env:MCP_DISCOVERY_EXTRA_HEADERS -ErrorAction SilentlyContinue}
