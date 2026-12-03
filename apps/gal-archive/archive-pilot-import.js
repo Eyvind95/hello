@@ -57,6 +57,8 @@ function mergeVerifiedOrder(prior,merged,incoming,repair=false){
 const compactText=s=>typeof s==='string'?s.replace(/[\s\u0085]+/gu,''):'';
 function aliasMatch(rows,m){
  const s=m.predecessorSource;if(!s?.chatId||!s.id)return null;
+ // Legacy aliases without span metadata cannot prove a different multi-span selection.
+ if(Array.isArray(s.fragments)&&s.fragments.length!==1)return null;
  const matches=rows.filter(x=>Array.isArray(x.predecessorAliases)&&x.predecessorAliases.some(a=>{const q=a?.predecessorSource;return q?.chatId===s.chatId&&q.id===s.id&&q.sha256===s.sha256&&a.role===m.role&&a.manager===m.manager&&a.text===m.text&&equal(a.rejectedEvidence,m.rejectedEvidence)}));
  if(matches.length>1)fail('同一來源別名對應多則館藏，請先核對');
  if(matches.length&&compactText(matches[0].text)!==compactText(m.text))fail('既有別名對應的正文曾修改，請先核對');
