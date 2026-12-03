@@ -142,3 +142,13 @@ test('auxiliary overlaps stay pending while story is saved, user can resolve one
  const link=core.projectionPlan(await core.read(lease),{manual:{hash:t1.hash,section:'whif',resolvePending:'link'},cycleIds:['cy']});await core.applyProjection(lease,link);a.deepEqual(cycles.get('cy').liveProjection[t1.hash].rows.pilotMessages,['old']);a.equal(cycles.get('cy').liveProjection[t1.hash].pendingSections,undefined);
  const egg=core.projectionPlan(await core.read(lease),{manual:{hash:t2.hash,section:'easterEggs'},cycleIds:['cy']});await core.applyProjection(lease,egg);a.match(cycles.get('cy').easterEggs,/彩蛋討論/);a.equal(core.projectionPlan(await core.read(lease)).changes.length,0)
 });
+
+test('assistant classification routes all seven sections, ignores quoted markers, preserves story and rejects conflicting cycle binding',async()=>{
+ const {lease,cycles}=fixtureLease(),g=gen('p1','original-p1'),sections=['pilotMessages','quizLogs','gptEvaluations','casinoLogs','realChatLogs','easterEggs','rejectedEvents'],turns=[];let prev=null;
+ function tagged(category,story,text,cycleId=null){const t=turn(g,turns.length+1,prev,text,'reply '+turns.length);t.data.request.classification={category,story,cycleId};t.bytes=buf(t.data);t.hash=hash(t.bytes);turns.push(t);prev=t;return t}
+ for(const section of sections)tagged(section,false,section==='quizLogs'?'我：引文\n他：引文':'user '+section);
+ tagged('quizLogs',true,'我：實際玩家\n他：實際 Gal');tagged('archive-only',false,'我：引文\n他：引文');tagged('unclassified',false,'待查');tagged('pilotMessages',true,'我：不完整');tagged('pilotMessages',false,'不同輪迴',uuid());
+ const plan=await core.plan(lease,await parse(g,...turns),{generations:{[g.generationId]:{cycleId:'cy'}}});const preview=core.projectionPlan(plan);a.equal(preview.stats.storyAdded,2);a.equal(preview.issues.length,2);await core.commit(lease,plan);await core.applyProjection(lease,preview);const c=cycles.get('cy');
+ a.deepEqual(c.messages.slice(-2).map(x=>x.text),['實際玩家','實際 Gal']);for(const k of sections.filter(k=>k!=='easterEggs'))a.equal(c[k].length,k==='quizLogs'?3:2,k);a.match(c.easterEggs,/user easterEggs/);a.equal(c.liveProjection[turns[7].hash].classification.category,'quizLogs');a.equal(Object.keys(c.liveProjection).length,8);a.equal(core.projectionPlan(await core.read(lease)).changes.length,0);
+ const invalid=turn(g,turns.length+1,prev);invalid.data.request.classification={category:'guess',story:false,cycleId:null};await a.rejects(parse({bytes:buf(invalid.data)}),/分類格式/);
+});
