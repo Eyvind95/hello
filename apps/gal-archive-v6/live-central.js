@@ -50,28 +50,37 @@ function effectiveCycle(route,sequence){let id=route?.cycleId||null;for(const b 
 function validRanges(r,chain){return r.cycleRanges===undefined||Array.isArray(r.cycleRanges)&&r.cycleRanges.every((b,i)=>b&&Number.isSafeInteger(b.from)&&b.from>=1&&b.from<=(chain.turns.get(r.generationId)?.length||0)+1&&(i===0||b.from>r.cycleRanges[i-1].from)&&(b.cycleId===null||typeof b.cycleId==='string'&&b.cycleId.length>0))&&['original','supplement'].includes(r.scope)}
 function knownRoutes(rows,chain,c){const out=new Map();for(const r of rows.filter(r=>r.liveRoute===true)){const v=r.route,g=chain.generations.get(v?.generationId);check(g&&r.hash===routeKey(v.generationId)&&v.predecessorId===g.data.predecessorId&&c.manifest.people.some(p=>p.id===v.personId)&&scopes.includes(v.scope)&&(isHeart(v.personId)===(v.scope==='heart'))&&(v.scope==='heart'?v.cycleId===null:(v.cycleId===null||typeof v.cycleId==='string')),'本機世代分類不符');check(validRanges(v,chain),'本機輪迴分段不符');check(!out.has(v.generationId),'世代分類重複');out.set(v.generationId,v)}return out}
 function routePlan({chain,c,existing,routes,choices={},cycleIds=new Set()}){
- const owners=new Map(),out=new Map(),unresolved=[],byIdentity=new Map(),lockedScopes=new Set();
- for(const e of existing){check(c.manifest.people.some(p=>p.id===e.personId),'既有持續聊天人物已不存在');setUnique(owners,e.data.predecessorId,e.personId,'既有人物身分衝突')}
- for(const r of routes.values())setUnique(owners,r.predecessorId,r.personId,'既有世代人物衝突');
+ const owners=new Map(),out=new Map(),unresolved=[],byIdentity=new Map(),lockedScopes=new Set(),recordOwners=new Map(),successorEligible=new Set();
+ for(const e of existing){check(c.manifest.people.some(p=>p.id===e.personId),'既有持續聊天人物已不存在');setUnique(recordOwners,e.data.generationId,e.personId,'既有世代原件人物衝突')}
+ for(const r of routes.values()){check(!recordOwners.has(r.generationId)||recordOwners.get(r.generationId)===r.personId,'世代分類與原件人物衝突');check(r.successor===undefined||r.successor===true&&chain.generations.get(r.generationId)?.data.parentGenerationId,'接棒人物證據不符')}
+ for(const g of chain.generations.values()){const d=g.data;if(d.parentGenerationId)continue;setUnique(owners,d.predecessorId,recordOwners.get(d.generationId),'既有人物身分衝突');setUnique(owners,d.predecessorId,routes.get(d.generationId)?.personId,'既有世代人物衝突')}
  const priorChats=new Map();for(const g of chain.generations.values()){const r=routes.get(g.data.generationId),id=g.data.reportedChatId;if(r&&id){const old=priorChats.get(id);check(!old||old.personId===r.personId&&old.scope===r.scope,'已保存聊天分類衝突');priorChats.set(id,r)}}
- for(const g of chain.generations.values()){const d=g.data,match=matchChat(g,c)||priorChats.get(d.reportedChatId);if(match)setUnique(owners,d.predecessorId,match.personId,'自記錄 ID 與原始聊天人物衝突');const exact=c.manifest.people.filter(p=>p.id===d.predecessorId||(!p.local&&(p.historicalNames||[p.name]).includes(d.predecessorId)));if(exact.length===1)setUnique(owners,d.predecessorId,exact[0].id,'自記錄 ID 與人物清冊衝突');byIdentity.set(d.predecessorId,true)}
+ for(const g of chain.generations.values()){const d=g.data,match=matchChat(g,c)||priorChats.get(d.reportedChatId);if(match&&!d.parentGenerationId)setUnique(owners,d.predecessorId,match.personId,'自記錄 ID 與原始聊天人物衝突');const exact=c.manifest.people.filter(p=>p.id===d.predecessorId||(!p.local&&(p.historicalNames||[p.name]).includes(d.predecessorId)));if(exact.length===1)setUnique(owners,d.predecessorId,exact[0].id,'自記錄 ID 與人物清冊衝突');byIdentity.set(d.predecessorId,true)}
  for(const id of byIdentity.keys()){const chosen=choices.owners&&Object.hasOwn(choices.owners,id)?choices.owners[id]:null;if(chosen){check(c.manifest.people.some(p=>p.id===chosen),'未知人物選擇');setUnique(owners,id,chosen,'不得重新綁定既有人物')}}
  const ordered=[],visiting=new Set(),done=new Set();function visit(id){if(done.has(id))return;check(!visiting.has(id),'世代循環');visiting.add(id);const g=chain.generations.get(id);if(g.data.parentGenerationId)visit(g.data.parentGenerationId);visiting.delete(id);done.add(id);ordered.push(g)}
  for(const id of [...chain.generations.keys()].sort((a,b)=>Date.parse(chain.generations.get(a).data.createdAt)-Date.parse(chain.generations.get(b).data.createdAt)||a.localeCompare(b)))visit(id);
  const knownChats=new Map();for(const g of ordered){const r=routes.get(g.data.generationId),id=g.data.reportedChatId;if(r&&id){const prior=knownChats.get(id);check(!prior||prior.personId===r.personId&&prior.scope===r.scope,'已保存聊天分類衝突');knownChats.set(id,r)}}
- for(const g of ordered){const d=g.data,id=d.generationId,personId=owners.get(d.predecessorId),old=routes.get(id),match=matchChat(g,c)||knownChats.get(d.reportedChatId),parent=out.get(d.parentGenerationId),choice=choices.generations?.[id]||{};
+ for(const g of ordered){const d=g.data,id=d.generationId,old=routes.get(id),match=matchChat(g,c)||knownChats.get(d.reportedChatId),parent=out.get(d.parentGenerationId),choice=choices.generations?.[id]||{},recordPerson=recordOwners.get(id);
+  const basePerson=parent?.personId||owners.get(d.predecessorId)||null,eligible=!!(parent?.personId&&['original','supplement'].includes(parent.scope)&&!d.reportedChatId&&!match&&!isHeart(parent.personId));
+  if(eligible&&!old&&!recordPerson)successorEligible.add(id);
+  check(!choice.successorPersonId||eligible&&!old&&!recordPerson,'只允許尚未保存且有父世代證據的接棒人物');
+  const successor=old?.successor===true||!!choice.successorPersonId,personId=old?.personId||recordPerson||choice.successorPersonId||basePerson;
+  if(successor){check(eligible&&personId!==parent.personId&&c.manifest.people.some(p=>p.id===personId&&p.role==='junior'),'獨立接棒必須對應不同的後輩館位');}
+  else check(!personId||!basePerson||personId===basePerson,'未核定接棒的人物身分衝突');
   check(!match||!personId||match.personId===personId,'世代人物與聊天來源衝突');check(!old||!match||old.scope===match.scope,'已保存世代與原始聊天分類衝突');
   const inherited=parent&&(!d.reportedChatId||d.reportedChatId===chain.generations.get(d.parentGenerationId)?.data.reportedChatId)?parent.scope:null;
   const fixed=old?.scope||match?.scope||(isHeart(personId)?'heart':null);if(fixed)lockedScopes.add(id);
   if(choice.scope){check(scopes.includes(choice.scope),'未知聊天分類');check(!fixed||choice.scope===fixed,'不得改寫已核定聊天分類')}
-  const scope=fixed||choice.scope||inherited||null,cycleId=old?old.cycleId:(['tea','heart'].includes(scope)?null:(Object.hasOwn(choice,'cycleId')?choice.cycleId:((inherited&&scope!=='tea')?effectiveCycle(parent,(chain.turns.get(d.parentGenerationId)||[]).find(e=>e.hash===d.parentTurnSha256)?.data.sequence||1):null))||null);
+  const scope=fixed||choice.scope||inherited||null,cycleId=old?old.cycleId:(['tea','heart'].includes(scope)?null:(Object.hasOwn(choice,'cycleId')?choice.cycleId:((inherited&&!successor&&scope!=='tea')?effectiveCycle(parent,(chain.turns.get(d.parentGenerationId)||[]).find(e=>e.hash===d.parentTurnSha256)?.data.sequence||1):null))||null);
   if(choice.cycleId)check(cycleIds.has(choice.cycleId)&&(!old||old.cycleId===choice.cycleId),'輪迴身分不存在或已綁定');
   check(scope!=='heart'||isHeart(personId),'聊心裡必須使用獨立館位');check(!isHeart(personId)||scope==='heart','聊心裡不可混入前輩館');check(!['tea','heart'].includes(scope)||cycleId===null&&!choice.cycleId,'茶話會及聊心裡不能綁定為輪迴正史');
-  const r={generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,cycleId,...(old?.cycleRanges?{cycleRanges:old.cycleRanges}:{})};out.set(id,r);
+  check(!successor||['original','supplement'].includes(scope),'接棒後輩不可綁定茶話會或聊心裡');
+  const needsSuccessor=eligible&&!old&&!recordPerson&&!choice.inheritPerson&&!successor;
+  const r={generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,cycleId,...(successor?{successor:true}:{}),...(old?.cycleRanges?{cycleRanges:old.cycleRanges}:{})};out.set(id,r);
   if(personId&&scope&&d.reportedChatId){const prev=knownChats.get(d.reportedChatId);check(!prev||prev.personId===personId&&prev.scope===scope,'同一聊天不可混合分類');knownChats.set(d.reportedChatId,r)}
-  if(!personId||!scope)unresolved.push({generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,createdAt:d.createdAt});
+  if(!personId||!scope||needsSuccessor)unresolved.push({generationId:id,predecessorId:d.predecessorId,personId:personId||null,scope,createdAt:d.createdAt,needsSuccessor});
  }
- return {routes:out,unresolved,ordered,owners,lockedScopes}
+ return {routes:out,unresolved,ordered,owners,lockedScopes,successorEligible}
 }
 async function parseFiles(files,guard=()=>{},progress=()=>{}){const entries=[],images=[],documents=[];let i=0;for(const f of files){guard();const name=f.name||'原件',marked=/^[a-f0-9]{64}\.attachment$/.test(name);check(f.size>0&&f.size<=live.MAX_DOCUMENT,'檔案大小不符：'+name);const bytes=new Uint8Array(await f.arrayBuffer());guard();const mime=marked?null:live.imageType(bytes);
  if(marked){const hash=await base.digest(bytes);check(name===hash+'.attachment','文件檔名與 SHA-256 不符：'+name);documents.push({hash,bytes:bytes.length,blob:new Blob([bytes],{type:'application/octet-stream'})})}
@@ -91,6 +100,12 @@ async function plan(lease,incoming,choices={}){lease.guard();const [rows]=await 
   check(!prior.owners.has(id)&&!choices.owners?.[id],'既有人物身分不可另建新人館位');
   check(proposal&&typeof proposal==='object'&&typeof proposal.createdAt==='string'&&Number.isFinite(Date.parse(proposal.createdAt)),'新人登記格式不符');
   newPeople.push(people.newPersonRecord(inventory,[...rows,...newPeople],c.heart,id,proposal.name,proposal.role,proposal.createdAt))
+ }
+ for(const [id,proposal] of Object.entries(choices.newSuccessors||{})){
+  const g=chain.generations.get(id);if(!g)continue;
+  check(g.data.parentGenerationId&&!g.data.reportedChatId&&!stored.has(id)&&!existing.some(e=>e.data.generationId===id)&&choices.generations?.[id]?.successorPersonId===id,'新人接棒必須有未保存的父世代證據');
+  check(proposal&&typeof proposal.createdAt==='string'&&Number.isFinite(Date.parse(proposal.createdAt)),'接棒新人登記格式不符');
+  newPeople.push(people.newPersonRecord(inventory,[...rows,...newPeople],c.heart,id,proposal.name,'junior',proposal.createdAt))
  }
  if(newPeople.length)c=catalog([...rows,...newPeople]);
  const resolution=routePlan({chain,c,existing,routes:stored,choices,cycleIds});
