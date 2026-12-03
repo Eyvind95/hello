@@ -180,8 +180,6 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(g.get_live_checkpoint(self.owner,self.gen)["count"],0)
         self.assertEqual(list(Path(self.tmp.name).rglob(".live-*.tmp")),[])
 
-if __name__=="__main__":
-    unittest.main()
 
     def test_batch_supplement_and_correction(self):
         first = g.append_live_turn(**self.args())
@@ -209,3 +207,6 @@ if __name__=="__main__":
         self.assertEqual(current["lastBatchSha256"],b["sha256"])
         self.assertEqual(g.get_live_checkpoint(self.owner,self.gen)["lastTurnSha256"],second["sha256"])
         self.assertEqual(originals,[(Path(self.tmp.name)/x["path"]).read_bytes() for x in (first,second)])
+
+if __name__=="__main__":
+    unittest.main()
