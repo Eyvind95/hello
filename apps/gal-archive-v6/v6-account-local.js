@@ -120,6 +120,14 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    try{return await work(handle)}finally{active=false}
   })
  }
+ async function withLiveProjection(token,work){
+  const {uid}=normalGuard(token);check(globalThis.navigator?.locks?.request&&typeof work==='function','瀏覽器不支援持續聊天投影專用鎖');
+  return navigator.locks.request(lockName(uid),{mode:'exclusive'},async()=>{
+   normalGuard(token);let active=true;const guard=()=>{check(active,'持續聊天投影工作階段已結束');normalGuard(token);return true};
+   const handle=Object.freeze({uid,guard,execute:(zone,ops)=>{guard();check(['cycles','predecessor-raw'].includes(zone)&&Array.isArray(ops)&&ops.every(o=>['all','get','keys'].includes(o.type)),'投影讀取範圍不符');return executeUnlocked(token,zone,ops)},atomicUpdate:(zone,reads,planner)=>{guard();check(['cycles','predecessor-raw'].includes(zone),'投影寫入範圍不符');return atomicUpdateUnlocked(token,zone,reads,rows=>{const p=planner(rows);check(p.writes.every(w=>w.type==='put'&&(zone==='cycles'?w.store==='cycles':w.store==='raw'&&w.value.liveRoute===true)),'投影只允許更新輪迴或世代分類');return p})}});
+   try{return await work(handle)}finally{active=false}
+  })
+ }
  async function withMigration(token,work){
   const {uid}=assert(token);check(migrationAccess===true&&globalThis.navigator?.locks?.request&&globalThis.localStorage&&typeof work==='function','瀏覽器不支援遷移專用鎖或持久狀態');
   return navigator.locks.request(lockName(uid),{mode:'exclusive'},async()=>{
@@ -137,7 +145,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
  // callback is synchronous; do not pass an async callback.
  function render(token,callback){normalGuard(token);check(typeof callback==='function','缺少畫面更新函式');return callback()}
  function dispose(){if(!disposed){disposed=true;globalThis.removeEventListener?.('storage',migrationStorageEvent);revoke()}}
- return Object.freeze({select,execute,atomicUpdate,withBackup,withCloudRow,withMigration,render,assertActive:token=>{normalGuard(token);return true},dispose});
+ return Object.freeze({select,execute,atomicUpdate,withBackup,withCloudRow,withLiveProjection,withMigration,render,assertActive:token=>{normalGuard(token);return true},dispose});
 }
 
  // The auth observer calls observe only after its initial identity result.
@@ -155,6 +163,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
     atomicUpdate:(zone,reads,planner)=>storage.atomicUpdate(token,zone,reads,planner),
     withBackup:work=>storage.withBackup(token,work),
     withCloudRow:work=>storage.withCloudRow(token,work),
+    withLiveProjection:work=>storage.withLiveProjection(token,work),
     render:callback=>storage.render(token,callback)});
   }
   function capture(){check(!disposed&&active?.ready,'帳號尚未完成載入');active.handle.guard();return active.handle}
