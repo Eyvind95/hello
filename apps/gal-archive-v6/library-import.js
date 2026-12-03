@@ -72,6 +72,25 @@ async function plan({bundle,trust,manifest,heart,records,personId,loadSource,rep
  check(changes.length>0&&new Set(changes.map(x=>x.target.cycleId)).size===changes.length,'匯入目標不唯一');
  return {sourceSha256:sha,personId,changes:structuredClone(changes)};
 }
+async function planSummaryBatch({bundles,manifest,heart,records,loadSource,repairOrder=false}){
+ people.validate(manifest,heart);
+ check(Array.isArray(bundles)&&bundles.length>0&&bundles.every(x=>x?.format===legacy.FORMAT&&legacy.summaryOnly(x)),'多檔匯入僅支援 V3 總結專用 JSON，不得混入其他考古或茶話會');
+ check(Array.isArray(records)&&new Set(records.map(x=>x.id)).size===records.length&&typeof loadSource==='function','輪迴清冊或本機原件讀取器不符');
+ const working=structuredClone(records),combined=new Map(),seen=new Set(),cache=new Map();
+ const cachedLoad=async sha=>{if(!cache.has(sha))cache.set(sha,await loadSource(sha));return cache.get(sha)};
+ let total=0,added=0;
+ for(const pack of bundles){
+  const binding=manifest.entries.find(e=>e.sha256===pack.sourceSha256&&e.chatId===pack.chatId&&e.person===pack.manager&&['original','supplement'].includes(e.kind));
+  check(binding,'總結原件未核定或前輩身分不符：'+pack.manager+'｜'+pack.target?.cycleTitle);
+  const k=JSON.stringify([pack.sourceSha256,pack.chatId,pack.target?.cycleId]);check(!seen.has(k),'同來源同輪迴補件重複選取：'+pack.manager+'｜'+pack.target?.cycleTitle);seen.add(k);
+  const p=await plan({bundle:pack,manifest,heart,records:working,personId:binding.personId,loadSource:cachedLoad,repairOrder});
+  const x=p.changes[0],id=x.target.cycleId,old=combined.get(id)||{target:x.target,before:structuredClone(x.before),counts:{sources:[],summaryBefore:(x.before.gptEvaluations||[]).length}};
+  old.after=x.after;old.counts.summaryAfter=(x.after.gptEvaluations||[]).length;
+  old.counts.sources.push({manager:pack.manager,sourceSha256:p.sourceSha256,sourceStatus:p.sourceStatus,candidates:pack.summaryLogs.length,counts:x.counts});
+  total+=pack.summaryLogs.length;added+=x.counts.summaryAfter-x.counts.summaryBefore;combined.set(id,old);working[working.findIndex(r=>r.id===id)]=x.after;
+ }
+ return {summaryBatch:true,files:bundles.length,candidates:total,added,changes:[...combined.values()]};
+}
 async function commit(lease,preview,{confirmed=false}={}){
  check(confirmed===true,'必須先確認備份');lease.guard();
  const changes=structuredClone(preview.changes);
@@ -87,5 +106,5 @@ async function commit(lease,preview,{confirmed=false}={}){
  const readback=[];for(const change of changes){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:change.target.cycleId}]);lease.guard();const expected=out.result.find(x=>x.id===change.target.cycleId)||change.after;check(eq(saved,expected),'已提交但回讀不同：'+change.target.cycleTitle);readback.push({target:change.target,counts:Object.fromEntries([...sections,'gptEvaluations'].map(k=>[k,(saved[k]||[]).length]))})}
  return {changed:out.result.length,readback};
 }
-return Object.freeze({plan,commit,audit,RECOVERY,REPAIR});
+return Object.freeze({plan,planSummaryBatch,commit,audit,RECOVERY,REPAIR});
 });

@@ -73,14 +73,18 @@ $('archPack').onchange=$('archTrust').onchange=$('archRepairOrder').onchange=()=
 $('archAuditFull').onclick=()=>run(async()=>{const h=lease,[records]=await h.execute('cycles',[{store:'cycles',type:'all'}]);const report=await GalArchiveV6LibraryImport.audit(records,{full:true});assertActive(h);auth.download(h,JSON.stringify(report,null,2),'全館考古完整唯讀診斷.json');$('archStatus').textContent='已提供完整唯讀診斷（含正文、來源與附件）；未修改館藏，請妥善保存私人檔案。'});
 $('archAudit').onclick=()=>run(async()=>{const h=lease,[records]=await h.execute('cycles',[{store:'cycles',type:'all'}]);const report=await GalArchiveV6LibraryImport.audit(records);assertActive(h);auth.download(h,JSON.stringify(report,null,2),'考古分頁與10題唯讀診斷.json');$('archStatus').textContent='已提供唯讀診斷：'+records.length+' 輪，包含完整10題正文與來源；沒有修改館藏。'});
 $('archPreview').onclick=()=>run(async()=>{
- invalidateArchaeology();const h=lease,owner=person,bundleFile=$('archPack').files[0],trustFile=$('archTrust').files[0];
+ invalidateArchaeology();const h=lease,owner=person,bundleFiles=[...$('archPack').files],trustFile=$('archTrust').files[0];
  try{
- const bundle=b.parse(await file('archPack',256*1024*1024)),trust=trustFile?b.parse(await file('archTrust',8*1024*1024)):null;
+ if(!bundleFiles.length||bundleFiles.some(f=>f.size<=0)||bundleFiles.reduce((n,f)=>n+f.size,0)>256*1024*1024)throw Error('檔案不存在或合計大小超限');
+ const bundles=[];for(const f of bundleFiles){try{bundles.push(b.parse(await f.arrayBuffer()))}catch(e){throw Error(f.name+'：'+e.message)}}
+ const summaryBatch=bundles.length>1||bundles[0]?.format==='gal-predecessor-cycle-overwrite';
+ const bundle=bundles[0],trust=!summaryBatch&&trustFile?b.parse(await file('archTrust',8*1024*1024)):null;
  const [records]=await h.execute('cycles',[{store:'cycles',type:'all'}]);assertActive(h);
- const p=await GalArchiveV6LibraryImport.plan({bundle,trust,manifest,heart,records,personId:owner,repairOrder:$('archRepairOrder').checked,loadSource:async sha=>{const [row]=await h.execute(zone,[{store:'raw',type:'get',key:sha}]);assertActive(h);return row?.personalSource===true&&row.blob instanceof Blob?row.blob.arrayBuffer():null}});assertActive(h);
- if(person!==owner||$('archPack').files[0]!==bundleFile||$('archTrust').files[0]!==trustFile)throw Error('人物或檔案已變更');
+ const options={manifest,heart,records,repairOrder:$('archRepairOrder').checked,loadSource:async sha=>{const [row]=await h.execute(zone,[{store:'raw',type:'get',key:sha}]);assertActive(h);return row?.personalSource===true&&row.blob instanceof Blob?row.blob.arrayBuffer():null}};
+ const p=summaryBatch?await GalArchiveV6LibraryImport.planSummaryBatch({...options,bundles}):await GalArchiveV6LibraryImport.plan({...options,bundle,trust,personId:owner});assertActive(h);
+ if(person!==owner||$('archPack').files.length!==bundleFiles.length||bundleFiles.some((f,i)=>$('archPack').files[i]!==f)||$('archTrust').files[0]!==trustFile)throw Error('人物或檔案已變更');
  archaeologyPlan=p;
- $('archStatus').textContent=(p.summarySupplement?'總結限定補件｜使用本機核定原件 '+p.sourceSha256+'（'+p.sourceStatus+'）；不宣告完整正史，僅合併精確可見原文。\n':'')+(p.aliasRepair?'跨版本別名修復｜只處理已核定的副駕駛與10題，保留舊來源及附圖。\n':'')+'來源核對通過，尚未寫入。目標 '+p.changes.length+' 輪：\n'+p.changes.map(x=>x.target.cycleTitle+'\n'+JSON.stringify(x.counts,null,2)+'\n10題來源順序（原有→預覽；未綁定保留）：\n'+[x.before,x.after].map(r=>(r.quizLogs||[]).map(m=>(m.manager||m.predecessorSource?.manager||m.role)+'#'+(m.predecessorSource?.index??'未綁定')).join('、')).join('\n→\n')).join('\n\n');
+ $('archStatus').textContent=(p.summaryBatch?'總結限定補件・批次自動定位：'+p.files+' 份、'+p.candidates+' 則候選，預計新增 '+p.added+' 則；以本機核定原件驗證，未宣告完整正史。'+(trustFile?'（本次不使用 V6 候選核定設定）':'')+'\n':'')+(p.summarySupplement?'總結限定補件｜使用本機核定原件 '+p.sourceSha256+'（'+p.sourceStatus+'）；不宣告完整正史，僅合併精確可見原文。\n':'')+(p.aliasRepair?'跨版本別名修復｜只處理已核定的副駕駛與10題，保留舊來源及附圖。\n':'')+'來源核對通過，尚未寫入。目標 '+p.changes.length+' 輪：\n'+p.changes.map(x=>x.target.cycleTitle+'\n'+JSON.stringify(x.counts,null,2)+'\n10題來源順序（原有→預覽；未綁定保留）：\n'+[x.before,x.after].map(r=>(r.quizLogs||[]).map(m=>(m.manager||m.predecessorSource?.manager||m.role)+'#'+(m.predecessorSource?.index??'未綁定')).join('、')).join('\n→\n')).join('\n\n');
  }catch(e){$('archStatus').textContent='停止：'+e.message;throw e}
 });
 $('archBackup').onclick=()=>run(async()=>{const h=lease,p=archaeologyPlan;if(!p)return;assertActive(h);
