@@ -188,3 +188,20 @@ test('historical classification supplements verify a separate chain, append miss
  const s3=supplement(3,s2,[entry(t1,'gptEvaluations',false,s2.hash)]);cycles.get('cy').realChatLogs[0].text='edited';const third=await core.plan(lease,await parse(s3));await core.commit(lease,third);const blocked=core.projectionPlan(third);a.equal(blocked.changes.length,0);a.equal(blocked.issues.length,1);a.equal(cycles.get('cy').realChatLogs[0].text,'edited');
  const fresh=await core.read(lease);a.equal(core.tagOf(core.readingView(fresh,g.generationId)[0]).category,'gptEvaluations');a.equal(fresh.chain.turns.get(g.generationId).length,2);a.equal(fresh.chain.supplements.get(g.generationId).length,3);a.equal((await core.commit(lease,await core.plan(lease,await parse(s1,s2,s3)))).added,0)
 });
+
+test('verified successor may occupy independent junior gallery while immutable shared source lineage and ordinary branches remain valid',async()=>{
+ const {lease,rows,cycles}=fixtureLease(),parent=gen('shared-source'),t=turn(parent),child=gen('shared-source',null,{generationId:parent.generationId,turnHash:t.hash}),ct=turn(child),incoming=await parse(ct,child,t,parent);
+ const roots={owners:{'shared-source':'p1'},generations:{[parent.generationId]:{scope:'original',cycleId:'cy'}}};
+ const undecided=await core.plan(lease,incoming,roots);a.equal(undecided.unresolved.length,1);a.equal(undecided.unresolved[0].needsSuccessor,true);await a.rejects(core.commit(lease,undecided),/未知人物/);
+ const choice={...roots,generations:{...roots.generations,[child.generationId]:{successorPersonId:child.generationId}},newSuccessors:{[child.generationId]:{name:'Independent successor',createdAt:'2026-01-01T00:00:00Z'}}};
+ const p=await core.plan(lease,incoming,choice);a.equal(p.unresolved.length,0);a.equal(p.routes.get(parent.generationId).personId,'p1');a.equal(p.routes.get(child.generationId).personId,child.generationId);a.equal(p.routes.get(child.generationId).successor,true);a.equal(p.routes.get(child.generationId).cycleId,null);a.equal(p.newPeople.length,1);a.equal(rows.size,1);
+ a.deepEqual(await core.commit(lease,p),{added:4,images:0,routes:2,people:1});
+ const read=await core.read(lease);a.equal(read.chain.generations.get(child.generationId).data.parentTurnSha256,t.hash);a.equal(read.chain.generations.get(child.generationId).data.predecessorId,'shared-source');a.equal(read.routes.get(child.generationId).personId,child.generationId);a.equal(rows.get(ct.hash).personId,child.generationId);a.equal(rows.get(t.hash).personId,'p1');a.equal((await core.commit(lease,await core.plan(lease,incoming))).added,0);
+ const next=gen('shared-source',null,{generationId:child.generationId,turnHash:ct.hash}),nt=turn(next);const nextPlan=await core.plan(lease,await parse(nt,next));a.equal(nextPlan.unresolved.length,0);a.equal(nextPlan.routes.get(next.generationId).personId,child.generationId);await core.commit(lease,nextPlan);
+ const root2=gen('shared-source'),rt=turn(root2);const rp=await core.plan(lease,await parse(root2,rt),{generations:{[root2.generationId]:{scope:'original'}}});a.equal(rp.routes.get(root2.generationId).personId,'p1');
+ await a.rejects(core.plan(lease,await parse(root2,rt),{generations:{[root2.generationId]:{scope:'original',successorPersonId:'p2'}}}),/父世代/);
+ await a.rejects(core.plan(lease,incoming,{generations:{[child.generationId]:{successorPersonId:'p2'}}}),/尚未保存/);
+ const normal=gen('shared-source',null,{generationId:parent.generationId,turnHash:t.hash}),n=turn(normal);const np=await core.plan(lease,await parse(normal,n));a.equal(np.routes.get(normal.generationId).personId,'p1');a.equal(np.unresolved.length,0);
+ const heartGen=gen(base.SLOTS[0],'heart-0'),ht=turn(heartGen),hc=gen(base.SLOTS[0],null,{generationId:heartGen.generationId,turnHash:ht.hash});await a.rejects(core.plan(lease,await parse(heartGen,ht,hc),{generations:{[hc.generationId]:{successorPersonId:'p2'}}}),/父世代/);
+ a.equal(cycles.get('cy').messages[0].text,'原生正史不動');
+});
