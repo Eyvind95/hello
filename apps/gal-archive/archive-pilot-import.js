@@ -1,6 +1,6 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ArchivePilotImport=api})(globalThis,function(){
 'use strict';
-const FORMAT='gal-predecessor-cycle-overwrite',FIELDS=['pilotMessages','quizLogs','easterEggs','casinoLogs','realChatLogs','rejectedEvents'],EXTRA=['casinoLogs','realChatLogs','rejectedEvents'],BUNDLE='gal-predecessor-import-bundle';
+const FORMAT='gal-predecessor-cycle-overwrite',FIELDS=['pilotMessages','quizLogs','gptEvaluations','easterEggs','casinoLogs','realChatLogs','rejectedEvents'],EXTRA=['casinoLogs','realChatLogs','rejectedEvents'],BUNDLE='gal-predecessor-import-bundle';
 const fail=m=>{throw Error(m)};
 const str=(x)=>typeof x==='string'&&x.trim().length>0;
 const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
@@ -43,7 +43,7 @@ function sourceView(source){
 const unresolved=row=>row.identityBasis==='unresolved-native-composite'||row.id.startsWith('assistant|composite:')||row.compositeNative!==undefined||row.compositeHtml!==undefined;
 function plan(r,source,pack,sha){
  if(!obj(r)||!str(r.world)||!str(r.id)||!str(r.title))fail('缺少目前輪迴');
- if(!obj(pack)||pack.format!==FORMAT||![1,2].includes(pack.version))fail('不是支援的前輩考古匯入 JSON');
+ if(!obj(pack)||pack.format!==FORMAT||![1,2,3].includes(pack.version))fail('不是支援的前輩考古匯入 JSON');
  if(!obj(pack.target)||!Object.entries(binding(r)).every(([k,v])=>pack.target[k]===v))fail('世界觀／輪迴 ID／輪迴名稱不符');
  const view=sourceView(source);
  if(!/^[0-9a-f]{64}$/.test(sha)||pack.sourceSha256!==sha||pack.chatId!==source.chatId)fail('來源聊天 ID 或 SHA-256 不符');
@@ -76,8 +76,10 @@ function plan(r,source,pack,sha){
   });
  }
  const incomingPilot=logs('pilotMessages'),incomingQuiz=logs('quizLogs');
- if(pack.version===2&&EXTRA.some(k=>!Array.isArray(pack[k])))fail('新版必須明確提供賭場、現實聊天、我拒絕的事件三份清單（沒有時填空陣列）');
- const extraIncoming=Object.fromEntries(EXTRA.filter(k=>pack.version===2||Object.hasOwn(pack,k)).map(k=>[k,logs(k)]));
+ const incomingSummaries=pack.version>=3?logs('gptSummaries').map(m=>({...m,id:m.id.replace('predecessor:gptSummaries:','predecessor:gptEvaluations:'),author:m.manager||pack.manager,review:'',summary:m.text})):[];
+ if(pack.version>=2&&EXTRA.some(k=>!Array.isArray(pack[k])))fail('新版必須明確提供賭場、現實聊天、我拒絕的事件三份清單（沒有時填空陣列）');
+ if(pack.version>=3&&!Array.isArray(pack.gptSummaries))fail('V3 必須明確提供總結清單（沒有時填空陣列）');
+ const extraIncoming=Object.fromEntries(EXTRA.filter(k=>pack.version>=2||Object.hasOwn(pack,k)).map(k=>[k,logs(k)]));
  // Only a record already bound to this source, with the exact stable ID and
  // source row, can be updated. Never infer ownership from a player's text,
  // manager label, position, or a shared cycle.
@@ -111,7 +113,7 @@ function plan(r,source,pack,sha){
   }
   return {rows:next,added,replaced,preserved:old.length-replaced,retainedEarlierDigest};
  }
- const pilot=merge('pilotMessages',incomingPilot),quiz=merge('quizLogs',incomingQuiz),pilotMessages=pilot.rows,quizLogs=quiz.rows;
+ const pilot=merge('pilotMessages',incomingPilot),quiz=merge('quizLogs',incomingQuiz),summary=merge('gptEvaluations',incomingSummaries),pilotMessages=pilot.rows,quizLogs=quiz.rows,gptEvaluations=summary.rows;
  if(!Array.isArray(pack.easterEggs))fail('彩蛋清單格式錯誤');
  const eggText=pack.easterEggs.map((e,i)=>{
   if(!obj(e)||!str(e.title)||!str(e.text)||!['confirmed','uncertain'].includes(e.status)||!Array.isArray(e.sourceIds)||!e.sourceIds.length||new Set(e.sourceIds).size!==e.sourceIds.length||!e.sourceIds.every(id=>map.has(id)))fail('彩蛋 '+(i+1)+' 缺少來源或確認狀態');
@@ -123,9 +125,9 @@ function plan(r,source,pack,sha){
  const block='【'+pack.manager+'・考古候選｜'+source.chatId+'｜'+sha+'】\n'+eggText;
  const easterEggs=!eggText||oldEggs.includes(block)?oldEggs:oldEggs+(oldEggs?'\n\n':'')+block;
  const extraMerge=Object.fromEntries(Object.entries(extraIncoming).map(([key,rows])=>[key,merge(key,rows)]));
- const updated={...structuredClone(r),pilotMessages,quizLogs,easterEggs,...Object.fromEntries(Object.entries(extraMerge).map(([key,v])=>[key,v.rows]))};
- const counts={pilotBefore:(r.pilotMessages||[]).length,pilotAfter:pilotMessages.length,quizBefore:(r.quizLogs||[]).length,quizAfter:quizLogs.length,eggsBefore:(r.easterEggs||'').length,eggsAfter:easterEggs.length,eggCount:pack.easterEggs.length,extra:Object.fromEntries(Object.entries(extraMerge).map(([key,v])=>[key,{before:(r[key]||[]).length,after:v.rows.length,added:v.added,preserved:v.preserved,retainedEarlierDigest:v.retainedEarlierDigest}]))};
- return {updated,counts,sourceCount:view.rows.length,sourceStatus:source.status,sourceEvidence:{joined:view.joined,localCount:view.localCount,isolated,canonical:source.canonical===true},merge:{pilot:{added:pilot.added,replaced:pilot.replaced,preserved:pilot.preserved,retainedEarlierDigest:pilot.retainedEarlierDigest},quiz:{added:quiz.added,replaced:quiz.replaced,preserved:quiz.preserved,retainedEarlierDigest:quiz.retainedEarlierDigest},quizMissing:incomingQuiz.length===0,quizPartial:incomingQuiz.length>0&&(!incomingQuiz.some(m=>m.role==='me')||!incomingQuiz.some(m=>m.role==='ai'))},attachments:incomingPilot.concat(incomingQuiz,...Object.values(extraIncoming)).reduce((n,m)=>n+m.predecessorSource.attachments.length+(m.rejectedEvidence?.decisionAttachments.length||0),0)};
+ const updated={...structuredClone(r),pilotMessages,quizLogs,gptEvaluations,easterEggs,...Object.fromEntries(Object.entries(extraMerge).map(([key,v])=>[key,v.rows]))};
+ const counts={pilotBefore:(r.pilotMessages||[]).length,pilotAfter:pilotMessages.length,quizBefore:(r.quizLogs||[]).length,quizAfter:quizLogs.length,summaryBefore:(r.gptEvaluations||[]).length,summaryAfter:gptEvaluations.length,eggsBefore:(r.easterEggs||'').length,eggsAfter:easterEggs.length,eggCount:pack.easterEggs.length,extra:Object.fromEntries(Object.entries(extraMerge).map(([key,v])=>[key,{before:(r[key]||[]).length,after:v.rows.length,added:v.added,preserved:v.preserved,retainedEarlierDigest:v.retainedEarlierDigest}]))};
+ return {updated,counts,sourceCount:view.rows.length,sourceStatus:source.status,sourceEvidence:{joined:view.joined,localCount:view.localCount,isolated,canonical:source.canonical===true},merge:{pilot:{added:pilot.added,replaced:pilot.replaced,preserved:pilot.preserved,retainedEarlierDigest:pilot.retainedEarlierDigest},quiz:{added:quiz.added,replaced:quiz.replaced,preserved:quiz.preserved,retainedEarlierDigest:quiz.retainedEarlierDigest},summary:{added:summary.added,replaced:summary.replaced,preserved:summary.preserved,retainedEarlierDigest:summary.retainedEarlierDigest},quizMissing:incomingQuiz.length===0,quizPartial:incomingQuiz.length>0&&(!incomingQuiz.some(m=>m.role==='me')||!incomingQuiz.some(m=>m.role==='ai'))},attachments:incomingPilot.concat(incomingQuiz,incomingSummaries,...Object.values(extraIncoming)).reduce((n,m)=>n+m.predecessorSource.attachments.length+(m.rejectedEvidence?.decisionAttachments.length||0),0)};
 }
 function sameUnchanged(before,after){return equal(Object.fromEntries(Object.entries(before).filter(([k])=>!FIELDS.includes(k)&&k!=='updatedAt')),Object.fromEntries(Object.entries(after).filter(([k])=>!FIELDS.includes(k)&&k!=='updatedAt')))}
 return {FORMAT,BUNDLE,binding,resolveTarget,unpack,plan,sameUnchanged};
