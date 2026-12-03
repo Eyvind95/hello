@@ -6,5 +6,5 @@ test('main archive uses requested twelve ordered tabs and retains native importe
  a.ok(html.includes("const DB='gal-reincarnation-archive',STORE='cycles',WORLDSTORE='worlds'"));a.ok(html.includes("const fresh=galNativeBuildPlan(prepared,r)"));
  const dialog=html.slice(html.indexOf('function openPilotArchiveImport'),html.indexOf('function archiveCompleteMessageCount')),v6=dialog.slice(dialog.indexOf("if(b.data.format==='gal-archive-v6-cycle-review-bundle')"),dialog.indexOf("if(b.data.format===api.BUNDLE)"));
  a.ok(v6.includes('v6.previewBundle'));a.ok(v6.includes('正式套用尚未開放'));a.ok(!v6.includes("get('paiApply').disabled=false"));a.ok(!v6.includes('preview={'));a.ok(!v6.includes('readwrite'));a.ok(dialog.includes("if(b.data.format===api.BUNDLE)"));a.ok(dialog.includes("const p=api.plan(r,v.a.data,v.pack,v.a.sha)"));
- for(const asset of ['chrome-extension/predecessor-chat-core.js?v=2','../gal-archive-v6/v6-core.js','../gal-archive-v6/candidate-core.js','../gal-archive-v6/v6-cycle-bridge.js']){a.ok(html.includes('<script src="./'+asset+'">'));a.ok(html.includes("'"+asset+"'"))}
+ for(const asset of ['chrome-extension/predecessor-chat-core.js?v=2','../gal-archive-v6/v6-core.js','../gal-archive-v6/candidate-core.js?v=640','../gal-archive-v6/v6-cycle-bridge.js']){a.ok(html.includes('<script src="./'+asset+'">'));a.ok(html.includes("'"+asset+"'"))}
 });
