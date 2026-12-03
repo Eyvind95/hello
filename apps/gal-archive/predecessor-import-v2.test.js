@@ -29,5 +29,6 @@ assert.throws(()=>api.plan(u,source,{...pack,rejectedEvents:[{...pack.rejectedEv
 const legacy={...pack,version:1,pilotMessages:[{sourceId:'a2',text:'今天吃飯'}]};for(const k of ['casinoLogs','realChatLogs','rejectedEvents'])delete legacy[k];
 const old=api.plan(u,source,legacy,sha).updated;for(const k of ['casinoLogs','realChatLogs','rejectedEvents'])assert.deepEqual(old[k],u[k]);
 const files=exporter.plan([u],[{id:r.world,name:'哨嚮'}]);const names=[...files.keys()];
-assert.ok(['08a・賭場','08b・現實聊天','08c・我拒絕的事件'].every(k=>names.some(n=>n.includes(k))));assert.ok(!names.some(n=>n.includes('undefined')));
+assert.ok(['08a・賭場','08b・現實聊天','06・事件簿'].every(k=>names.some(n=>n.includes(k))));assert.ok(!names.some(n=>n.includes('undefined')));
+const eventBook=names.filter(n=>n.includes('06・事件簿')).map(n=>Buffer.from(files.get(n)).toString()).join('');assert.match(eventBook,/事件：雷暴/);assert.match(eventBook,/我拒絕這個事件/);assert.ok(!names.some(n=>n.includes('08c・我拒絕的事件')));
 console.log('predecessor-import-v2 regression passed');
