@@ -119,7 +119,7 @@ test('WHIF continuation splits exact source ranges, appends without replacing, s
 });
 test('explicit Gal reply summary placeholders never enter story, even if tagged; original bytes and neighboring full pairs survive',async()=>{
  const {lease,rows,cycles}=fixtureLease(),g=gen('p1','original-p1'),turns=[];
- const add=(category,story,text)=>{const t=turn(g,turns.length+1,turns.at(-1)||null,text,'GPT review');t.data.request.classification={category,story,cycleId:null};t.bytes=buf(t.data);t.hash=hash(t.bytes);turns.push(t);return t};
+ const add=(category,story,text)=>{const t=turn(g,turns.length+1,turns.at(-1)||null,text,'GPT review '+turns.length);t.data.request.classification={category,story,cycleId:null};t.bytes=buf(t.data);t.hash=hash(t.bytes);turns.push(t);return t};
  const first=add('pilotMessages',true,'我：前一則\n他：完整正文 A');
  const missing1=add('unclassified',false,'我：原玩家\n他：\n[14:25～14:55 的長段劇情原文；完整內容如本回使用者輸入，包含情節摘要。]');
  const missing2=add('unclassified',false,'我：原玩家\n他：\n[14:58 Gal回覆：摘要。]');
