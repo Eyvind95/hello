@@ -170,3 +170,21 @@ test('first-time live-only person registration is atomic, distinct, immutable an
  a.equal((await core.read(lease)).c.manifest.people.find(x=>x.id===g.predecessorId).name,'First Senior');a.equal(rows.get(key).person.name,'First Junior');a.deepEqual(rows.get('personal-catalog-v1'),old);
  const alias=gen('First Senior'),unverified=await core.plan(lease,await parse(alias));a.equal(unverified.routes.get(alias.generationId).personId,null);a.equal(unverified.unresolved.length,1)
 });
+
+test('historical classification supplements verify a separate chain, append missing labels, safely move owned rows and retain edited rows',async()=>{
+ const {lease,rows,cycles}=fixtureLease(),g=gen('p1','original-p1'),t1=turn(g,1,null,'history user','history reply'),t2=turn(g,2,t1,'我：A\n他：B','pilot');
+ const initial=await core.plan(lease,await parse(g,t1,t2),{generations:{[g.generationId]:{cycleId:'cy'}}});await core.commit(lease,initial);
+ const old=await core.read(lease);await core.applyProjection(lease,core.projectionPlan(old));
+ const original=await rows.get(t1.hash).blob.text(),story=structuredClone(cycles.get('cy').messages);
+ const entry=(t,category,story=false,previousRevisionSha256=null)=>({sequence:t.data.sequence,turnSha256:t.hash,previousRevisionSha256,classification:{category,story,cycleId:null},reason:'reviewed'});
+ function supplement(sequence,previous,entries){const data={...self,format:'gal-predecessor-live-classification-supplement',predecessorId:g.predecessorId,generationId:g.generationId,generationSha256:g.hash,batchId:uuid(),sequence,previousSha256:previous?.hash||null,savedAt:'2026-01-01T01:00:00Z',entries};const bytes=buf(data);return {data,bytes,hash:hash(bytes)}}
+ const s1=supplement(1,null,[entry(t1,'quizLogs'),entry(t2,'casinoLogs',true)]);
+ const invalid=supplement(1,null,[{...entry(t1,'quizLogs'),turnSha256:'f'.repeat(64)}]);
+ await a.rejects(core.plan(lease,await parse(invalid)),/原始回合 SHA/);
+ const p=await core.plan(lease,await parse(s1)),projection=core.projectionPlan(p);
+ a.equal(projection.stats.reclassified,1);a.equal(projection.stats.manualAdded,2);await core.commit(lease,p);await core.applyProjection(lease,projection);
+ const c=cycles.get('cy');a.deepEqual(c.messages,story);a.equal(c.quizLogs.length,2);a.equal(c.casinoLogs.length,1);a.equal(c.pilotMessages.length,0);a.equal(await rows.get(t1.hash).blob.text(),original);a.equal(c.liveProjection[t2.hash].classificationHistory[0].rows[0].text,'pilot');
+ const s2=supplement(2,s1,[entry(t1,'realChatLogs',false,s1.hash)]),second=await core.plan(lease,await parse(s2));await core.commit(lease,second);await core.applyProjection(lease,core.projectionPlan(second));a.equal(cycles.get('cy').quizLogs.length,0);a.equal(cycles.get('cy').realChatLogs.length,2);
+ const s3=supplement(3,s2,[entry(t1,'gptEvaluations',false,s2.hash)]);cycles.get('cy').realChatLogs[0].text='edited';const third=await core.plan(lease,await parse(s3));await core.commit(lease,third);const blocked=core.projectionPlan(third);a.equal(blocked.changes.length,0);a.equal(blocked.issues.length,1);a.equal(cycles.get('cy').realChatLogs[0].text,'edited');
+ const fresh=await core.read(lease);a.equal(core.tagOf(core.readingView(fresh,g.generationId)[0]).category,'gptEvaluations');a.equal(fresh.chain.turns.get(g.generationId).length,2);a.equal(fresh.chain.supplements.get(g.generationId).length,3);a.equal((await core.commit(lease,await core.plan(lease,await parse(s1,s2,s3)))).added,0)
+});
