@@ -236,27 +236,30 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    if(!c.length){await lease.execute(zone,writes);guard();return {cycles:0,worlds:w.length}}
    const out=await lease.atomicUpdate(zone,c.map(v=>get('cycles',v.id)),prior=>({writes:[...writes,...c.map((v,i)=>put('cycles',merged(v,prior[i])))],result:{cycles:c.length,worlds:w.length}}));guard();return out.result;
   }
-  // Lossless JSON subset: never normalize IDs/roles, strip metadata, or silently
-  // coerce a typed value. Non-JSON historical values require the binary backup.
-  const maxJsonChars=64*1024*1024;
-  function jsonExact(value){
-   let count=0;const seen=new Set();
-   function walk(v,depth){
-    check(depth<=128&&++count<=4000000,'正史 JSON 結構超限');
+  // Standard JSON represents values, not object identity. Shared acyclic references
+  // serialize normally; only ancestor cycles are invalid. Undefined optional object
+  // fields are explicitly counted, never confused with missing message text.
+  function jsonExact(value,report){
+   const active=new Set();let omitted=0;
+   function walk(v,path){
     if(v===null||typeof v==='string'||typeof v==='boolean')return;
-    if(typeof v==='number'){check(Number.isFinite(v)&&!Object.is(v,-0),'正史含非無損 JSON 數值');return}
-    check(typeof v==='object'&&(Array.isArray(v)||Object.getPrototypeOf(v)===Object.prototype)&&!seen.has(v),'正史含循環、共享參照或非 JSON 型別，請使用二進位保全');
-    seen.add(v);
-    if(Array.isArray(v))check(Object.keys(v).length===v.length&&Object.keys(v).every((k,i)=>k===String(i)),'正史含稀疏陣列或非標準欄位');
-    for(const k of Object.keys(v))walk(v[k],depth+1)
+    if(typeof v==='number'){check(Number.isFinite(v)&&!Object.is(v,-0),'正史含非無損 JSON 數值：'+path);return}
+    check(typeof v==='object'&&v!==null&&(Array.isArray(v)||Object.getPrototypeOf(v)===Object.prototype),'正史含非 JSON 型別（'+(v?.constructor?.name||typeof v)+'）：'+path+'；完整原件請使用 .gab');
+    check(!active.has(v),'正史含真正循環參照：'+path+'；完整原件請使用 .gab');
+    active.add(v);const array=Array.isArray(v),keys=Object.keys(v);
+    if(array)check(keys.length===v.length&&keys.every((k,i)=>k===String(i)),'正史含稀疏陣列或非標準欄位：'+path);
+    for(const k of keys){
+     if(!array&&v[k]===undefined){omitted++;continue}
+     walk(v[k],path+(array?'['+k+']':'['+JSON.stringify(k)+']'))
+    }
+    active.delete(v)
    }
-   walk(value,0);const out=JSON.stringify(value);check(out.length<=maxJsonChars,'正史 JSON 超過 64 MiB 字元上限，請使用分批二進位保全');return out
+   walk(value,'$');if(report)report.undefinedObjectFields=omitted;return JSON.stringify(value)
   }
   function inspectJson(text){
-   guard();check(typeof text==='string'&&text.length<=maxJsonChars,'正史 JSON 文字超限');
+   guard();check(typeof text==='string','正史 JSON 文字格式不符');
    const p=JSON.parse(text.replace(/^\uFEFF/,''));check(p&&p.format==='gal-ai-archive'&&Number.isInteger(p.version)&&p.version>=1&&p.version<=8&&Array.isArray(p.cycles)&&(p.worlds===undefined||Array.isArray(p.worlds)),'不支援的正史 JSON 備份版本或格式');
    const cycles=p.cycles,worlds=p.worlds||[],worldId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{2,128}$/.test(id);
-   check(cycles.length+worlds.length<=100000,'正史清冊超限');
    for(const rows of [cycles,worlds])check(rows.every(v=>v&&Object.getPrototypeOf(v)===Object.prototype&&typeof v.id==='string'&&v.id.trim())&&new Set(rows.map(v=>v.id)).size===rows.length,'正史清冊有重複或無效 ID');
    for(const w of worlds)check(worldId(w.id)&&typeof w.text==='string','世界觀 ID 或原文不符');
    for(const c of cycles){
@@ -270,8 +273,9 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   }
   async function exportJson(){
    const {cycles,worlds}=await snapshot();guard();
-   const text=jsonExact({format:'gal-ai-archive',version:8,exportedAt:new Date().toISOString(),worlds,cycles});
-   inspectJson(text);guard();return {text,cycles:cycles.length,worlds:worlds.length}
+   const report={},payload={format:'gal-ai-archive',version:8,exportedAt:new Date().toISOString(),worlds,cycles};
+   let text=jsonExact(payload,report);if(report.undefinedObjectFields)text=text.slice(0,-1)+',"jsonExportNotes":'+JSON.stringify({undefinedObjectFields:report.undefinedObjectFields,meaning:'Optional undefined object fields omitted under standard JSON semantics; original values and reference identity are retained in full .gab backup.'})+'}';
+   inspectJson(text);guard();return {text,cycles:cycles.length,worlds:worlds.length,...report}
   }
   async function importJson(text,{dryRun=false}={}){
    const {cycles,worlds}=inspectJson(text),rows=[...worlds.map(value=>({store:'worlds',value})),...cycles.map(value=>({store:'cycles',value}))];
