@@ -51,7 +51,9 @@ async function plan({bundle,trust,manifest,heart,records,personId,loadSource,rep
  await people.verify(source,manifest,heart,personId,sha,scanner);
  let changes;
  if(bundle.format===legacy.BUNDLE){
-  const p=legacy.unpack(bundle),old=legacy.resolveTarget(records,p.pack),result=legacy.plan(old,p.source,p.pack,sha,{repairOrder});
+  const p=legacy.unpack(bundle),old=legacy.resolveTarget(records,p.pack),observed=p.source.status==='joined-observed-prefix';
+  if(observed)check(legacy.summaryOnly(p.pack)&&binding.rowField==='candidateRows'&&binding.person===p.pack.manager,'未核定開頭的原件僅允許已核定人物的總結專用補件');
+  const result=legacy.plan(old,p.source,p.pack,sha,{repairOrder,verifiedObservedSummary:observed});
   check(legacy.sameUnchanged(old,result.updated),'非考古欄位變更');
   changes=[{target:legacy.binding(old),before:old,after:result.updated,counts:result.counts}];
  }else{
@@ -73,7 +75,7 @@ async function commit(lease,preview,{confirmed=false}={}){
   }return {writes,result:writes.map(x=>x.value)}
  });lease.guard();
  for(const x of out.result){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:x.id}]);lease.guard();check(eq(saved,x),'已提交但回讀不同，請重新核對，不要盲目重試')}
- const readback=[];for(const change of changes){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:change.target.cycleId}]);lease.guard();const expected=out.result.find(x=>x.id===change.target.cycleId)||change.after;check(eq(saved,expected),'已提交但回讀不同：'+change.target.cycleTitle);readback.push({target:change.target,counts:Object.fromEntries(sections.map(k=>[k,(saved[k]||[]).length]))})}
+ const readback=[];for(const change of changes){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:change.target.cycleId}]);lease.guard();const expected=out.result.find(x=>x.id===change.target.cycleId)||change.after;check(eq(saved,expected),'已提交但回讀不同：'+change.target.cycleTitle);readback.push({target:change.target,counts:Object.fromEntries([...sections,'gptEvaluations'].map(k=>[k,(saved[k]||[]).length]))})}
  return {changed:out.result.length,readback};
 }
 return Object.freeze({plan,commit,audit,RECOVERY,REPAIR});
