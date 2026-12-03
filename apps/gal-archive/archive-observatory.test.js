@@ -170,8 +170,7 @@ test('escape and script load integration: actual website includes both tools, sh
  assert.match(html,/archive-observatory\.css\?v=1/);
  assert.match(html,/for\(const asset of \[.*'archive-observatory-core\.js\?v=2','archive-observatory\.js\?v=2'/);
  assert.match(html,/cssAsset='archive-observatory\.css\?v=1'/);
- assert.match(sw,/archive-observatory-core\.js/);
- assert.match(sw,/archive-observatory\.js/);
- assert.match(sw,/archive-observatory\.css/);
+ assert.match(sw,/fetch\(r,\{cache:'no-store'\}\)/,'V6 transition worker must fetch observatory assets from the current deployment');
+ assert.doesNotMatch(sw,/caches\.match|cache\.put|\.addAll\(/,'V6 transition worker must not replay an old observatory bundle');
  assert.doesNotMatch(js,/\b(?:db\.transaction|firebase\.firestore|\.put\(|\.delete\()\b/);
 });
