@@ -165,7 +165,7 @@ function plan(r,source,pack,sha,{repairOrder=false}={}){
   let added=0,replaced=0,retainedEarlierDigest=0;const verified=[];
   for(const m of incoming){
    const i=positions.get(m.id);
-   if(i===undefined){const alias=aliasMatch(old,m);if(alias){verified.push({...m,id:alias.id});retainedEarlierDigest++;continue}if(crossSchemeConflict(old,m,view.rows))fail('疑似跨掃描版本重複，請先使用已核定別名修復：'+key+'｜'+m.predecessorSource.id);next.push(m);verified.push(m);added++;continue}
+   if(i===undefined){const alias=aliasMatch(old,m);if(alias){verified.push({...m,id:alias.id});retainedEarlierDigest++;continue}if(old.some(x=>x.sourceLiveSha256&&x.role===m.role&&x.manager===m.manager&&x.text===m.text))fail('疑似與已收錄持續聊天重複，請先核對來源：'+key);if(crossSchemeConflict(old,m,view.rows))fail('疑似跨掃描版本重複，請先使用已核定別名修復：'+key+'｜'+m.predecessorSource.id);next.push(m);verified.push(m);added++;continue}
    verified.push(m);
    const prior=old[i],ref=prior.predecessorSource;
    const where='（'+key+'；新來源 index '+m.predecessorSource.index+'；ID '+m.predecessorSource.id+'）';

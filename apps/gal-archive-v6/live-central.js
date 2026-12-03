@@ -124,7 +124,7 @@ const sameText=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.replace(/\r\n?
 function pairMatches(rows,pair){const out=[];for(let i=0;i+1<rows.length;i++)if(rows[i].role==='me'&&rows[i+1].role==='ai'&&sameText(rows[i].text,pair[0].text)&&sameText(rows[i+1].text,pair[1].text))out.push(i);return out}
 function projectionRows(entry,section,parts){
  const d=entry.data,attachments=d.request.attachments||[];
- return parts.map((part,i)=>({id:liveId(entry.hash,section,i),role:part.role,manager:section==='messages'||part.role==='me'?'':entry.personName||entry.route?.personId||d.predecessorId,text:part.text,images:[],sourceKind:section==='messages'?'live-whif-transcript':'live-gpt-transcript',sourceLiveSha256:entry.hash,sourceLiveGenerationId:d.generationId,sourceLiveTurnId:d.turnId,sourceLiveSequence:d.sequence,sourcePartIndex:i,sourceEventId:'live:'+entry.hash,sourceLiveRangeUtf16:part.rangeUtf16,sourceLiveField:part.field||'playerText',sourceLiveReplyState:part.field==='assistantText'?d.replyState:null,sourceLiveSavedAt:d.savedAt,sourceLiveAttachments:structuredClone(attachments.filter(a=>a.role===(part.field==='assistantText'?'assistant':'user'))),...(section==='gptEvaluations'?{author:part.role==='ai'?(entry.personName||d.predecessorId):'',review:'',summary:part.role==='ai'?part.text:'',createdAt:d.savedAt,updatedAt:d.savedAt}:{}),...(section==='rejectedEvents'?{sourceLiveClassification:'user-confirmed-rejection-discussion'}:{})}))
+ return parts.map((part,i)=>({id:liveId(entry.hash,section,i),role:part.role,manager:section==='messages'||part.role==='me'?'':entry.personName||entry.route?.personId||d.predecessorId,text:part.text,images:[],sourceKind:section==='messages'?'live-whif-transcript':'live-gpt-transcript',sourceLiveSha256:entry.hash,sourceLiveGenerationId:d.generationId,sourceLiveTurnId:d.turnId,sourceLiveSequence:d.sequence,sourcePartIndex:i,sourceEventId:'live:'+entry.hash+':'+section,sourceLiveRangeUtf16:part.rangeUtf16,sourceLiveField:part.field||'playerText',sourceLiveRole:part.field==='assistantText'?'assistant':'user',sourceLiveReplyState:part.field==='assistantText'?d.replyState:null,sourceLiveSavedAt:d.savedAt,sourceLiveAttachments:structuredClone(attachments.filter(a=>a.role===(part.field==='assistantText'?'assistant':'user'))),...(section==='gptEvaluations'?{author:part.role==='ai'?(entry.personName||d.predecessorId):'',review:'',summary:part.role==='ai'?part.text:'',createdAt:d.savedAt,updatedAt:d.savedAt}:{}),...(section==='rejectedEvents'?{sourceLiveClassification:'user-confirmed-rejection-discussion'}:{})}))
 }
 function entriesFor(p,cycleId){const out=[];for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId))if(effectiveCycle(route,e.data.sequence)===cycleId)out.push({...e,route,personName:p.c.manifest.people.find(x=>x.id===route.personId)?.name||route.personId})}return out}
 function projectionPlan(p,{cycleIds=null,manual=null}={}){
@@ -138,27 +138,34 @@ function projectionPlan(p,{cycleIds=null,manual=null}={}){
   const pairs=new Map();for(const e of turns){const s=splitWhif(e.data.request.playerText);if(s.kind==='paired')for(let i=0;i<s.parts.length;i+=2){const k=JSON.stringify(s.parts.slice(i,i+2).map(x=>x.text.replace(/\r\n?/g,'\n').trim()));pairs.set(k,(pairs.get(k)||0)+1)}}
   let lastAnchor=-1;
   const futureAnchor=new Map();
-  for(const e of turns){const prior=ledger[e.hash];if(prior){const pos=(prior.rows?.messages||[]).map(id=>original.findIndex(x=>x.id===id)).filter(i=>i>=0);if(pos.length)futureAnchor.set(e.hash,[Math.min(...pos),Math.max(...pos)])}}
+  for(const e of turns){
+   const prior=ledger[e.hash];if(prior){const pos=(prior.rows?.messages||[]).map(id=>original.findIndex(x=>x.id===id)).filter(i=>i>=0);if(pos.length)futureAnchor.set(e.hash,[Math.min(...pos),Math.max(...pos)]);continue}
+   const s=splitWhif(e.data.request.playerText);if(s.kind!=='paired')continue;
+   const pos=[];let ok=true;for(let i=0;i<s.parts.length;i+=2){const pair=s.parts.slice(i,i+2),k=JSON.stringify(pair.map(x=>x.text.replace(/\r\n?/g,'\n').trim())),hits=pairMatches(original,pair);if(hits.length!==1||pairs.get(k)!==1){ok=false;break}pos.push(hits[0],hits[0]+1)}
+   if(ok&&pos.every((n,i)=>!i||n>pos[i-1]))futureAnchor.set(e.hash,[pos[0],pos.at(-1)])
+  }
   for(let ti=0;ti<turns.length;ti++){
    const e=turns[ti],d=e.data,split=splitWhif(d.request.playerText),choice=manual?.hash===e.hash?manual.section:null;
+   if(manual&&manual.hash!==e.hash)continue;
+   const force=choice==='messages'&&manual?.forceAppend===true&&split.kind==='paired';
    const issue=reason=>{issues.push({cycleId:old.id,hash:e.hash,generationId:d.generationId,sequence:d.sequence,reason});stats.ambiguous++};
-   if(ledger[e.hash]){const l=ledger[e.hash];check(l.generationId===d.generationId&&l.turnId===d.turnId,'已收錄來源身分衝突');const anchor=futureAnchor.get(e.hash);if(anchor)lastAnchor=Math.max(lastAnchor,anchor[1]);stats.already++;continue}
+   if(ledger[e.hash]){const l=ledger[e.hash];check(l.generationId===d.generationId&&l.turnId===d.turnId,'已收錄來源身分衝突');if(choice&&l.kind!==(force?'whif':choice))throw Error('此回合已分類到其他分頁，請勿重複收錄');const anchor=futureAnchor.get(e.hash);if(anchor)lastAnchor=Math.max(lastAnchor,anchor[1]);if(l.pendingSections?.length)issue('此前副駕駛／分類文字與舊館藏可能重複，仍待核對');stats.already++;continue}
    if(choice&& !projectionKeys.includes(choice))throw Error('不支援的手動分類');
    if(split.kind==='ambiguous'){issue(split.reason);continue}
    if(split.kind==='plain'&&!choice){stats.plain++;continue}
-   if(choice&&split.kind==='paired')throw Error('含劇情的回合請使用自動拆分，不能整回改成其他分類');
-   if(choice==='messages')throw Error('完整對話必須有明確我／他標記');
+   if(choice&&split.kind==='paired'&&!force)throw Error('含劇情的回合請使用自動拆分，不能整回改成其他分類');
+   if(choice==='messages'&&!force)throw Error('完整對話必須有明確我／他標記');
    const partsBySection={};
-   let linked=[],newStory=[],positions=[];
+   let linked=[],newStory=[],positions=[],storyBefore=null;
    if(split.kind==='paired'){
     const proposed=projectionRows(e,'messages',split.parts);
     for(let i=0;i<split.parts.length;i+=2){
-     const pair=split.parts.slice(i,i+2),k=JSON.stringify(pair.map(x=>x.text.replace(/\r\n?/g,'\n').trim())),hits=pairMatches(original,pair);
+     const pair=split.parts.slice(i,i+2),k=JSON.stringify(pair.map(x=>x.text.replace(/\r\n?/g,'\n').trim())),hits=force?[]:pairMatches(original,pair);
      if(hits.length>1||hits.length&&pairs.get(k)!==1||hits.length&&original[hits[0]].sourceLiveSha256&&original[hits[0]].sourceLiveSha256!==e.hash){issue('原有劇情存在多重或跨回合相同配對，須人工核對');linked=null;break}
      if(hits.length){const at=hits[0];if(at<lastAnchor||positions.length&&at<=positions.at(-1)){issue('原有對話配對順序衝突');linked=null;break}linked.push(original[at].id,original[at+1].id);positions.push(at,at+1)}
      else{
       // A matching full AI body with a different player is a partial overlap.
-      if(original.some(x=>x.role==='ai'&&sameText(x.text,pair[1].text))){issue('Gal AI 正文重疊但玩家配對不同');linked=null;break}
+      if(!force&&original.some(x=>x.role==='ai'&&sameText(x.text,pair[1].text))){issue('Gal AI 正文重疊但玩家配對不同');linked=null;break}
       newStory.push(...proposed.slice(i,i+2))
      }
     }
@@ -167,7 +174,7 @@ function projectionPlan(p,{cycleIds=null,manual=null}={}){
     const later=turns.slice(ti+1).map(x=>futureAnchor.get(x.hash)).find(Boolean);
     // Existing history may include a later anchor. Do not silently insert a
     // late historical recovery unless the destination is unambiguous.
-    if(newStory.length&&later){issue('歷史補存位於已收錄劇情之前，請核對閱讀位置');continue}
+    if(newStory.length&&later&&!force){if(later[0]===lastAnchor+1)storyBefore=original[later[0]].id;else{issue('歷史補存與現有對話之間有未定位紀錄，須核對位置');continue}}
     if(positions.length){lastAnchor=positions.at(-1);stats.overlap+=linked.length}
     if(newStory.length)partsBySection.messages=newStory;
     const pilot=[...(split.prefix?[split.prefix]:[]),...(d.request.assistantText.trim()?[{role:'ai',text:d.request.assistantText,rangeUtf16:[0,d.request.assistantText.length],field:'assistantText'}]:[])];
@@ -177,13 +184,29 @@ function projectionPlan(p,{cycleIds=null,manual=null}={}){
     if(!parts.length){issue('回合沒有可分類文字');continue}partsBySection[choice]=projectionRows(e,choice,parts)
    }
    const rows={...(linked.length?{messages:linked}:{})};
+   const pendingSections=[];
    for(const [key,items] of Object.entries(partsBySection)){
     const arr=next[key]||[];check(Array.isArray(arr),'輪迴分頁格式不符：'+key);
     if(items.some(m=>arr.some(x=>x.id===m.id)))throw Error('持續聊天穩定 ID 已存在但缺少投影清冊');
-    next[key]=[...arr,...items];rows[key]=items.map(m=>m.id);
-    if(key==='messages')stats.storyAdded+=items.length;else if(!choice&&key==='pilotMessages')stats.pilotAdded+=items.length;else stats.manualAdded+=items.length
+    let additions=items,links=[];
+    if(key!=='messages'&&!force){
+     const reported=p.chain.generations.get(d.generationId)?.data.reportedChatId;
+     const keep=[];for(const m of items){
+      const exact=arr.filter(x=>x.role===m.role&&(x.role==='me'||(x.manager||x.author)===m.manager)&&sameText(x.text||x.summary,m.text));
+      const proven=exact.filter(x=>x.sourceLiveSha256===e.hash&&(x.sourceLiveField===m.sourceLiveField||x.sourceLiveRole===m.sourceLiveRole)||reported&&x.predecessorSource?.chatId===reported);
+      if(exact.length===1&&proven.length===1){links.push(proven[0].id);continue}
+      if(exact.length){pendingSections.push({section:key,role:m.role,reason:'舊館藏同正文但來源未能唯一確認',rangeUtf16:m.sourceLiveRangeUtf16});continue}
+      keep.push(m)
+     }
+     additions=keep;
+    }
+    if(key==='messages'&&storyBefore){const at=arr.findIndex(x=>x.id===storyBefore);check(at>=0,'歷史插入錨點已不存在');next[key]=[...arr.slice(0,at),...additions,...arr.slice(at)]}
+    else if(additions.length)next[key]=[...arr,...additions];
+    rows[key]=[...links,...additions.map(m=>m.id)];
+    if(key==='messages')stats.storyAdded+=additions.length;else if((!choice||force)&&key==='pilotMessages')stats.pilotAdded+=additions.length;else stats.manualAdded+=additions.length
    }
-   ledger[e.hash]={generationId:d.generationId,turnId:d.turnId,sequence:d.sequence,sourceSha256:e.hash,kind:choice||'whif',rows};reports.push({hash:e.hash,sequence:d.sequence,rows,linked:linked.length})
+   if(pendingSections.length)issue('部分副駕駛／分類文字與舊館藏可能重複；原件完整保留，未猜測合併');
+   ledger[e.hash]={generationId:d.generationId,turnId:d.turnId,sequence:d.sequence,sourceSha256:e.hash,kind:force?'whif':choice||'whif',rows,...(pendingSections.length?{pendingSections}:{})};reports.push({hash:e.hash,sequence:d.sequence,rows,linked:linked.length})
   }
   if(reports.length){next.liveProjection=ledger;changes.push({id:old.id,before:old,after:next,reports})}
  }

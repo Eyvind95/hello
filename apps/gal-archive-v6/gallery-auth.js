@@ -55,7 +55,7 @@ async function start(main,initialize,cleanup=null,{migrationAccess=false}={}){
    pinned=uid;
    try{
     const token=controller.select(uid),guard=()=>{controller.assertActive(token);return true};
-    const handle=Object.freeze({uid,guard,execute:(zone,ops)=>controller.execute(token,zone,ops),atomicUpdate:(zone,reads,planner)=>controller.atomicUpdate(token,zone,reads,planner),withCloudRow:work=>controller.withCloudRow(token,work),...(migrationAccess?{withMigration:work=>controller.withMigration(token,work)}:{})});
+    const handle=Object.freeze({uid,guard,execute:(zone,ops)=>controller.execute(token,zone,ops),atomicUpdate:(zone,reads,planner)=>controller.atomicUpdate(token,zone,reads,planner),withCloudRow:work=>controller.withCloudRow(token,work),withLiveProjection:work=>controller.withLiveProjection(token,work),...(migrationAccess?{withMigration:work=>controller.withMigration(token,work)}:{})});
     lease=handle;await initialize(handle);guard();if(dead||handle!==lease)return;
     ready=true;root.inert=false;root.hidden=false;root.dispatchEvent(new Event('gallery:ready'));status('已登入：'+(user.email||'Google 帳號')+'。僅使用本帳號的獨立本機館藏。')
    }catch(e){if(!dead&&auth.currentUser?.uid===uid)fail(e)}

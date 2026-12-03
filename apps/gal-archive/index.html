@@ -556,7 +556,7 @@ async function archiveMountLiveSummarySources(r){
   lease.guard();if(selected!==r.id||tab!=='gptReview'||!host.isConnected)return;
   const rows=archiveVisibleExtras(r,'gptEvaluations');
   const imported=new Set(rows.filter(x=>x.sourceLiveSha256).map(x=>x.sourceLiveSha256+':'+(x.sourceLiveRole||'both')));
-  const usable=turns.filter(x=>String(x.data?.request?.playerText||'').trim()||String(x.data?.request?.assistantText||'').trim());
+  const usable=turns.filter(x=>api.splitWhif(x.data.request.playerText).kind==='plain'&&(!r.liveProjection?.[x.hash]||r.liveProjection[x.hash].kind==='gptEvaluations')&&(String(x.data.request.playerText||'').trim()||String(x.data.request.assistantText||'').trim()));
   host.replaceChildren();
   if(!usable.length){host.textContent='目前沒有已綁定此輪迴、可加入總結的持續聊天回合。';return}
   for(const item of usable){
@@ -564,10 +564,10 @@ async function archiveMountLiveSummarySources(r){
    const player=String(d.request.playerText||'').trim(),assistant=String(d.request.assistantText||'').trim(),label=document.createElement('span');
    const preview=(assistant||player).replace(/\s+/g,' ');
    label.textContent=(item.personName||d.predecessorId)+'｜#'+d.sequence+'｜'+preview.slice(0,90)+(preview.length>90?'…':'');
-   const done=imported.has(item.hash+':both')||((!player||imported.has(item.hash+':user'))&&(!assistant||imported.has(item.hash+':assistant')));
+   const done=r.liveProjection?.[item.hash]?.kind==='gptEvaluations'||imported.has(item.hash+':both')||((!player||imported.has(item.hash+':user'))&&(!assistant||imported.has(item.hash+':assistant')));
    const button=document.createElement('button');button.type='button';button.className='btn small';button.dataset.summaryLiveAdd='1';button.textContent=done?'已加入':'整回加入總結';button.disabled=done;
    button.onclick=async()=>{if(button.disabled)return;button.disabled=true;try{
-    const fresh=await api.read(lease),plan=api.projectionPlan(fresh,{cycleIds:[r.id],manual:{hash:item.hash,section:'gptEvaluations'}});await api.applyProjection(lease,plan);
+    const fresh=await api.read(lease),plan=api.projectionPlan(fresh,{cycleIds:[r.id],manual:{hash:item.hash,section:'gptEvaluations'}});const result=await api.applyProjection(lease,plan);if(result.issues.length)throw Error('部分內容與舊館藏相同，已保留原件，請在持續聊天核對');
     notify('已把持續聊天這一回的皮卡＋GPT加入總結');await refresh();
    }catch(err){button.disabled=false;notify('加入總結失敗：'+err.message)}};
    box.append(label,button);host.append(box);
@@ -1004,7 +1004,7 @@ function galNativeVerify(obj,r){
 }
 function galNativeBuildPlan(obj,r){
  const v=galNativeVerify(obj,r);
- if(Object.keys(r.liveProjection||{}).length||(r.messages||[]).some(m=>m.sourceKind==='live-whif-transcript'))v.fail.push('此輪迴含持續聊天已收錄劇情；原生整輪覆蓋可能遺失後續，禁止覆蓋，保留原件');
+ if(Object.values(r.liveProjection||{}).some(l=>l.rows?.messages?.length)||(r.messages||[]).some(m=>m.sourceKind==='live-whif-transcript'))v.fail.push('此輪迴含持續聊天已收錄劇情；原生整輪覆蓋可能遺失後續，禁止覆蓋，保留原件');
  if(v.fail.length)return {...v,ok:false};
  const updated=structuredClone(r);
  const sourceKey=(row,event=false)=>row.sourceKind==='gal-ai-native'&&row.chatKey&&row.sourceEventId
@@ -1448,6 +1448,7 @@ function archiveTimeDisplay(m,galContext=null,storyEvent=false){
   else lines.push('ChatGPT 原始發言時間：未知');
   if(captured)lines.push('首次擷取：'+render(captured));
   if(received)lines.push('雲端接收：'+render(received));
+  if(m.sourceLiveSha256){lines.push('持續聊天保存 #'+(m.sourceLiveSequence??'未知')+'・SHA-256 '+m.sourceLiveSha256.slice(0,12));if(m.sourceLiveSavedAt&&archiveIsoTime(m.sourceLiveSavedAt))lines.push('自記錄保存時間：'+render(m.sourceLiveSavedAt));if(m.sourceLiveAttachments?.length)lines.push('原件附件參照 '+m.sourceLiveAttachments.length+' 份（在持續聊天查看，未猜測劇情附件歸屬）')}
   const basis=archiveChronologyTime(m,galContext).basis;
   if(storyEvent&&gal)lines.push('事件位置依原始掃描或手動定位保留');
   else if(['gal','gal-paired','gal-auto-continue'].includes(basis))lines.push('排序優先：Gal AI 劇情時間');
@@ -1460,7 +1461,7 @@ function archiveTimeDisplay(m,galContext=null,storyEvent=false){
 
 function renderPredecessorSection(r,key){
  const labels={casinoLogs:'賭場',realChatLogs:'現實聊天',rejectedEvents:'我拒絕的事件'},items=r[key]||[],rejected=key==='rejectedEvents';
- $('tabBody').innerHTML='<div class="sectionhead"><h3>'+labels[key]+' <span class="stat">（'+items.length+' 則）</span></h3></div><p class="note">'+(rejected?'僅前輩考古可復原的未接取事件；不屬於正史，不計入已接事件或完整對話。時間與事件原文缺失不可猜測。':'前輩考古原文，與 Gal AI 劇情分開保存；左：GPT，右：皮卡。')+'</p><div class="chat">'+(items.length?items.map((m,i)=>'<div class="message '+(m.role==='me'?'me':'ai')+'"><div class="bubble"><div class="who">'+safe(m.role==='me'?'皮卡':m.manager||'前輩')+' · #'+(i+1)+'</div>'+archiveTimeDisplay(m)+(rejected?'<div class="note">未接取／非正史 · '+safe(m.rejectedEvidence?.title||'未命名事件')+'</div>':'')+'<div class="body">'+safe(m.text||'')+'</div>'+(rejected?'<div class="note">玩家拒絕證據（來源 #'+safe(String(m.rejectedEvidence?.decisionIndex??'未知'))+'）</div><div class="body">'+safe(m.rejectedEvidence?.decisionText||'未保存')+'</div>':'')+'<div class="note">考古來源 #'+safe(String(m.predecessorSource?.index??'未知'))+'</div></div></div>').join(''):'<div class="empty">尚無考古紀錄；不代表歷史中一定不存在。</div>')+'</div>';
+ $('tabBody').innerHTML='<div class="sectionhead"><h3>'+labels[key]+' <span class="stat">（'+items.length+' 則）</span></h3></div><p class="note">'+(rejected?'前輩考古的未接取事件，以及由玩家明確分類的持續聊天拒絕事件討論；皆不計入已接事件或完整對話。時間與事件原文缺失不可猜測。':'前輩考古原文，與 Gal AI 劇情分開保存；左：GPT，右：皮卡。')+'</p><div class="chat">'+(items.length?items.map((m,i)=>'<div class="message '+(m.role==='me'?'me':'ai')+'"><div class="bubble"><div class="who">'+safe(m.role==='me'?'皮卡':m.manager||'前輩')+' · #'+(i+1)+'</div>'+archiveTimeDisplay(m)+(rejected?'<div class="note">'+(m.sourceLiveClassification?'玩家分類的拒絕事件討論・非正史':'未接取／非正史 · '+safe(m.rejectedEvidence?.title||'未命名事件'))+'</div>':'')+'<div class="body">'+safe(m.text||'')+'</div>'+(rejected&&!m.sourceLiveClassification?'<div class="note">玩家拒絕證據（來源 #'+safe(String(m.rejectedEvidence?.decisionIndex??'未知'))+'）</div><div class="body">'+safe(m.rejectedEvidence?.decisionText||'未保存')+'</div>':'')+'<div class="note">'+(m.sourceLiveSha256?'持續聊天來源 #'+safe(String(m.sourceLiveSequence??'未知')):'考古來源 #'+safe(String(m.predecessorSource?.index??'未知')))+'</div></div></div>').join(''):'<div class="empty">尚無考古紀錄；不代表歷史中一定不存在。</div>')+'</div>';
 }
 function renderPilotChat(r){
   const items=r.pilotMessages||[],timeAudit=archivePilotTimeAudit(r),
