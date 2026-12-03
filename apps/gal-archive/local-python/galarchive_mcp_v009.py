@@ -980,7 +980,8 @@ def classification_history(owner, generation):
         if tag is not None:
             validate_classification(tag)
         turns[i] = {"sequence": i, "turnId": d["turnId"], "turnSha256": previous,
-                    "classification": tag, "revisionSha256": None}
+                    "classification": tag, "revisionSha256": None,
+                    "path": item[0].relative_to(root()).as_posix()}
     folder = safe_live_dir("predecessors", owner, generation, "classifications")
     history = []
     ids = set()

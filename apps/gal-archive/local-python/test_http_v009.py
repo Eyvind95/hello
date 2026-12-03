@@ -36,7 +36,8 @@ class HTTPTests(unittest.TestCase):
                 self.assertEqual(c.delete("/mcp",headers=HEAD).status_code,405)
                 discovery = rpc("tools/list",{})
                 self.assertEqual(discovery.status_code,200,discovery.text)
-                self.assertEqual(len(discovery.json()["result"]["tools"]),16)
+                self.assertEqual(len(discovery.json()["result"]["tools"]),18)
+                self.assertTrue({"list_live_classifications","save_live_classifications"}.issubset({t["name"] for t in discovery.json()["result"]["tools"]}))
                 # Exercise actual new MCP schemas over the stateless HTTP endpoint.
                 import uuid
                 gen = str(uuid.uuid4())

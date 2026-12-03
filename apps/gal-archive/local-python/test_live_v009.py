@@ -183,7 +183,6 @@ class LiveTests(unittest.TestCase):
 if __name__=="__main__":
     unittest.main()
 
-class ClassificationSupplementTests(LiveTests):
     def test_batch_supplement_and_correction(self):
         first = g.append_live_turn(**self.args())
         second = g.append_live_turn(**self.args(previous_sha256=first["sha256"]))
