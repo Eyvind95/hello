@@ -1,17 +1,17 @@
 (function(root,factory){const n=typeof module==='object'&&module.exports,api=factory(n?require('./v6-core'):root.GalArchiveV6,n?require('./people-core'):root.GalArchiveV6People,n?require('../gal-archive/archive-pilot-import'):root.ArchivePilotImport,n?require('./v6-cycle-bridge'):root.GalArchiveV6CycleBridge,n?require('../gal-archive/chrome-extension/predecessor-chat-core'):root.GalPredecessorChat);if(n)module.exports=api;else root.GalArchiveV6LibraryImport=api})(globalThis,function(core,people,legacy,bridge,scanner){
 'use strict';
 const check=(v,m)=>{if(!v)throw Error(m)},eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),encode=s=>new TextEncoder().encode(s);
-const RECOVERY='gal-archive-v6-reviewed-recovery-batch';
+const RECOVERY='gal-archive-v6-reviewed-recovery-batch',REPAIR='gal-archive-v6-reviewed-alias-repair';
 const sections=['pilotMessages','quizLogs','casinoLogs','realChatLogs','rejectedEvents'];
-async function audit(records){
+async function audit(records,{full=false}={}){
  const out=[];
- for(const r of records){const sectionsOut={};for(const key of sections){const rows=r[key]||[],groups=new Map(),inversions=[];
+ for(const r of records){const sectionsOut={};for(const key of [...sections,'gptEvaluations']){const rows=r[key]||[],groups=new Map(),inversions=[];
    for(const [i,m] of rows.entries()){const s=m.predecessorSource;if(!s?.chatId||!Number.isSafeInteger(s.index))continue;const k=JSON.stringify([s.chatId,s.sha256,s.manager||null]);const old=groups.get(k),start=s.fragments?.[0]?.rangeUtf16?.[0]||0;
     if(old&&(s.index<old.index||s.index===old.index&&start<old.start))inversions.push({previous:old.position,current:i+1,previousIndex:old.index,currentIndex:s.index,chatId:s.chatId});groups.set(k,{position:i+1,index:s.index,start})}
    sectionsOut[key]={count:rows.length,inversions,unbound:rows.filter(m=>!m.predecessorSource?.chatId).length};
-   if(key==='quizLogs')sectionsOut[key].rows=await Promise.all(rows.map(async(m,i)=>({position:i+1,id:m.id,role:m.role,manager:m.manager||'',text:m.text||'',textSha256:await core.digest(encode(m.text||'')),predecessorSource:m.predecessorSource||null,images:m.images||[]})))
+   if(key==='quizLogs'||full)sectionsOut[key].rows=await Promise.all(rows.map(async(m,i)=>({position:i+1,id:m.id,role:m.role,manager:m.manager||m.author||'',text:m.text||m.summary||m.review||'',textSha256:await core.digest(encode(m.text||m.summary||m.review||'')),predecessorSource:m.predecessorSource||null,predecessorAliases:m.predecessorAliases||[],images:m.images||[],...(full?{record:structuredClone(m)}:{})})))
   }out.push({target:legacy.binding(r),sections:sectionsOut})}
- return {format:'gal-archive-v6-archaeology-audit',version:1,readOnly:true,createdAt:new Date().toISOString(),cycles:out}
+ return {format:'gal-archive-v6-archaeology-audit',version:2,readOnly:true,full,createdAt:new Date().toISOString(),cycles:out}
 }
 async function recovery({bundle,trust,manifest,heart,records,loadSource,repairOrder}){
  check(bundle.version===1&&bundle.reviewOnly===true&&bundle.canonical===false&&bundle.importable===false&&Array.isArray(bundle.candidateTexts)&&bundle.candidateTexts.length>0&&bundle.candidateTexts.length<=16&&typeof loadSource==='function','復原批次格式或本機原件讀取器不符');
@@ -28,9 +28,22 @@ async function recovery({bundle,trust,manifest,heart,records,loadSource,repairOr
  }
  return {recovery:true,changes:[...combined.values()]};
 }
+async function aliasRepair({bundle,manifest,heart,records}){
+ check(bundle.version===1&&bundle.reviewOnly===true&&bundle.canonical===false&&bundle.importable===false&&bundle.candidate?.format===legacy.BUNDLE,'別名修復包格式不符');
+ const p=legacy.unpack(bundle.candidate),source=encode(p.sourceText),sha=await core.digest(source);
+ const binding=manifest.entries.find(e=>e.sha256===sha&&e.kind==='original');check(binding,'別名修復原件不在獨立私人清冊');
+ await people.verify(source,manifest,heart,binding.personId,sha,scanner);
+ const old=legacy.resolveTarget(records,p.pack),keys=['pilotMessages','quizLogs'],fingerprint=async key=>core.digest(encode(JSON.stringify((old[key]||[]).filter(m=>m.predecessorSource?.chatId===p.source.chatId))));
+ const result=legacy.reviewedRepair(old,p.source,p.pack,sha);
+ check(keys.every(k=>bundle.expected?.[k]&&Number.isSafeInteger(bundle.expected[k].duplicates)&&Number.isSafeInteger(bundle.expected[k].matched)&&/^[0-9a-f]{64}$/.test(bundle.expected[k].beforeSha256)),'缺少獨立修復核對值');
+ const unchanged=eq(old,result.updated);
+ if(!unchanged)for(const k of keys){const e=bundle.expected[k],c=result.counts[k];check(await fingerprint(k)===e.beforeSha256&&c.duplicates===e.duplicates&&c.matched===e.matched,'正式館藏與鑑識備份不同，停止修復：'+k)}
+ return {aliasRepair:true,changes:[{target:legacy.binding(old),before:old,after:result.updated,counts:result.counts}]};
+}
 async function plan({bundle,trust,manifest,heart,records,personId,loadSource,repairOrder=false}){
  people.validate(manifest,heart);
  check(Array.isArray(records)&&new Set(records.map(x=>x.id)).size===records.length,'輪迴清冊不唯一');
+ if(bundle?.format===REPAIR)return aliasRepair({bundle,manifest,heart,records});
  if(bundle?.format===RECOVERY)return recovery({bundle,trust,manifest,heart,records,loadSource,repairOrder});
  check(bundle?.format===legacy.BUNDLE||bundle?.format===bridge.BUNDLE,'不是已支援的前輩考古單檔');
  const source=encode(bundle.sourceText),sha=await core.digest(source),binding=manifest.entries.find(e=>e.sha256===sha&&e.personId===personId&&e.kind==='original');
@@ -63,5 +76,5 @@ async function commit(lease,preview,{confirmed=false}={}){
  const readback=[];for(const change of changes){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:change.target.cycleId}]);lease.guard();const expected=out.result.find(x=>x.id===change.target.cycleId)||change.after;check(eq(saved,expected),'已提交但回讀不同：'+change.target.cycleTitle);readback.push({target:change.target,counts:Object.fromEntries(sections.map(k=>[k,(saved[k]||[]).length]))})}
  return {changed:out.result.length,readback};
 }
-return Object.freeze({plan,commit,audit,RECOVERY});
+return Object.freeze({plan,commit,audit,RECOVERY,REPAIR});
 });

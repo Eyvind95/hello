@@ -54,6 +54,66 @@ function mergeVerifiedOrder(prior,merged,incoming,repair=false){
  }
  return {rows:old,order:{conflicts,moved,inserted:fresh.length,repair:repair===true}}
 }
+const compactText=s=>typeof s==='string'?s.replace(/[\s\u0085]+/gu,''):'';
+function aliasMatch(rows,m){
+ const s=m.predecessorSource;if(!s?.chatId||!s.id)return null;
+ const matches=rows.filter(x=>Array.isArray(x.predecessorAliases)&&x.predecessorAliases.some(a=>{const q=a?.predecessorSource;return q?.chatId===s.chatId&&q.id===s.id&&q.sha256===s.sha256&&a.role===m.role&&a.manager===m.manager&&a.text===m.text&&equal(a.rejectedEvidence,m.rejectedEvidence)}));
+ if(matches.length>1)fail('同一來源別名對應多則館藏，請先核對');
+ if(matches.length&&compactText(matches[0].text)!==compactText(m.text))fail('既有別名對應的正文曾修改，請先核對');
+ return matches[0]||null;
+}
+function crossSchemeConflict(rows,m,sourceRows){
+ const s=m.predecessorSource;if(m.role!=='ai'||!s?.chatId||!/^assistant\|(turn|message):/.test(s.id||''))return false;
+ const isModern=s.id.startsWith('assistant|message:'),prev=sourceRows?.[s.index-1];
+ return rows.some(x=>{const q=x.predecessorSource;if(x.role!==m.role||x.manager!==m.manager||q?.chatId!==s.chatId||!q.id||!compactText(m.text)||compactText(x.text)!==compactText(m.text))return false;
+  if(isModern)return q.id.startsWith('assistant|turn:')&&(!prev||prev.role!=='user'||q.id==='assistant|'+prev.id.slice(5));
+  return q.id.startsWith('assistant|message:');
+ });
+}
+function reviewedRepair(r,source,pack,sha){
+ const view=sourceView(source),raw=validateRows(view.rows,view.joined);
+ if(pack.version!==2)fail('別名修復需要已核定 V2 分類候選');
+ const keys=['pilotMessages','quizLogs'],base={...structuredClone(r),pilotMessages:[],quizLogs:[],easterEggs:'',casinoLogs:[],realChatLogs:[],rejectedEvents:[]};
+ const canonical=plan(base,source,{...pack,easterEggs:[],casinoLogs:[],realChatLogs:[],rejectedEvents:[]},sha).updated;
+ const after=structuredClone(r),counts={};
+ for(const key of keys){
+  const prior=r[key]||[],targets=canonical[key],bySource=new Map(targets.map(m=>[m.predecessorSource.id,m])),byTurn=new Map(),groups=new Map(),matched=new Set();
+  for(const m of targets){const s=m.predecessorSource,prev=view.rows[s.index-1];if(m.role==='ai'&&s.id.startsWith('assistant|message:')&&prev?.role==='user'&&prev.id.startsWith('user|turn:')){const k='assistant|'+prev.id.slice(5),list=byTurn.get(k)||[];list.push(m);byTurn.set(k,list)}}
+  if(new Set(prior.map(x=>x.id)).size!==prior.length)fail('既有紀錄 ID 不唯一：'+key);
+  for(const x of prior){const q=x.predecessorSource;if(q?.chatId!==source.chatId||!q.id||!str(q.sha256)||!str(x.text))continue;
+   let options=[];const direct=bySource.get(q.id);
+   if(direct&&direct.role===x.role&&direct.manager===x.manager&&direct.text===x.text)options=[direct];
+   else if(x.role==='ai'&&q.id.startsWith('assistant|turn:'))options=(byTurn.get(q.id)||[]).filter(m=>m.manager===x.manager&&compactText(m.text)===compactText(x.text));
+   if(options.length>1)fail('跨版本來源不唯一：'+x.id);
+   if(options.length===1){const m=options[0],list=groups.get(m.id)||[];list.push(x);groups.set(m.id,list);matched.add(x.id)}
+  }
+  const used=new Set(),ordered=[],ranks=new Map(),duplicates=[...groups.values()].reduce((n,v)=>n+v.length-1,0);
+  const unique=values=>{const out=[];for(const v of values)if(!out.some(x=>equal(x,v)))out.push(structuredClone(v));return out};
+  for(const x of prior){if(!matched.has(x.id)){ordered.push(structuredClone(x));continue}
+   const m=targets.find(m=>groups.get(m.id)?.some(y=>y.id===x.id));if(used.has(m.id))continue;used.add(m.id);
+   const members=groups.get(m.id),keep=members.find(y=>y.id===m.id&&y.predecessorSource.sha256===sha)||members.find(y=>y.id===m.id)||members[0];
+   const clean=y=>Object.fromEntries(Object.entries(y).filter(([k])=>k!=='predecessorAliases'));
+   const original={...structuredClone(keep),...structuredClone(m),images:unique(members.flatMap(y=>y.images||[]))};
+   delete original.predecessorAliases;
+   const imageIds=new Map();for(const im of original.images){if(im?.id&&imageIds.has(im.id)&&!equal(imageIds.get(im.id),im))fail('附圖 ID 衝突，停止修復');if(im?.id)imageIds.set(im.id,im)}
+   const aliases=unique(members.flatMap(y=>[...(y.predecessorAliases||[]),...(!equal(clean(y),original)?[clean(y)]:[])]));
+   if(aliases.length)original.predecessorAliases=aliases;
+   ordered.push(original);ranks.set(original.id,m.predecessorSource.index);
+  }
+  // Extra records outside the classification list are not deleted. A current
+  // snapshot row can participate in ordering only when its exact source is verified.
+  let extraVerified=0;
+  for(const x of ordered){if(ranks.has(x.id))continue;const q=x.predecessorSource,row=raw.get(q?.id);
+   if(q?.chatId===source.chatId&&q.sha256===sha&&row&&row.index===q.index&&row.role===(x.role==='me'?'user':'assistant')&&(x.role==='me'||x.manager===pack.manager)&&str(x.text)&&row.text.includes(x.text)){ranks.set(x.id,row.index);extraVerified++}
+  }
+  if(new Set(ordered.map(x=>x.id)).size!==ordered.length)fail('修復後 ID 衝突：'+key);
+  const sorted=ordered.filter(x=>ranks.has(x.id)).sort((a,b)=>ranks.get(a.id)-ranks.get(b.id));let index=0,moved=0;
+  for(let i=0;i<ordered.length;i++)if(ranks.has(ordered[i].id)){const y=sorted[index++];if(y.id!==ordered[i].id)moved++;ordered[i]=y}
+  after[key]=ordered;counts[key]={before:prior.length,after:ordered.length,duplicates,matched:groups.size,unmatched:prior.length-matched.size,missingCandidate:targets.length-groups.size,extraVerified,moved};
+ }
+ if(!sameUnchanged(r,after)||!['easterEggs','casinoLogs','realChatLogs','rejectedEvents','gptEvaluations'].every(k=>equal(r[k],after[k])))fail('非修復分頁有變更');
+ return {updated:after,counts};
+}
 function plan(r,source,pack,sha,{repairOrder=false}={}){
  if(!obj(r)||!str(r.world)||!str(r.id)||!str(r.title))fail('缺少目前輪迴');
  if(!obj(pack)||pack.format!==FORMAT||![1,2,3].includes(pack.version))fail('不是支援的前輩考古匯入 JSON');
@@ -100,10 +160,11 @@ function plan(r,source,pack,sha,{repairOrder=false}={}){
  function merge(key,incoming){
   const old=r[key]||[];if(!Array.isArray(old))fail('舊資料格式異常');
   const next=structuredClone(old),positions=new Map();old.forEach((m,i)=>{if(m?.id){if(positions.has(m.id))fail('舊資料ID重複，請先核對');positions.set(m.id,i)}});
-  let added=0,replaced=0,retainedEarlierDigest=0;
+  let added=0,replaced=0,retainedEarlierDigest=0;const verified=[];
   for(const m of incoming){
    const i=positions.get(m.id);
-   if(i===undefined){next.push(m);added++;continue}
+   if(i===undefined){const alias=aliasMatch(old,m);if(alias){verified.push({...m,id:alias.id});retainedEarlierDigest++;continue}if(crossSchemeConflict(old,m,view.rows))fail('疑似跨掃描版本重複，請先使用已核定別名修復：'+key+'｜'+m.predecessorSource.id);next.push(m);verified.push(m);added++;continue}
+   verified.push(m);
    const prior=old[i],ref=prior.predecessorSource;
    const where='（'+key+'；新來源 index '+m.predecessorSource.index+'；ID '+m.predecessorSource.id+'）';
    const mismatch=[];
@@ -125,7 +186,7 @@ function plan(r,source,pack,sha,{repairOrder=false}={}){
    if(prior.text!==m.text)fail('既有同來源文字不同，請人工核對'+where);
    next[i]={...structuredClone(prior),...m,images:structuredClone(prior.images||[])};replaced++;
   }
-  return {...mergeVerifiedOrder(old,next,incoming,repairOrder),added,replaced,preserved:old.length-replaced,retainedEarlierDigest};
+  return {...mergeVerifiedOrder(old,next,verified,repairOrder),added,replaced,preserved:old.length-replaced,retainedEarlierDigest};
  }
  const pilot=merge('pilotMessages',incomingPilot),quiz=merge('quizLogs',incomingQuiz),summary=merge('gptEvaluations',incomingSummaries),pilotMessages=pilot.rows,quizLogs=quiz.rows,gptEvaluations=summary.rows;
  if(!Array.isArray(pack.easterEggs))fail('彩蛋清單格式錯誤');
@@ -144,5 +205,5 @@ function plan(r,source,pack,sha,{repairOrder=false}={}){
  return {updated,counts,sourceCount:view.rows.length,sourceStatus:source.status,sourceEvidence:{joined:view.joined,localCount:view.localCount,isolated,canonical:source.canonical===true},merge:{pilot:{added:pilot.added,replaced:pilot.replaced,preserved:pilot.preserved,retainedEarlierDigest:pilot.retainedEarlierDigest},quiz:{added:quiz.added,replaced:quiz.replaced,preserved:quiz.preserved,retainedEarlierDigest:quiz.retainedEarlierDigest},summary:{added:summary.added,replaced:summary.replaced,preserved:summary.preserved,retainedEarlierDigest:summary.retainedEarlierDigest},quizMissing:incomingQuiz.length===0,quizPartial:incomingQuiz.length>0&&(!incomingQuiz.some(m=>m.role==='me')||!incomingQuiz.some(m=>m.role==='ai'))},attachments:incomingPilot.concat(incomingQuiz,incomingSummaries,...Object.values(extraIncoming)).reduce((n,m)=>n+m.predecessorSource.attachments.length+(m.rejectedEvidence?.decisionAttachments.length||0),0)};
 }
 function sameUnchanged(before,after){return equal(Object.fromEntries(Object.entries(before).filter(([k])=>!FIELDS.includes(k)&&k!=='updatedAt')),Object.fromEntries(Object.entries(after).filter(([k])=>!FIELDS.includes(k)&&k!=='updatedAt')))}
-return {FORMAT,BUNDLE,binding,resolveTarget,unpack,plan,sameUnchanged,mergeVerifiedOrder};
+return {FORMAT,BUNDLE,binding,resolveTarget,unpack,plan,sameUnchanged,mergeVerifiedOrder,reviewedRepair,aliasMatch,crossSchemeConflict};
 });
