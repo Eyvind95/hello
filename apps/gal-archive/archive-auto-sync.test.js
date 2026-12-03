@@ -120,7 +120,7 @@ test('V6 PWA transition does not replay cached sync code; legacy standalone incl
  const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const sync=fs.readFileSync(path.join(root,'archive-auto-sync.js'),'utf8');
- assert.match(sw,/gal-archive-v6-online-transition-25/);
+ assert.match(sw,/gal-archive-v6-online-transition-26/);
  assert.match(sw,/cache:'no-store'/);
  assert.doesNotMatch(sw,/caches\.match|cache\.put|\.addAll\(/);
  assert.match(sync,/window\.ArchiveScopedReadOnly\)return/);
