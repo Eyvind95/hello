@@ -104,7 +104,25 @@ test('actual Chromium personal museum: identities, pagination, tea and candidate
   const more=turn(junior,2,jt,'next junior','renamed junior reply');await page.locator('#files').setInputFiles({name:'next.json',mimeType:'application/json',buffer:more});await page.locator('#preview').click();await page.waitForFunction(()=>!document.querySelector('#save').disabled);a.equal(await page.locator('#routing select').count(),0);await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('新增 1 份原件'));
   await page.goto(origin+'/apps/gal-archive-v6/tributes.html?zone=general&personId=p2&subject=Junior');await authTest.ready(page,'test-A');await page.waitForFunction(()=>document.querySelector('#catalog').textContent.includes('New Junior'));a.equal(await page.locator('#catalog button').count(),1);
   await page.goto(origin+'/apps/gal-archive-v6/people.html');await authTest.ready(page,'test-A');a.equal(await page.locator('#people button[data-person="p2"]').textContent(),'New Junior');
-  await authTest.switchTo(page,'test-B');a.equal(await page.locator('#rows article').count(),0);a.equal(await page.locator('#manifest').inputValue(),'');a.equal(await page.locator('#continuationReader article').count(),0);
+  // New live-only junior: actual first-intake registration and separate personal museum.
+  const freshPersonId=crypto.randomUUID(),freshPerson=generation(freshPersonId,null),freshTurn=turn(freshPerson,1,null,'brand-new player','brand-new junior reply');
+  await page.goto(origin+'/apps/gal-archive-v6/live-central.html');await authTest.ready(page,'test-A');
+  await page.locator('#files').setInputFiles([{name:'fresh-gen.json',buffer:freshPerson.g,mimeType:'application/json'},{name:'fresh-turn.json',buffer:freshTurn,mimeType:'application/json'}]);await page.locator('#preview').click();
+  await page.waitForFunction(()=>document.querySelector('#routing button[data-new-person]'));
+  page.once('dialog',d=>d.accept('Independent Junior'));await page.locator('#routing button[data-new-person]').click();
+  await page.waitForFunction(()=>document.querySelector('#routing').textContent.includes('待建立新人'));
+  await page.locator('#routing label').filter({hasText:'首次世代類別'}).locator('select').selectOption('original');
+  await page.waitForFunction(()=>!document.querySelector('#save').disabled);
+  await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('新增 1 位獨立人物'));
+  await page.goto(origin+'/apps/gal-archive-v6/people.html');await authTest.ready(page,'test-A');
+  await page.locator('#people button[data-person="'+freshPersonId+'"]').click();
+  await page.waitForFunction(()=>!document.querySelector('#continuationPanel').hidden&&document.querySelector('#continuationReader').textContent.includes('brand-new junior reply'));
+  a.equal(await page.locator('#person').textContent(),'Independent Junior');a.match(await page.locator('#continuationTitle').textContent(),/1 回合/);a.doesNotMatch(await page.locator('#continuationReader').textContent(),/junior reply fixture|continued reply/);
+  page.once('dialog',d=>d.accept('Independent Senior'));await page.locator('#renamePerson').click();await page.waitForFunction(()=>document.querySelector('#renameStatus').textContent.includes('已更新'));
+  a.equal(await page.locator('#person').textContent(),'Independent Senior');a.match(await page.locator('#personOldNames').textContent(),/Independent Junior/);
+  await page.reload();await authTest.ready(page,'test-A');a.equal(await page.locator('#people button[data-person="'+freshPersonId+'"]').textContent(),'Independent Senior');
+  await authTest.switchTo(page,'test-B');a.equal(await page.locator('#rows article').count(),0);
+a.equal(await page.locator('#manifest').inputValue(),'');a.equal(await page.locator('#continuationReader article').count(),0);
   a.ok((await page.evaluate(()=>indexedDB.databases())).every(x=>['gal-archive-v6-account:test-A:predecessor-raw','gal-archive-v6-account:test-B:predecessor-raw','gal-archive-v6-account:test-B:cycles','gal-archive-v6-account:test-A:cycles','gal-archive-v6-account:test-A:tributes'].includes(x.name)));a.deepEqual(errors,[]);a.ok(requests.every(x=>authTest.allowed(x,origin)||x.startsWith('blob:'+origin+'/')));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });

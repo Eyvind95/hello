@@ -7,3 +7,13 @@ test('dispatch distinct validators and preserve joined candidate rows rather tha
 test('reject heart identity, owner conflicts, invalid branch routing and tampered bytes',async()=>{for(const change of [e=>e.chatId='heart-0',e=>e.sha256=heart.bindings[0].sha256,e=>e.personId='p2',e=>e.kind='tea']){const x=f();change(x.e);a.throws(()=>c.validate(x.m,heart))}const x=f();x.m.entries.push({...x.e,sha256:'a'.repeat(64),personId:'p2',person:'Junior'});a.throws(()=>c.validate(x.m,heart));const y=f();await a.rejects(c.verify(y.b,y.m,heart,'p2',y.e.sha256,{}));await a.rejects(c.verify(Buffer.concat([y.b,Buffer.from(' ')]),y.m,heart,'p1',y.e.sha256,{}))});
 
 test('display rename preserves source inventory, stable identity and historical aliases',()=>{const {m}=f(),catalog={hash:'personal-catalog-v1',personalCatalog:true,manifest:m,heart},rows=[catalog],before=JSON.stringify(catalog);const a1=c.renamePlan(rows,'p2','New Junior','Junior');rows.push(a1.writes[0].value);a.equal(a1.result.name,'New Junior');a.deepEqual(a1.result.historicalNames,['Junior','New Junior']);a.equal(JSON.stringify(catalog),before);a.equal(c.validate(m,heart),m);a.throws(()=>c.renamePlan(rows,'p2','Synthetic','New Junior'),/衝突/);a.throws(()=>c.renamePlan(rows,'p2','heart-original','New Junior'),/衝突/);a.throws(()=>c.renamePlan(rows,'p2','X','Junior'),/已變更/);const a2=c.renamePlan(rows,'p2','Junior','New Junior');a.deepEqual(a2.result.historicalNames,['Junior','New Junior']);a.equal(a2.result.name,'Junior');a.equal(a2.writes[0].type,'put');a.equal(c.renamePlan(rows,'p2','New Junior','New Junior').writes.length,0);});
+
+test('local person registry preserves inventory, rejects colliding IDs and names, reuses rename history',()=>{
+ const {m}=f(),catalog={hash:'personal-catalog-v1',personalCatalog:true,manifest:m,heart},rows=[catalog],before=JSON.stringify(catalog);
+ const record=c.newPersonRecord(m,rows,heart,'new-person','Synthetic Junior');rows.push(record);
+ a.equal(c.displayPeople(m,rows,heart).length,3);a.equal(c.displayPeople(m,rows,heart).at(-1).local,true);
+ a.throws(()=>c.newPersonRecord(m,rows,heart,'new-person','Other'),/已存在/);
+ a.throws(()=>c.newPersonRecord(m,rows,heart,'other','Synthetic'),/已存在/);
+ a.throws(()=>c.newPersonRecord(m,rows,heart,base.SLOTS[0],'Other'),/已存在/);
+ const change=c.renamePlan(rows,'new-person','Synthetic Senior','Synthetic Junior');rows.push(change.writes[0].value);a.deepEqual(c.displayPeople(m,rows,heart).at(-1).historicalNames,['Synthetic Junior','Synthetic Senior']);a.equal(JSON.stringify(catalog),before)
+});

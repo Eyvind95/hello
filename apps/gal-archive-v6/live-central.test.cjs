@@ -152,3 +152,20 @@ test('assistant classification routes all seven sections, ignores quoted markers
  a.deepEqual(c.messages.slice(-2).map(x=>x.text),['實際玩家','實際 Gal']);for(const k of sections.filter(k=>k!=='easterEggs'))a.equal(c[k].length,k==='quizLogs'?3:2,k);a.match(c.easterEggs,/user easterEggs/);a.equal(c.liveProjection[turns[7].hash].classification.category,'quizLogs');a.equal(Object.keys(c.liveProjection).length,8);a.equal(core.projectionPlan(await core.read(lease)).changes.length,0);
  const invalid=turn(g,turns.length+1,prev);invalid.data.request.classification={category:'guess',story:false,cycleId:null};await a.rejects(parse({bytes:buf(invalid.data)}),/分類格式/);
 });
+
+test('first-time live-only person registration is atomic, distinct, immutable and reusable',async()=>{
+ const {lease,rows,cycles}=fixtureLease(),old=structuredClone(rows.get('personal-catalog-v1')),cycle=structuredClone(cycles.get('cy')),g=gen(uuid()),t=turn(g,1,null,'new user','new reply'),incoming=await parse(g,t);
+ const proposed={newPeople:{[g.predecessorId]:{name:'First Junior',role:'junior',createdAt:'2026-01-01T00:00:00Z'}},generations:{[g.generationId]:{scope:'original'}}};
+ const preview=await core.plan(lease,incoming,proposed);a.equal(preview.unresolved.length,0);a.equal(preview.newPeople.length,1);a.equal(preview.routes.get(g.generationId).personId,g.predecessorId);a.equal(rows.size,1);
+ await a.rejects(core.plan(lease,incoming,{...proposed,newPeople:{[g.predecessorId]:{...proposed.newPeople[g.predecessorId],name:'First'}}}),/衝突|已存在/);
+ await a.rejects(core.plan(lease,await parse(gen('p1','original-p1')),{newPeople:{p1:{name:'Fake junior',role:'junior',createdAt:'2026-01-01T00:00:00Z'}}}),/既有/);
+ const skip=await core.plan(lease,incoming,{...proposed,skipGenerationIds:[g.generationId]});a.equal(skip.newPeople.length,0);
+ a.deepEqual(await core.commit(lease,preview),{added:2,images:0,routes:1,people:1});
+ a.deepEqual(rows.get('personal-catalog-v1'),old);a.deepEqual(cycles.get('cy'),cycle);
+ const key=people.localPersonKey(g.predecessorId);a.equal(rows.get(key).person.name,'First Junior');
+ const next=turn(g,2,t,'new user2','new reply2');const saved=await core.read(lease);a.equal(saved.c.manifest.people.find(x=>x.id===g.predecessorId).name,'First Junior');
+ await people.rename(lease,g.predecessorId,'First Senior','First Junior');
+ const plan=await core.plan(lease,await parse(next));a.equal(plan.unresolved.length,0);a.equal(plan.newPeople.length,0);a.equal(plan.routes.get(g.generationId).personId,g.predecessorId);
+ a.deepEqual(await core.commit(lease,plan),{added:1,images:0,routes:0});a.deepEqual(await core.commit(lease,await core.plan(lease,incoming)),{added:0,images:0,routes:0});
+ a.equal((await core.read(lease)).c.manifest.people.find(x=>x.id===g.predecessorId).name,'First Senior');a.equal(rows.get(key).person.name,'First Junior');a.deepEqual(rows.get('personal-catalog-v1'),old)
+});
