@@ -49,3 +49,19 @@ test('actual Chromium isolated multi-cycle transaction, backup, CAS, exact rollb
  },fixture());a.deepEqual(result,{ok:true,targets:2,backups:1,receipts:1,restored:true});a.deepEqual(errors,[]);a.ok(requests.every(x=>x.startsWith(origin+'/')));await ctx.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r))}
 });
+
+test('reviewed recovery batch independently verifies joined evidence, retains original status and is idempotent',async()=>{
+ const f=fixture(),raw=JSON.parse(f.bundle.sourceText),p=JSON.parse(f.bundle.candidateText),lib=require('./library-import'),people=require('./people-core');
+ raw.format='gal-predecessor-prefix-supplement-evidence';raw.status='joined-observed-prefix';raw.importable=false;raw.continuity=false;raw.candidateRows=raw.rows;raw.rows=raw.rows.slice(0,1);raw.count=1;
+ const sourceBytes=buf(raw),sourceSha256=hash(sourceBytes);
+ p.mode='reviewed-spans';p.result.format='gal-archive-v6-reviewed-spans-preview';p.result.sourceSha256=sourceSha256;p.result.coverage={status:'verified-visible-fragments-only',qualification:'synthetic visible only'};
+ for(const t of p.result.targets)for(const e of t.pilotMessages)for(const x of e.fragments){x.sourceSha256=sourceSha256;x.sourceKey=JSON.stringify([raw.chatId,sourceSha256,x.sourceId])}
+ const candidateText=JSON.stringify(p),candidateBytes=Buffer.from(candidateText),trust={...f.trust.candidateApproval,entries:[{sha256:hash(candidateBytes),bytes:candidateBytes.length,mode:p.mode,zone:p.zone,reviewId:p.result.reviewId,label:'synthetic joined'}]};
+ const manifest={format:people.FORMAT,version:1,reviewOnly:true,canonical:false,importable:false,people:[{id:'owner',name:p.result.manager,role:'predecessor'}],entries:[{personId:'owner',person:p.result.manager,kind:'original',filename:'source.json',chatId:raw.chatId,sha256:sourceSha256,bytes:sourceBytes.length,rows:raw.candidateRows.length,format:raw.format,status:raw.status,rowField:'candidateRows'}]};
+ const bundle={format:lib.RECOVERY,version:1,reviewOnly:true,canonical:false,importable:false,candidateTexts:[candidateText]};
+ const args={records:f.records,bundle,trust,manifest,heart:f.trust.heartManifest,loadSource:async sha=>sha===sourceSha256?sourceBytes:null,repairOrder:true};
+ const preview=await lib.plan(args);a.equal(preview.changes.length,2);const row=preview.changes[0].after.pilotMessages[1];a.equal(row.predecessorSource.sourceStatus,raw.status);a.equal(row.predecessorSource.continuity,false);a.equal(row.predecessorSource.rowField,'candidateRows');a.deepEqual(preview.changes[0].after.messages,f.records[0].messages);
+ const records=f.records.map(x=>preview.changes.find(z=>z.target.cycleId===x.id)?.after||x),again=await lib.plan({...args,records});a.ok(again.changes.every(x=>JSON.stringify(x.before)===JSON.stringify(x.after)));
+ await a.rejects(()=>lib.plan({...args,loadSource:async()=>null}),/缺少已保存/);await a.rejects(()=>lib.plan({...args,loadSource:async()=>Buffer.from('tampered')}),/大小不符/);
+ const report=await lib.audit(records);a.equal(report.cycles[0].sections.pilotMessages.count,2);
+});
