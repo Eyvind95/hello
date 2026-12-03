@@ -205,3 +205,22 @@ test('verified successor may occupy independent junior gallery while immutable s
  const heartGen=gen(base.SLOTS[0],'heart-0'),ht=turn(heartGen),hc=gen(base.SLOTS[0],null,{generationId:heartGen.generationId,turnHash:ht.hash});await a.rejects(core.plan(lease,await parse(heartGen,ht,hc),{generations:{[hc.generationId]:{successorPersonId:'p2'}}}),/父世代/);
  a.equal(cycles.get('cy').messages[0].text,'原生正史不動');
 });
+
+test('retirement boundary splits one immutable generation, blocks even wrongly labelled tea from projection, and persists future append',async()=>{
+ const {lease,rows,cycles}=fixtureLease(),g=gen('p1','original-p1'),t1=turn(g,1,null,'我：\nActive player\n他：\nActive Gal','Active GPT'),t2=turn(g,2,t1,'我：\nTea player\n他：\nTea quoted Gal','Retired GPT'),t3=turn(g,3,t2,'Tea next','Tea reply');
+ const incoming=await parse(g,t1,t2),choice={generations:{[g.generationId]:{cycleId:'cy',teaFrom:2}}};
+ const p=await core.plan(lease,incoming,choice);a.equal(p.unresolved.length,0);a.equal(core.scopeTurns(p,g.generationId,'original').length,1);a.equal(core.scopeTurns(p,g.generationId,'tea').length,1);a.equal(core.effectiveCycle(p.routes.get(g.generationId),2),null);a.equal(core.projectionPlan(p).stats.storyAdded,2);a.equal(core.projectionPlan(p).stats.unbound,0);
+ a.throws(()=>core.projectionPlan(p,{manual:{hash:t2.hash,section:'messages',forceAppend:true}}),/茶話會/);
+ await core.commit(lease,p);await core.applyProjection(lease,core.projectionPlan(await core.read(lease)));a.deepEqual(cycles.get('cy').messages.map(x=>x.text),['原生正史不動','Active player','Active Gal']);a.deepEqual((await core.cycleEvidence(lease,'cy')).map(e=>e.hash),[t1.hash]);
+ const next=await core.plan(lease,await parse(t3));a.equal(core.scopeTurns(next,g.generationId,'tea').length,2);await core.commit(lease,next);const read=await core.read(lease);a.equal(read.stored.get(g.generationId).teaFrom,2);a.equal(read.chain.turns.get(g.generationId)[1].hash,t2.hash);a.equal((await core.commit(lease,await core.plan(lease,incoming))).added,0);
+ await a.rejects(core.setTeaFrom(lease,g.generationId,1),/已有輪迴收錄/);await a.rejects(core.setCycleFrom(lease,g.generationId,2,'cy'),/茶話會/);await a.rejects(core.setTeaFrom(lease,g.generationId,5),/序號/);
+ const child=gen('p1',null,{generationId:g.generationId,turnHash:t3.hash}),ct=turn(child),branch=await core.plan(lease,await parse(child,ct),{generations:{[child.generationId]:{inheritPerson:true}}});a.equal(branch.routes.get(child.generationId).scope,'tea');a.equal(core.effectiveCycle(branch.routes.get(child.generationId),1),null);
+ const successor=await core.plan(lease,await parse(child,ct),{generations:{[child.generationId]:{successorPersonId:'p2'}}});a.equal(successor.routes.get(child.generationId).scope,'original');a.equal(successor.routes.get(child.generationId).cycleId,null);
+ const row=rows.get(core.routeKey(g.generationId)),storage=require('./v6-account-local'),enc=await storage.encodeCloudRow('predecessor-raw','raw',row,()=>true),decoded=await storage.decodeCloudRow('predecessor-raw','raw',row.hash,enc.blob,enc.hash,()=>true);a.deepEqual(decoded,row);
+ const heartGen=gen(base.SLOTS[0],'heart-0'),ht=turn(heartGen);await a.rejects(core.plan(lease,await parse(heartGen,ht),{generations:{[heartGen.generationId]:{teaFrom:1}}}),/退休茶話會/);
+});
+test('saved unprojected generation can be split with no original rewrite and unrelated archive-only stays original',async()=>{
+ const {lease,rows}=fixtureLease(),g=gen('p1','original-p1'),t1=turn(g),t2=turn(g,2,t1);
+ const p=await core.plan(lease,await parse(g,t1,t2));await core.commit(lease,p);const before=rows.get(t2.hash);
+ const fresh=await core.setTeaFrom(lease,g.generationId,2);a.equal(fresh.stored.get(g.generationId).teaFrom,2);a.equal(core.scopeTurns(fresh,g.generationId,'original').length,1);a.equal(core.scopeTurns(fresh,g.generationId,'tea').length,1);a.deepEqual(rows.get(t2.hash),before);
+});
