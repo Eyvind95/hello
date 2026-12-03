@@ -35,7 +35,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
-  a.match(await page.title(),/V6\.3\.6/);a.match(await page.locator('h1').innerText(),/V6\.3\.6/);
+  a.match(await page.title(),/V6\.3\.7/);a.match(await page.locator('h1').innerText(),/V6\.3\.7/);
   a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
   a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/離線館藏尚未開放/);
   // Actual click navigation, not just visible anchors. Auth must persist across galleries.
@@ -45,7 +45,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
    a.equal(await page.locator('.gallery-nav a').count(),dest.endsWith('live-central.html')?5:4);if(dest.endsWith('live-central.html'))a.equal(await page.locator('#liveBack').isVisible(),true);
-   a.equal(await page.locator('.gallery-version').innerText(),'V6.3.6');
+   a.equal(await page.locator('.gallery-version').innerText(),'V6.3.7');
    a.equal(await page.locator('body').evaluate(e=>getComputedStyle(e).getPropertyValue('--bg').trim()),'#0b1020');
    const originalViewport=page.viewportSize();
    await page.setViewportSize({width:390,height:844});
@@ -58,6 +58,13 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal(await page.evaluate(()=>{const link=document.createElement('a');link.dataset.v6Nav='';link.href='https://example.invalid/';document.querySelector('.app').append(link);const allowed=link.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));link.remove();return allowed}),false);
   a.match(await page.locator('#cycles').innerText(),/A_PRIVATE_TITLE/);
   a.match(await page.locator('#content').innerText(),/A_PRIVATE_MESSAGE/);
+  // Exact tab sequence, unified event view, persistent selection and account-scoped preference.
+  a.deepEqual(await page.locator('#content .tabs button').evaluateAll(es=>es.map(e=>e.dataset.tab)),['chat','events','pilotChat','personality','gptReview','notes','quiz','easterEggs','opening','casinoLogs','lore','copilot']);
+  const navOriginal=await page.evaluate(()=>current());await page.evaluate(async()=>{const api=archiveScopedGuard(),r=current();await api.comparePut('cycles',{...r,events:[{id:'nav-declined',status:'declined',text:'NAV_NATIVE_DECLINED'}],rejectedEvents:[{id:'nav-rejected',role:'me',text:'NAV_ARCH_REJECTED',rejectedEvidence:{decisionText:'NAV_DECISION'}}],realChatLogs:[{id:'nav-real',role:'me',text:'NAV_REAL_CHAT'}]},r);await refresh()});
+  await page.locator('button[data-tab="events"]').click();a.match(await page.locator('#eventList').textContent(),/NAV_NATIVE_DECLINED/);a.match(await page.locator('#eventRejectedArchive').textContent(),/NAV_ARCH_REJECTED/);a.match(await page.locator('#eventRejectedArchive').textContent(),/NAV_DECISION/);a.equal(await page.locator('#eventRejectedArchive [data-event-status]').count(),0);
+  await page.locator('button[data-tab="pilotChat"]').click();await page.locator('#cycleRealChat summary').click();await page.waitForFunction(()=>document.querySelector('#cycleRealChat')?.textContent.includes('NAV_REAL_CHAT'));
+  await page.locator('button[data-tab="casinoLogs"]').click();await page.locator('button[data-cycle="same"]').click();a.equal(await page.locator('#content .tab.active').getAttribute('data-tab'),'casinoLogs');await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');a.equal(await page.locator('#content .tab.active').getAttribute('data-tab'),'casinoLogs');
+  await page.evaluate(async original=>{const api=archiveScopedGuard();await api.comparePut('cycles',original,current());await refresh()},navOriginal);await page.locator('button[data-tab="chat"]').click();
   // Restore the original V5 audit rail on authenticated V6: all six kinds, clicks and scoped blue-point persistence.
   // Real WHIF clipboard buttons must remain usable without changing records.
   const copyBefore=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles[0]);
@@ -175,8 +182,8 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   const created=await page.evaluate(async()=>await archiveScopedGuard().snapshot());const w=created.worlds.find(x=>x.name==='A_NEW_WORLD'),cycle=created.cycles.find(x=>x.title==='A_NEW_CYCLE');
   a.ok(w&&cycle&&cycle.world===w.id);a.equal(created.cycles.length,2);
   // Exercise all scoped append sections plus note creation and saving.
-  await page.locator('button[data-world="sentinel"]').click();
-  for(const [section,input,add,key,value] of [['chat','messageInput','addMessage','messages','A_NEW_MESSAGE'],['pilotChat','pilotInput','addPilotMessage','pilotMessages','A_NEW_PILOT'],['quiz','logInput','addLog','quizLogs','A_NEW_QUIZ'],['changes','logInput','addLog','changeLogs','A_NEW_CHANGE'],['events','eventInput','addEvent','events','A_NEW_EVENT']]){
+  await page.locator('button[data-tab="casinoLogs"]').click();await page.locator('button[data-world="sentinel"]').click();a.equal(await page.locator('#content .tab.active').getAttribute('data-tab'),'casinoLogs');
+  for(const [section,input,add,key,value] of [['chat','messageInput','addMessage','messages','A_NEW_MESSAGE'],['pilotChat','pilotInput','addPilotMessage','pilotMessages','A_NEW_PILOT'],['quiz','logInput','addLog','quizLogs','A_NEW_QUIZ'],['events','eventInput','addEvent','events','A_NEW_EVENT']]){
    await page.locator('button[data-tab="'+section+'"]').click();
    await page.locator('#'+input).fill(value);await page.locator('#'+add).click();await page.waitForFunction(()=>!archiveScopedDocBusy);
    const row=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
@@ -194,7 +201,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal(nr.notes,'LEGACY_NOTE_KEEP');a.deepEqual(nr.noteSections[0].origin,{source:'original'});a.equal(nr.noteSections[0].text,'A_NOTE_EDITED');
   await page.locator('button[data-tab="chat"]').click();a.equal(await page.locator('#archiveComposeImages').count(),1);
   // Existing message editing must preserve identity, exact unmodified fields and other rows.
-  for(const [section,key,selector,value] of [['chat','messages','[data-edit="0"]','A_EDITED_MESSAGE'],['pilotChat','pilotMessages','[data-pilotedit="0"]','A_EDITED_PILOT'],['quiz','quizLogs','[data-logedit="0"]','A_EDITED_QUIZ'],['changes','changeLogs','[data-logedit="0"]','A_EDITED_CHANGE'],['events','events','[data-eventedit="0"]','A_EDITED_EVENT']]){
+  for(const [section,key,selector,value] of [['chat','messages','[data-edit="0"]','A_EDITED_MESSAGE'],['pilotChat','pilotMessages','[data-pilotedit="0"]','A_EDITED_PILOT'],['quiz','quizLogs','[data-logedit="0"]','A_EDITED_QUIZ'],['events','events','[data-eventedit="0"]','A_EDITED_EVENT']]){
    await page.locator('button[data-tab="'+section+'"]').click();
    const before=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
    await page.locator(selector).click();await page.locator('.inline-message-editor textarea').fill(value);
@@ -207,7 +214,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   a.equal((await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'))).messages[0].text,'A_EDITED_MESSAGE');
   // Actual scoped composer + inline append. Existing image data is never rewritten.
   const mainPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoSBEBAAJgAPmwrjrNAAAAAElFTkSuQmCC','base64');
-  for(const [section,key,input,add] of [['chat','messages','messageInput','addMessage'],['pilotChat','pilotMessages','pilotInput','addPilotMessage'],['quiz','quizLogs','logInput','addLog'],['changes','changeLogs','logInput','addLog'],['events','events','eventInput','addEvent']]){
+  for(const [section,key,input,add] of [['chat','messages','messageInput','addMessage'],['pilotChat','pilotMessages','pilotInput','addPilotMessage'],['quiz','quizLogs','logInput','addLog'],['events','events','eventInput','addEvent']]){
    await page.locator('button[data-tab="'+section+'"]').click();await page.locator('#archiveComposeImages input').setInputFiles({name:'main.png',mimeType:'image/png',buffer:mainPng});await page.waitForFunction(()=>!archiveScopedDocBusy&&document.querySelector('#archiveComposeImages [data-scoped-image-count]')?.textContent.includes('新增圖片 1 張'));
    await page.locator('#'+input).fill('A_IMAGE_'+section);await page.locator('#'+add).click();await page.waitForFunction(()=>!archiveScopedDocBusy);
    const saved=await page.evaluate(async({key,section})=>(await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same')[key].find(x=>x.text==='A_IMAGE_'+section),{key,section});
@@ -270,7 +277,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   page.once('dialog',d=>d.accept());await page.locator('#appendBulk').click();await page.waitForFunction(()=>!archiveScopedDocBusy);
   const bulkAfter=await page.evaluate(async()=> (await archiveScopedGuard().snapshot()).cycles.find(x=>x.id==='same'));
   a.deepEqual(bulkAfter.messages.slice(0,-2),bulkBefore.messages);a.deepEqual(bulkAfter.messages.slice(-2).map(x=>[x.role,x.text]),[['me','批次玩家\n第二行'],['ai','確認後的 AI\n保留換行']]);
-  for(const [section,key] of [['quiz','quizLogs'],['changes','changeLogs']]){
+  for(const [section,key] of [['quiz','quizLogs']]){
    await page.locator('button[data-tab="'+section+'"]').click();await page.locator('#logManager').fill('A_BULK_MANAGER');
    await page.locator('#toggleLogBulk').click();await page.locator('#logBulkInput').fill('我：問題\n他：回答');await page.locator('#previewLogBulk').click();
    await page.locator('[data-scoped-bulk-field="manager"][data-bulk-index="1"]').fill('A_REVIEWED_MANAGER');

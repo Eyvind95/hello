@@ -163,7 +163,7 @@ test('escape and script load integration: actual website includes both tools, sh
  assert.match(html,/window\.ArchiveObservatoryBridge=/);
  assert.match(html,/cycleComparator:\(a,b\)=>archiveCompareCycleList\(a,b\)/);
  assert.match(js,/cycleComparator:bridge\.cycleComparator/);
- assert.match(sw,/^const VERSION='gal-archive-v6-online-transition-24'/m,'observatory must use the current fail-closed V6 transition worker');
+ assert.match(sw,/^const VERSION='gal-archive-v6-online-transition-25'/m,'observatory must use the current fail-closed V6 transition worker');
  assert.doesNotMatch(sw,/^const CACHE=/m,'V6 transition worker must not restore the retired offline cache generation');
  assert.match(html,/<script src="\.\/archive-observatory-core\.js\?v=2"><\/script>/);
  assert.match(html,/<script src="\.\/archive-observatory\.js\?v=2"><\/script>/);
