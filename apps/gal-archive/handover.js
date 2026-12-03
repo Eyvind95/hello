@@ -483,7 +483,7 @@ async function importPack(file,forcedWorld=null){
  if(scoped&&(!handle||w!==worldId()))throw Error('匯入工作階段已變更');
  if(!Array.isArray(raw.conversations))throw Error('交接稿備份缺少對話清單');
  if(raw.worldId!==w)throw Error('交接稿屬於其他世界觀（'+String(raw.worldName||raw.worldId)+'），請先切換到正確的世界觀');
- if(raw.conversations.length>200)throw Error('備份對話數超出安全限制');
+
  if(raw.worldReviews!==undefined&&(!Array.isArray(raw.worldReviews)))
   throw Error('世界觀共用評語的備份資料不合法');
  const previousReviews=scoped?[]:await listWorldReviews(w),known=new Set(previousReviews.map(reviewSignature)),newSharedReviews=[];
@@ -511,7 +511,7 @@ async function importPack(file,forcedWorld=null){
    createdAt:now,updatedAt:now,fileCount:0,noteCount:0,reviewCount:0,selfReviewCount:0},entries=[];
   for(const item of group.entries){
    if(!item||!['file','note','review','self-review'].includes(item.kind))throw Error('無效交接內容類型');
-   bounded(item.name,250,'檔名');bounded(item.reviewer,180,'評語者');bounded(item.subject,250,'評價範圍');bounded(item.title,200,'評語標題');if(item.kind==='note')bounded(item.text,100000,'備註');
+   bounded(item.name,250,'檔名');bounded(item.reviewer,180,'評語者');bounded(item.subject,250,'評價範圍');bounded(item.title,200,'評語標題');
    const e={id:uuid(),threadId:thread.id,kind:item.kind,createdAt:item.createdAt||now,
     order:Number(item.order)||Date.now()+entries.length};
    if(item.kind==='file'){
@@ -531,7 +531,7 @@ async function importPack(file,forcedWorld=null){
 
     e.name=String(item.name||'未命名檔案').slice(0,250);e.mime=blob.type;e.size=blob.size;e.blob=blob;
     thread.fileCount++;
-   }else if(item.kind==='note'){e.text=String(item.text||'').slice(0,100000);thread.noteCount++}
+   }else if(item.kind==='note'){if(typeof item.text!=='string')throw Error('備註正文格式不符');e.text=item.text;thread.noteCount++}
    else{
     if(typeof item.reviewer!=='string'||!item.reviewer.trim()||typeof item.text!=='string'||!item.text.trim())
      throw Error('備份評語缺少署名或正文');

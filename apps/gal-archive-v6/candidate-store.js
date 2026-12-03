@@ -4,7 +4,7 @@ const STORE='packages',META='catalog',VERSION=2,DB=Object.freeze({cycles:'gal-ar
 function name(zone){if(!Object.hasOwn(DB,zone))throw Error('禁止開啟其他館區');return DB[zone]}
 function guard(db,zone){if(db.name!==name(zone)||db.version!==VERSION||db.objectStoreNames.length!==2||!db.objectStoreNames.contains(STORE)||!db.objectStoreNames.contains(META))throw Error('候選庫館區或結構不符')}
 function meta(r,zone){
- if(!r||typeof r.hash!=='string'||!/^[a-f0-9]{64}$/.test(r.hash)||r.binding?.sha256!==r.hash||r.binding.zone!==zone||!Number.isSafeInteger(r.binding.bytes)||r.binding.bytes<=0||r.binding.bytes>core.MAX)throw Error('候選索引或館區損壞');
+ if(!r||typeof r.hash!=='string'||!/^[a-f0-9]{64}$/.test(r.hash)||r.binding?.sha256!==r.hash||r.binding.zone!==zone||!Number.isSafeInteger(r.binding.bytes)||r.binding.bytes<=0)throw Error('候選索引或館區損壞');
  return {hash:r.hash,binding:r.binding};
 }
 function same(a,b){return JSON.stringify(a)===JSON.stringify(b)}
@@ -40,7 +40,7 @@ async function save(db,zone,bytes,approval,heart){guard(db,zone);const v=await c
 async function restore(db,zone,backup,approval,heart){guard(db,zone);const rows=await core.verifyBackup(backup,approval,heart,zone);return commit(db,zone,rows)}
 function snapshot(db,zone,hashes=null){return tx(db,zone,'readonly',(s,m,ok,g)=>{const q=m.getAll();q.onsuccess=g(()=>{
  const all=q.result.map(r=>meta(r,zone)),selected=hashes===null?all:hashes.map(h=>{const r=all.find(x=>x.hash===h);if(!r)throw Error('備份候選不存在');return r});
- if(new Set(selected.map(x=>x.hash)).size!==selected.length||selected.length>core.APPROVAL_LIMIT||selected.reduce((n,x)=>n+x.binding.bytes,0)>core.BACKUP_MAX)throw Error('單批備份超限，請選取候選分批備份');
+ if(new Set(selected.map(x=>x.hash)).size!==selected.length)throw Error('候選備份含重複來源');
  const records=[];let i=0;const next=()=>{if(i===selected.length){ok(records);return}const x=selected[i++],r=s.get(x.hash);r.onsuccess=g(()=>{if(!r.result||!same(meta(r.result,zone),x))throw Error('備份索引與正文不符');records.push(r.result);next()})};next();
  })})}
 async function exportBackup(db,zone,approval,heart,hashes=null){const records=await snapshot(db,zone,hashes),b=core.backup(zone,records);await core.verifyBackup(b,approval,heart,zone);return b}
@@ -66,7 +66,7 @@ function scoped(lease,zone){
  async function restore(backup,approval,heart){guard();const rows=await core.verifyBackup(backup,approval,heart,zone);guard();return commit(rows)}
  async function exportBackup(approval,heart,hashes=null){
   guard();const all=await list(),selected=hashes===null?all:hashes.map(h=>{const r=all.find(x=>x.hash===h);if(!r)throw Error('備份候選不存在');return r});
-  if(new Set(selected.map(x=>x.hash)).size!==selected.length||selected.length>core.APPROVAL_LIMIT||selected.reduce((n,x)=>n+x.binding.bytes,0)>core.BACKUP_MAX)throw Error('單批備份超限，請選取候選分批備份');
+  if(new Set(selected.map(x=>x.hash)).size!==selected.length)throw Error('候選備份含重複來源');
   const records=selected.length?await lease.execute(localZone,selected.flatMap(x=>[read(STORE,x.hash),read(META,x.hash)])):[];
   guard();const rows=selected.map((x,i)=>{const r=records[2*i],m=records[2*i+1];if(!r||!m||!same(meta(r,zone),x)||!same(m,x))throw Error('備份索引與正文不符');return r});
   const b=core.backup(zone,rows);await core.verifyBackup(b,approval,heart,zone);guard();return b

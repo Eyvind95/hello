@@ -1,11 +1,11 @@
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./v6-core'):root.GalArchiveV6);if(typeof module==='object'&&module.exports)module.exports=api;else root.GalArchiveV6HeartEvidence=api})(globalThis,function(core){
 'use strict';
-const FORMAT='gal-archive-v6-heart-reading-approval',NAMES=Object.freeze(['睡前題','聊天','事件分類','他對我出的題與我的回答','我對他出的題與他的回答','錨相關獨立清冊']),TYPES=Object.freeze({'heart-original':'integrated-rows','heart-diagnostic':'diagnostic-sections','heart-newborn':'newborn-category'}),MAX=8*1024*1024;
+const FORMAT='gal-archive-v6-heart-reading-approval',NAMES=Object.freeze(['睡前題','聊天','事件分類','他對我出的題與我的回答','我對他出的題與他的回答','錨相關獨立清冊']),TYPES=Object.freeze({'heart-original':'integrated-rows','heart-diagnostic':'diagnostic-sections','heart-newborn':'newborn-category'}),MAX=Number.MAX_SAFE_INTEGER;
 const QA='4o-exact-questions',ANCHOR='4o-anchor-topic',DIAG='diagnostic-exact-evidence',LINKED='diagnostic-linked-set',NEWEX='newborn-exact-topic',NEWQA='newborn-exact-qa-set',NEWCOR='newborn-corrections';
 const check=(v,m)=>{if(!v)throw Error(m)},hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),str=x=>typeof x==='string'&&x.trim().length>0,int=x=>Number.isSafeInteger(x)&&x>=0;
 function validateApproval(m){
- check(m?.format===FORMAT&&m.version===1&&m.reviewOnly===true&&m.canonical===false&&m.importable===false&&Array.isArray(m.entries)&&m.entries.length>0&&m.entries.length<=1000,'不是私人閱讀核定清冊');
- const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&[QA,ANCHOR].includes(a.adapter))||(a.slot==='heart-diagnostic'&&[DIAG,LINKED].includes(a.adapter))||(a.slot==='heart-newborn'&&[NEWEX,NEWQA,NEWCOR].includes(a.adapter)))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&a.bytes<=MAX&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
+ check(m?.format===FORMAT&&m.version===1&&m.reviewOnly===true&&m.canonical===false&&m.importable===false&&Array.isArray(m.entries)&&m.entries.length>0,'不是私人閱讀核定清冊');
+ const seen=new Set();for(const a of m.entries){check(core.SLOTS.includes(a.slot)&&(TYPES[a.slot]===a.adapter||(a.slot==='heart-original'&&[QA,ANCHOR].includes(a.adapter))||(a.slot==='heart-diagnostic'&&[DIAG,LINKED].includes(a.adapter))||(a.slot==='heart-newborn'&&[NEWEX,NEWQA,NEWCOR].includes(a.adapter)))&&hex(a.sha256)&&hex(a.sourceSha256)&&!seen.has(a.sha256)&&int(a.bytes)&&a.bytes>0&&str(a.filename)&&str(a.reviewId),'閱讀文件核定不符');seen.add(a.sha256)}
  return m;
 }
 const digestText=t=>core.digest(new TextEncoder().encode(t));
@@ -118,7 +118,7 @@ async function newbornCorrections(p,a,source){
 async function verifyNewbornQASet(files,approval,source){
  validateApproval(approval);check(source?.summary?.zone==='heart'&&source.summary.reviewOnly===true&&source.summary.importable===false&&source.binding.slot==='heart-newborn'&&source.summary.status==='completed'&&source.binding.start===0&&source.binding.end===209&&source.raw.rows.length===210,'新生問答原件範圍不符');
  check(Array.isArray(files)&&files.length===3,'新生精切問答須完整三分片');
- const inputs=[],hashes=new Set();for(const bytes of files){check(bytes instanceof ArrayBuffer||ArrayBuffer.isView(bytes),'問答文件須為位元組');const b=bytes instanceof ArrayBuffer?new Uint8Array(bytes.slice(0)):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice();check(b.length>0&&b.length<=MAX,'問答文件大小超限');const hash=await core.digest(b),a=approval.entries.find(e=>e.sha256===hash);check(a&&a.adapter===NEWQA&&a.slot===source.binding.slot&&a.sourceSha256===source.summary.hash&&a.bytes===b.length&&!hashes.has(hash),'問答文件核定或重複不符');hashes.add(hash);const p=core.parse(b);newbornExactRange(source,p);inputs.push({a,p})}
+ const inputs=[],hashes=new Set();for(const bytes of files){check(bytes instanceof ArrayBuffer||ArrayBuffer.isView(bytes),'問答文件須為位元組');const b=bytes instanceof ArrayBuffer?new Uint8Array(bytes.slice(0)):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice();check(b.length>0,'問答文件為空');const hash=await core.digest(b),a=approval.entries.find(e=>e.sha256===hash);check(a&&a.adapter===NEWQA&&a.slot===source.binding.slot&&a.sourceSha256===source.summary.hash&&a.bytes===b.length&&!hashes.has(hash),'問答文件核定或重複不符');hashes.add(hash);const p=core.parse(b);newbornExactRange(source,p);inputs.push({a,p})}
  inputs.sort((a,b)=>a.p.range[0]-b.p.range[0]);const ranges=[[0,77],[78,149],[150,209]],groups=new Map(),kinds=['Q','A','judgment','confirmation','Q-invalid-premise','A-retry','Q-reask','correction','A-attempt1','A-attempt2','A-attempt3','answer-key','refused-proposal','judgment-key','A-reconstruction','request-reanalysis','A-extension','correction-question','reanalysis','extension-authorization','A-partial','continuation','discussion'];
  for(const [i,{a,p}] of inputs.entries()){check(p.range.every((v,j)=>v===ranges[i][j]),'新生問答分片不連續');for(const r of p.fragments){check(/^[GP][0-9]{2}$/.test(r.group)&&kinds.includes(r.kind),'新生問答角色標記不符');const ref=await newbornFragment(source,p,r,'newbornQA:'+r.kind);let g=groups.get(r.group);if(!g){g={a,refs:[],entries:[],files:[]};groups.set(r.group,g)}g.refs.push(ref);g.entries.push(r);if(!g.files.some(f=>f.sha256===a.sha256))g.files.push({filename:a.filename,sha256:a.sha256})}}
  const out=[];for(const [id,g] of groups){const isG=id[0]==='G';check(g.entries.some(r=>['Q','Q-reask','Q-invalid-premise'].includes(r.kind)&&r.role===(isG?'assistant':'user'))&&g.entries.some(r=>['A','A-attempt1','A-attempt2','A-attempt3','A-partial','A-retry','A-reconstruction','A-extension'].includes(r.kind)&&r.role===(isG?'user':'assistant')),'新生問答缺少核定題答');out.push(unit(g.a,isG?NAMES[3]:NAMES[4],id,g.refs,{entries:g.entries,files:g.files},'精切問答群組／跨分片合讀，重答及更正不計新題'))}
@@ -132,7 +132,7 @@ function unit(a,section,title,refs,metadata,qualifier=''){
 function verifyRange(source,r,rows){check(Array.isArray(r)&&r.length===2&&int(r[0])&&int(r[1])&&r[0]>=source.binding.start&&r[1]<=source.binding.end&&r[1]>=r[0]&&rows.length===r[1]-r[0]+1&&rows.every((x,i)=>x.index===r[0]+i),'分片範圍不連續')}
 async function verifyFile(bytes,approval,source){
  validateApproval(approval);check(source?.summary?.zone==='heart'&&source.summary.reviewOnly===true&&source.summary.importable===false&&TYPES[source.binding.slot],'須先驗證獨立原件');
- check(bytes instanceof ArrayBuffer||ArrayBuffer.isView(bytes),'須提供閱讀文件位元組');check(bytes.byteLength>0&&bytes.byteLength<=MAX,'閱讀文件大小超限');
+ check(bytes instanceof ArrayBuffer||ArrayBuffer.isView(bytes),'須提供閱讀文件位元組');check(bytes.byteLength>0,'閱讀文件為空');
  const copy=bytes instanceof ArrayBuffer?new Uint8Array(bytes.slice(0)):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice(),hash=await core.digest(copy),a=approval.entries.find(e=>e.sha256===hash);
  check(a&&a.bytes===copy.byteLength&&a.slot===source.binding.slot&&a.sourceSha256===source.summary.hash,'文件未核定、大小或來源不符');
  const p=core.parse(copy),out=[];
@@ -188,7 +188,7 @@ async function verifyLinkedSet(files,approval,source){
  for(const bytes of files){
   check(bytes instanceof ArrayBuffer||ArrayBuffer.isView(bytes),'關聯文件須為位元組');
   const b=bytes instanceof ArrayBuffer?new Uint8Array(bytes.slice(0)):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice();
-  check(b.length>0&&b.length<=MAX,'關聯文件大小超限');
+  check(b.length>0,'關聯文件為空');
   const hash=await core.digest(b),a=approval.entries.find(e=>e.sha256===hash);
   check(a&&a.adapter===LINKED&&a.slot===source.binding.slot&&a.sourceSha256===source.summary.hash&&a.bytes===b.length&&!hashes.has(hash),'關聯文件核定或重複不符');hashes.add(hash);
   const p=core.parse(b);check(p.task==='DIAG-CHAT-ARCH-001'&&p.sourceSha256===source.summary.hash&&p.reviewOnly===true&&p.canonical===false&&p.importable===false,'關聯文件身分不符');inputs.push({a,p,hash});
