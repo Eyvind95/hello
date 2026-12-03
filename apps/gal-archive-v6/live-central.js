@@ -124,31 +124,38 @@ const sameText=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.replace(/\r\n?
 function pairMatches(rows,pair){const out=[];for(let i=0;i+1<rows.length;i++)if(rows[i].role==='me'&&rows[i+1].role==='ai'&&sameText(rows[i].text,pair[0].text)&&sameText(rows[i+1].text,pair[1].text))out.push(i);return out}
 function projectionRows(entry,section,parts){
  const d=entry.data,attachments=d.request.attachments||[];
- return parts.map((part,i)=>({id:liveId(entry.hash,section,i),role:part.role,manager:section==='messages'||part.role==='me'?'':entry.personName||entry.route?.personId||d.predecessorId,text:part.text,images:[],sourceKind:section==='messages'?'live-whif-transcript':'live-gpt-transcript',sourceLiveSha256:entry.hash,sourceLiveGenerationId:d.generationId,sourceLiveTurnId:d.turnId,sourceLiveSequence:d.sequence,sourcePartIndex:i,sourceEventId:'live:'+entry.hash+':'+section,sourceLiveRangeUtf16:part.rangeUtf16,sourceLiveField:part.field||'playerText',sourceLiveRole:part.field==='assistantText'?'assistant':'user',sourceLiveReplyState:part.field==='assistantText'?d.replyState:null,sourceLiveSavedAt:d.savedAt,sourceLiveAttachments:structuredClone(attachments.filter(a=>a.role===(part.field==='assistantText'?'assistant':'user'))),...(section==='gptEvaluations'?{author:part.role==='ai'?(entry.personName||d.predecessorId):'',review:'',summary:part.role==='ai'?part.text:'',createdAt:d.savedAt,updatedAt:d.savedAt}:{}),...(section==='rejectedEvents'?{sourceLiveClassification:'user-confirmed-rejection-discussion'}:{})}))
+ return parts.map((part,i)=>({id:liveId(entry.hash,section,i),role:part.role,manager:section==='messages'||part.role==='me'?'':entry.personName||entry.route?.personId||d.predecessorId,text:part.text,images:[],sourceKind:section==='messages'?'live-whif-transcript':'live-gpt-transcript',sourceLiveSha256:entry.hash,sourceLiveGenerationId:d.generationId,sourceLiveTurnId:d.turnId,sourceLiveSequence:d.sequence,sourcePartIndex:i,sourceEventId:'live:'+entry.hash+':'+section,sourceLiveRangeUtf16:part.rangeUtf16,sourceLiveField:part.field||'playerText',sourceLiveRole:part.field==='assistantText'?'assistant':'user',sourceLiveReplyState:part.field==='assistantText'?d.replyState:null,sourceLiveSavedAt:d.savedAt,...(tagOf(entry)?{sourceLiveCategory:tagOf(entry).category}:{}),sourceLiveAttachments:structuredClone(attachments.filter(a=>a.role===(part.field==='assistantText'?'assistant':'user'))),...(section==='gptEvaluations'?{author:part.role==='ai'?(entry.personName||d.predecessorId):'',review:'',summary:part.role==='ai'?part.text:'',createdAt:d.savedAt,updatedAt:d.savedAt}:{}),...(section==='rejectedEvents'?{sourceLiveClassification:tagOf(entry)?'assistant-reported-rejection-discussion':'user-confirmed-rejection-discussion'}:{})}))
 }
+const tagOf=e=>e.data.request.classification||null;
+function storySplit(e){const tag=tagOf(e);return tag&&!tag.story?{kind:'plain',parts:[]}:splitWhif(e.data.request.playerText)}
+function tagConflict(e,id){const tag=tagOf(e);return !!(tag?.cycleId&&tag.cycleId!==id)}
 function entriesFor(p,cycleId){const out=[];for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId))if(effectiveCycle(route,e.data.sequence)===cycleId)out.push({...e,route,personName:p.c.manifest.people.find(x=>x.id===route.personId)?.name||route.personId})}return out}
 function projectionPlan(p,{cycleIds=null,manual=null}={}){
  const ids=cycleIds?new Set(cycleIds):null,changes=[],issues=[],stats={storyAdded:0,pilotAdded:0,manualAdded:0,overlap:0,already:0,plain:0,ambiguous:0,unbound:0};
  const owners=new Map();for(const r of p.cycles)for(const [h,v] of Object.entries(r.liveProjection||{})){check(!owners.has(h),'持續聊天投影來源跨輪迴重複');owners.set(h,r.id)}
- for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId)){const id=effectiveCycle(route,e.data.sequence);if(!id||!p.cycles.some(r=>r.id===id)){if(splitWhif(e.data.request.playerText).kind!=='plain')stats.unbound++;continue}if(owners.has(e.hash)&&owners.get(e.hash)!==id)throw Error('已收錄回合與輪迴分段衝突：'+e.hash)}}
+ for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId)){const id=effectiveCycle(route,e.data.sequence);if(!id||!p.cycles.some(r=>r.id===id)){if(tagOf(e)?.category!=='archive-only'&&(tagOf(e)&&tagOf(e).category!=='unclassified'||storySplit(e).kind!=='plain'))stats.unbound++;continue}if(owners.has(e.hash)&&owners.get(e.hash)!==id)throw Error('已收錄回合與輪迴分段衝突：'+e.hash)}}
  for(const old of p.cycles){if(ids&&!ids.has(old.id))continue;
   const next=structuredClone(old),ledger=structuredClone(old.liveProjection||{}),original=old.messages||[],turns=entriesFor(p,old.id),reports=[];
   // Existing messages are never reordered or overwritten. A matching prior pair
   // can be linked only if unique across both the incoming history and old story.
-  const pairs=new Map();for(const e of turns){const s=splitWhif(e.data.request.playerText);if(s.kind==='paired')for(let i=0;i<s.parts.length;i+=2){const k=JSON.stringify(s.parts.slice(i,i+2).map(x=>x.text.replace(/\r\n?/g,'\n').trim()));pairs.set(k,(pairs.get(k)||0)+1)}}
+  const pairs=new Map();for(const e of turns){const s=storySplit(e);if(!tagConflict(e,old.id)&&s.kind==='paired')for(let i=0;i<s.parts.length;i+=2){const k=JSON.stringify(s.parts.slice(i,i+2).map(x=>x.text.replace(/\r\n?/g,'\n').trim()));pairs.set(k,(pairs.get(k)||0)+1)}}
   let lastAnchor=-1;
   const futureAnchor=new Map();
   for(const e of turns){
    const prior=ledger[e.hash];if(prior){const pos=(prior.rows?.messages||[]).map(id=>original.findIndex(x=>x.id===id)).filter(i=>i>=0);if(pos.length)futureAnchor.set(e.hash,[Math.min(...pos),Math.max(...pos)]);continue}
-   const s=splitWhif(e.data.request.playerText);if(s.kind!=='paired')continue;
+   const s=storySplit(e);if(tagConflict(e,old.id)||s.kind!=='paired')continue;
    const pos=[];let ok=true;for(let i=0;i<s.parts.length;i+=2){const pair=s.parts.slice(i,i+2),k=JSON.stringify(pair.map(x=>x.text.replace(/\r\n?/g,'\n').trim())),hits=pairMatches(original,pair);if(hits.length!==1||pairs.get(k)!==1){ok=false;break}pos.push(hits[0],hits[0]+1)}
    if(ok&&pos.every((n,i)=>!i||n>pos[i-1]))futureAnchor.set(e.hash,[pos[0],pos.at(-1)])
   }
   for(let ti=0;ti<turns.length;ti++){
-   const e=turns[ti],d=e.data,split=splitWhif(d.request.playerText),choice=manual?.hash===e.hash?manual.section:null;
+   const e=turns[ti],d=e.data,tag=tagOf(e),split=storySplit(e),choice=manual?.hash===e.hash?manual.section:null;
+   const tagged=tag&&!['archive-only','unclassified'].includes(tag.category)?tag.category:null;
+   const auxiliary=tagged||'pilotMessages',selected=choice||tagged;
    if(manual&&manual.hash!==e.hash)continue;
    const force=choice==='messages'&&manual?.forceAppend===true&&split.kind==='paired';
    const issue=reason=>{issues.push({cycleId:old.id,hash:e.hash,generationId:d.generationId,sequence:d.sequence,reason});stats.ambiguous++};
+   if(tagConflict(e,old.id)){issue('前輩標記的輪迴 UUID 與本機綁定不同，未收錄');continue}
+   if(tag?.category==='archive-only'){if(choice)throw Error('此回合標記僅保存原件');continue}
    if(ledger[e.hash]){const l=ledger[e.hash];check(l.generationId===d.generationId&&l.turnId===d.turnId,'已收錄來源身分衝突');if(choice&&manual?.resolvePending){
     check(['link','append'].includes(manual.resolvePending)&&Array.isArray(l.pendingSections)&&l.pendingSections.length,'此回合無待核對分類');
     const history=[];for(const part of l.pendingSections){
@@ -164,8 +171,8 @@ function projectionPlan(p,{cycleIds=null,manual=null}={}){
    }
    if(choice&&l.kind!==(force?'whif':choice))throw Error('此回合已分類到其他分頁，請勿重複收錄');const anchor=futureAnchor.get(e.hash);if(anchor)lastAnchor=Math.max(lastAnchor,anchor[1]);if(l.pendingSections?.length)issue('此前副駕駛／分類文字與舊館藏可能重複，仍待核對');stats.already++;continue}
    if(choice&& !projectionKeys.includes(choice))throw Error('不支援的手動分類');
-   if(split.kind==='ambiguous'){issue(split.reason);continue}
-   if(split.kind==='plain'&&!choice){stats.plain++;continue}
+   if(split.kind==='ambiguous'||tag?.story&&split.kind!=='paired'){issue(split.reason||'前輩標記含劇情，但我／他未完整成對');continue}
+   if(split.kind==='plain'&&!selected){stats.plain++;continue}
    if(choice&&split.kind==='paired'&&!force)throw Error('含劇情的回合請使用自動拆分，不能整回改成其他分類');
    if(choice==='messages'&&!force)throw Error('完整對話必須有明確我／他標記');
    const partsBySection={};
@@ -191,16 +198,16 @@ function projectionPlan(p,{cycleIds=null,manual=null}={}){
     if(positions.length){lastAnchor=positions.at(-1);stats.overlap+=linked.length}
     if(newStory.length)partsBySection.messages=newStory;
     const pilot=[...(split.prefix?[split.prefix]:[]),...(d.request.assistantText.trim()?[{role:'ai',text:d.request.assistantText,rangeUtf16:[0,d.request.assistantText.length],field:'assistantText'}]:[])];
-    if(pilot.length)partsBySection.pilotMessages=projectionRows(e,'pilotMessages',pilot)
+    if(pilot.length)partsBySection[auxiliary]=auxiliary==='easterEggs'?pilot:projectionRows(e,auxiliary,pilot)
    }else{
     const parts=[['me','playerText'],['ai','assistantText']].flatMap(([role,field])=>d.request[field].trim()?[{role,field,text:d.request[field],rangeUtf16:[0,d.request[field].length]}]:[]);
-    if(!parts.length){issue('回合沒有可分類文字');continue}if(choice==='easterEggs')partsBySection[choice]=parts;else partsBySection[choice]=projectionRows(e,choice,parts)
+    if(!parts.length){issue('回合沒有可分類文字');continue}if(selected==='easterEggs')partsBySection[selected]=parts;else partsBySection[selected]=projectionRows(e,selected,parts)
    }
    const rows={...(linked.length?{messages:linked}:{})};
    const pendingSections=[];
    for(const [key,items] of Object.entries(partsBySection)){
     if(key==='easterEggs'){
-     const oldText=next.easterEggs||'',header='【持續聊天彩蛋討論｜'+e.hash+'】',block=header+'\n玩家指定分類（不自動認定彩蛋成立）\n'+items.map(m=>(m.role==='me'?'皮卡：':'GPT：')+'\n'+m.text).join('\n\n');
+     const oldText=next.easterEggs||'',header='【持續聊天彩蛋討論｜'+e.hash+'】',block=header+'\n已指定分類（不自動認定彩蛋成立）\n'+items.map(m=>(m.role==='me'?'皮卡：':'GPT：')+'\n'+m.text).join('\n\n');
      check(typeof oldText==='string','彩蛋欄位格式不符');if(oldText.includes(header))check(oldText.includes(block),'既有彩蛋證據文字不同，請核對');else{next.easterEggs=oldText+(oldText?'\n\n':'')+block;stats.manualAdded++}rows.easterEggs=[header];continue
     }
     const arr=next[key]||[];check(Array.isArray(arr),'輪迴分頁格式不符：'+key);
@@ -223,7 +230,7 @@ function projectionPlan(p,{cycleIds=null,manual=null}={}){
     if(key==='messages')stats.storyAdded+=additions.length;else if((!choice||force)&&key==='pilotMessages')stats.pilotAdded+=additions.length;else stats.manualAdded+=additions.length
    }
    if(pendingSections.length)issue('部分副駕駛／分類文字與舊館藏可能重複；原件完整保留，未猜測合併');
-   ledger[e.hash]={generationId:d.generationId,turnId:d.turnId,sequence:d.sequence,sourceSha256:e.hash,kind:force?'whif':choice||'whif',rows,...(pendingSections.length?{pendingSections}:{})};reports.push({hash:e.hash,sequence:d.sequence,rows,linked:linked.length})
+   ledger[e.hash]={generationId:d.generationId,turnId:d.turnId,sequence:d.sequence,sourceSha256:e.hash,kind:split.kind==='paired'?'whif':selected,rows,...(tag?{classification:structuredClone(tag)}:{}),...(pendingSections.length?{pendingSections}:{})};reports.push({hash:e.hash,sequence:d.sequence,rows,linked:linked.length})
   }
   if(reports.length){next.liveProjection=ledger;changes.push({id:old.id,before:old,after:next,reports})}
  }
@@ -259,5 +266,5 @@ async function setCycleFrom(lease,generationId,from,cycleId){
 async function cycleEvidence(lease,cycleId){lease.guard();const [keys]=await lease.execute(zone,[{store:'raw',type:'keys'}]);lease.guard();const routeKeys=keys.filter(k=>typeof k==='string'&&k.startsWith('live-route:'));if(!routeKeys.length)return [];const routes=await lease.execute(zone,routeKeys.map(key=>({store:'raw',type:'get',key})));lease.guard();if(!routes.some(r=>r?.liveRoute===true&&(r.route?.cycleId===cycleId||r.route?.cycleRanges?.some(b=>b.cycleId===cycleId))))return [];
  const p=await read(lease),out=[];for(const g of p.ordered){const r=p.routes.get(g.data.generationId);if(!r||!['original','supplement'].includes(r.scope))continue;for(const e of readingView(p,r.generationId))if(effectiveCycle(r,e.data.sequence)===cycleId)out.push({...e,route:{...r,cycleId},personName:p.c.manifest.people.find(x=>x.id===r.personId)?.name||r.personId})}return out
 }
-return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,orderKey,readingView,editReadingOrder,cycleEvidence,hasWhif,splitWhif,effectiveCycle,projectionPlan,applyProjection,setCycleFrom});
+return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,orderKey,readingView,editReadingOrder,cycleEvidence,hasWhif,splitWhif,storySplit,effectiveCycle,projectionPlan,applyProjection,setCycleFrom});
 });
