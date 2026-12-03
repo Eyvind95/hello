@@ -451,10 +451,10 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   return preserveLegacyInternal(args,{store,after,limit})
  }
  const PAGE_ESTIMATE_LIMIT=96*1024*1024;
- function estimateLegacyRow(root){
+ function estimateLegacyRow(root,estimateLimit=PAGE_ESTIMATE_LIMIT){
   const seen=new Set(),stack=[root];let bytes=0,nodes=0;
   while(stack.length){
-   const v=stack.pop();bytes+=64;check(++nodes<=2000000,'單筆資料結構超限');
+   const v=stack.pop();bytes+=64;check(++nodes<=2000000||estimateLimit!==PAGE_ESTIMATE_LIMIT,'單筆資料結構超限');
    if(typeof v==='string')bytes+=v.length*6;
    else if(typeof v==='bigint')bytes+=String(v).length*2;
    else if(v&&typeof v==='object'&&!seen.has(v)){
@@ -467,7 +467,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
     else if(v instanceof Date||v instanceof RegExp){bytes+=String(v).length*6}
     else for(const k of Object.keys(v)){bytes+=k.length*6;stack.push(v[k])}
    }
-   if(bytes>PAGE_ESTIMATE_LIMIT)return bytes;
+   if(bytes>estimateLimit)return bytes;
   }return bytes
  }
  // Read-only capacity check: walk one cursor value at a time, never create
@@ -560,17 +560,17 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   const receipt={format:'gal-archive-legacy-preservation-receipt',version:1,dbName,dbVersion:found.version,bytes:blob.size,manifestSha256,counts:stores.map(s=>({name:s.name,count:s.rows.length})),...(partition?{partition,completeDatabase:false}:{}),ownershipProven:false,migrationAllowed:false};
   await verifyLegacyPack({blob,receipt,lease});guard();return {blob,receipt}
  }
- async function encodeLegacyRows(source,guard){
+ async function encodeLegacyRows(source,guard,{scoped=false}={}){
   const parts=[],partMeta=[];let binaryBytes=0,nodeCount=0;
   async function binary(blob){
-   guard();check(binaryBytes+blob.size<=PRESERVE_LIMIT,'單包二進位內容超限，必須分批，未產生截斷備份');
+   guard();check(scoped||binaryBytes+blob.size<=PRESERVE_LIMIT,'單包二進位內容超限，必須分批，未產生截斷備份');
    const indexes=[];for(let offset=0;offset<blob.size;offset+=PART_LIMIT){guard();const slice=blob.slice(offset,offset+PART_LIMIT),bytes=await slice.arrayBuffer();guard();const sha256=await digestBytes(bytes);guard();indexes.push(parts.length);parts.push(slice);partMeta.push({bytes:slice.size,sha256})}
    binaryBytes+=blob.size;return indexes
   }
   async function graph(value){
    const nodes=[],seen=new Map();
    async function visit(v,depth=0){
-    guard();check(depth<=256&&++nodeCount<=2000000,'舊庫資料結構超限，拒絕截斷');
+    guard();check(depth<=256&&(++nodeCount<=2000000||scoped),'資料結構超限，拒絕截斷');
     if(v===null)return ['null'];if(v===undefined)return ['undefined'];const type=typeof v;
     if(type==='string'||type==='boolean')return [type,v];
     if(type==='number')return ['number',Object.is(v,-0)?'-0':Number.isNaN(v)?'NaN':String(v)];
@@ -776,11 +776,12 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   const stores=await decodeGraphRows(m,parts,guard);
   return {dbName:m.dbName,dbVersion:m.dbVersion,zone:m.zone,stores,...(m.partition?{partition:structuredClone(m.partition),completeDatabase:false}:{}),decoded:true,ownershipProven:false,migrationAllowed:false}
  }
- async function decodeGraphRows(m,parts,guard){
+ async function decodeGraphRows(m,parts,guard,{scoped=false}={}){
+  const binaryLimit=scoped?Number.MAX_SAFE_INTEGER:PRESERVE_LIMIT;
   const used=new Set();
   const int=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
   const binary=(indices,size,type='')=>{
-   check(Array.isArray(indices)&&int(size,PRESERVE_LIMIT)&&typeof type==='string','二進位結構不符');
+   check(Array.isArray(indices)&&int(size,binaryLimit)&&typeof type==='string','二進位結構不符');
    let length=0;const slices=indices.map(i=>{check(int(i,parts.length-1)&&!used.has(i),'二進位索引重複或超界');used.add(i);length+=parts[i].size;return parts[i]});
    check(length===size,'二進位長度不符');return new Blob(slices,{type})
   };
@@ -788,9 +789,9 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   if(typeof Float16Array==='function')viewTypes.Float16Array=Float16Array;
   let budget=0;
   async function graph(g){
-   check(g&&Array.isArray(g.nodes)&&g.nodes.length<=2000000,'圖形清冊不符');const nodes=g.nodes,values=new Array(nodes.length),state=new Uint8Array(nodes.length);
+   check(g&&Array.isArray(g.nodes)&&(scoped||g.nodes.length<=2000000),'圖形清冊不符');const nodes=g.nodes,values=new Array(nodes.length),state=new Uint8Array(nodes.length);
    async function value(r,depth=0){
-    guard();check(depth<=256&&++budget<=2000000&&Array.isArray(r),'圖形參照超限');
+    guard();check(depth<=256&&(++budget<=2000000||scoped)&&Array.isArray(r),'圖形參照超限');
     const [tag,x]=r;
     if(tag==='null'||tag==='undefined'){check(r.length===1,'空值不符');return tag==='null'?null:undefined}
     if(tag==='string'||tag==='boolean'){check(r.length===2&&typeof x===tag,'基本型別不符');return x}
@@ -807,7 +808,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
      if(n[3]===null)v=b;else{const f=n[3];check(f&&typeof f.name==='string'&&Number.isSafeInteger(f.lastModified),'File metadata 不符');v=new File([b],f.name,{type:n[1],lastModified:f.lastModified});check(v.name===f.name&&v.lastModified===f.lastModified,'File 回復不符')}
     }else if(k==='buffer'){check(n.length===3,'buffer 結構不符');v=await binary(n[2],n[1]).arrayBuffer();guard()}
     else if(k==='view'){
-     check(n.length===5&&Object.hasOwn(viewTypes,n[1])&&int(n[2],PRESERVE_LIMIT)&&int(n[3],PRESERVE_LIMIT),'view 不符');
+     check(n.length===5&&Object.hasOwn(viewTypes,n[1])&&int(n[2],binaryLimit)&&int(n[3],binaryLimit),'view 不符');
      const b=await value(n[4],depth+1),C=viewTypes[n[1]];check(b instanceof ArrayBuffer&&n[2]+n[3]<=b.byteLength,'view buffer 不符');
      if(C===DataView)v=new C(b,n[2],n[3]);else{check(n[3]%C.BYTES_PER_ELEMENT===0,'view 長度不符');v=new C(b,n[2],n[3]/C.BYTES_PER_ELEMENT)}
     }else if(k==='date'){check(n.length===2&&typeof n[1]==='string','日期不符');v=new Date(Number(n[1]));check(String(v.getTime())===n[1],'日期表示不符')}
@@ -835,14 +836,14 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   guard();check(names.size>0&&used.size===parts.length,'存在未使用的二進位資料');return stores
  }
  // Exact UID-scoped .gab v2: all nine logical stores, not legacy v1 normalized GHB.
- // Bounded single-file export; large collections require a separate streaming format.
- const SCOPED_MAGIC='GAL-ARCHIVE-SCOPED-COMPLETE-V2\n',SCOPED_MAX=512*1024*1024;
- const digits=n=>String(n).padStart(12,'0');
- async function scopedBundlePage(zone,store,rows,guard){
+ // Complete backup has no artificial byte ceiling. The soft page target only controls batching; a large row gets its own page.
+ const SCOPED_MAGIC='GAL-ARCHIVE-SCOPED-COMPLETE-V2\n',SCOPED_PAGE_TARGET=8*1024*1024;
+ const digits=n=>{check(Number.isSafeInteger(n)&&n>=0&&n<1e12,'清冊超出 V2 檔頭可表示範圍');return String(n).padStart(12,'0')};
+ async function scopedBundlePage(zone,store,rows,guard,{scoped=false}={}){
   const keyPath=schemas[zone][store];
-  const {stores,parts,partMeta,binaryBytes}=await encodeLegacyRows([{name:store,keyPath,indexes:[],rows:rows.map(value=>({key:value[keyPath],value}))}],guard);guard();
+  const {stores,parts,partMeta,binaryBytes}=await encodeLegacyRows([{name:store,keyPath,indexes:[],rows:rows.map(value=>({key:value[keyPath],value}))}],guard,{scoped});guard();
   const metadata=enc.encode(JSON.stringify({zone,stores,parts:partMeta}));
-  check(metadata.length<=MANIFEST_LIMIT&&metadata.length+binaryBytes<=PRESERVE_LIMIT,'單頁備份超限');
+  check(scoped||(metadata.length<=MANIFEST_LIMIT&&metadata.length+binaryBytes<=PRESERVE_LIMIT),'同步資料列超過現有傳輸編碼限制');
   const sha256=await digestBytes(metadata);guard();
   const blob=new Blob([digits(metadata.length),metadata,...parts]);
   return {blob,sha256,rows:rows.length}
@@ -867,10 +868,10 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
  }
  async function inspectScopedBundle({blob,lease,expectedManifestSha256,onPage}){
   const guard=()=>lease.guard();guard();
-  check(blob instanceof Blob&&blob.size<=SCOPED_MAX,'完整備份檔案超過 512 MiB 或格式不符');
+  check(blob instanceof Blob,'完整備份檔案格式不符');
   const header=dec.decode(await blob.slice(0,SCOPED_MAGIC.length+12).arrayBuffer());guard();
   check(header.startsWith(SCOPED_MAGIC)&&/^\d{12}$/.test(header.slice(SCOPED_MAGIC.length)),'非 V6 完整備份 .gab v2');
-  const n=Number(header.slice(SCOPED_MAGIC.length)),start=SCOPED_MAGIC.length+12;check(n>0&&n<=MANIFEST_LIMIT&&start+n<=blob.size,'完整備份清冊長度不符');
+  const n=Number(header.slice(SCOPED_MAGIC.length)),start=SCOPED_MAGIC.length+12;check(Number.isSafeInteger(n)&&n>0&&n<=blob.size-start,'完整備份清冊長度不符');
   const bytes=await blob.slice(start,start+n).arrayBuffer();guard();const manifestSha256=await digestBytes(bytes);guard();
   if(expectedManifestSha256!==undefined)check(expectedManifestSha256===manifestSha256,'完整備份外部 SHA-256 不符');
   const m=JSON.parse(dec.decode(bytes));check(m.format==='gal-archive-scoped-complete'&&m.version===2&&m.ownerUid===lease.uid&&Array.isArray(m.tables),'完整備份版本或帳號不符');
@@ -878,13 +879,13 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   check(m.tables.length===expected.length,'完整備份資料表數量不符');
   let offset=start+n,rows=0,pages=0;const tables=[];
   for(let ti=0;ti<expected.length;ti++){
-   const [zone,store]=expected[ti],t=m.tables[ti];check(t.zone===zone&&t.store===store&&Number.isSafeInteger(t.rows)&&t.rows>=0&&t.rows<=100000&&Array.isArray(t.pages)&&t.pages.length<=100000,'完整備份資料表清冊不符');
+   const [zone,store]=expected[ti],t=m.tables[ti];check(t.zone===zone&&t.store===store&&Number.isSafeInteger(t.rows)&&t.rows>=0&&Array.isArray(t.pages)&&t.pages.length<=t.rows,'完整備份資料表清冊不符');
    let total=0,previous=null;
    for(const p of t.pages){
-    guard();check(Number.isSafeInteger(p.bytes)&&p.bytes>12&&p.bytes<=PRESERVE_LIMIT+12&&offset+p.bytes<=blob.size&&Number.isInteger(p.rows)&&p.rows>=1&&p.rows<=16&&/^[a-f0-9]{64}$/.test(p.sha256),'完整備份分頁清冊不符');
+    guard();check(Number.isSafeInteger(p.bytes)&&p.bytes>12&&p.bytes<=blob.size-offset&&Number.isInteger(p.rows)&&p.rows>=1&&p.rows<=16&&/^[a-f0-9]{64}$/.test(p.sha256),'完整備份分頁清冊不符');
     const part=blob.slice(offset,offset+p.bytes);offset+=p.bytes;
     const h=dec.decode(await part.slice(0,12).arrayBuffer());guard();check(/^\d{12}$/.test(h),'分頁檔頭不符');
-    const len=Number(h);check(len>0&&len<=MANIFEST_LIMIT&&12+len<=part.size,'分頁清冊長度不符');
+    const len=Number(h);check(Number.isSafeInteger(len)&&len>0&&len<=part.size-12,'分頁清冊長度不符');
     const metaBytes=await part.slice(12,12+len).arrayBuffer();guard();check(await digestBytes(metaBytes)===p.sha256,'分頁清冊雜湊不符');guard();
     const pm=JSON.parse(dec.decode(metaBytes));check(pm.zone===zone&&Array.isArray(pm.stores)&&pm.stores.length===1&&pm.stores[0].name===store&&Array.isArray(pm.stores[0].rows)&&pm.stores[0].rows.length===p.rows&&Array.isArray(pm.parts)&&Array.isArray(pm.stores[0].indexes)&&pm.stores[0].indexes.length===0,'分頁資料表不符');
     for(const row of pm.stores[0].rows){check(typeof row.key==='string'&&(previous===null||row.key>previous),'分頁鍵重複或錯序');previous=row.key}
@@ -894,7 +895,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
      const b=part.slice(po,po+bp.bytes);po+=bp.bytes;const data=await b.arrayBuffer();guard();check(await digestBytes(data)===bp.sha256,'分頁附件雜湊不符');guard();parts.push(b)
     }
     check(po===part.size,'分頁含未核對資料');
-    const decoded=await decodeGraphRows(pm,parts,guard);guard();
+    const decoded=await decodeGraphRows(pm,parts,guard,{scoped:true});guard();
     if(onPage){await onPage(zone,store,decoded[0].rows);guard()}
     total+=p.rows;pages++
    }
@@ -906,27 +907,25 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
  async function exportScopedBundle({lease}){
   check(typeof lease?.withBackup==='function','缺少帳號專屬完整備份能力');lease.guard();
   return lease.withBackup(async l=>{
-   const guard=()=>l.guard(),tables=[],parts=[];let size=0;
+   const guard=()=>l.guard(),tables=[],parts=[];
    for(const [zone,schema] of Object.entries(schemas))for(const store of Object.keys(schema)){
-    const [count]=await l.execute(zone,[{store,type:'count'}]);guard();check(count<=100000,'單一資料表筆數超限');
+    const [count]=await l.execute(zone,[{store,type:'count'}]);guard();check(Number.isSafeInteger(count)&&count>=0,'資料表筆數不符');
     const [keys]=await l.execute(zone,[{store,type:'keys'}]);guard();
     check(keys.length===count&&keys.every((k,i)=>typeof k==='string'&&(i===0||k>keys[i-1])),'備份主鍵清冊不符');
     const table={zone,store,rows:count,pages:[]};tables.push(table);
     // Read one value at a time so a page cannot retain sixteen huge records.
     let batch=[],estimate=0;
-    const flush=async()=>{if(!batch.length)return;const p=await scopedBundlePage(zone,store,batch,guard);size+=p.blob.size;check(size<=SCOPED_MAX,'單檔完整備份超過 512 MiB，須另行分批保全');table.pages.push({bytes:p.blob.size,sha256:p.sha256,rows:p.rows});parts.push(p.blob);batch=[];estimate=0};
+    const flush=async()=>{if(!batch.length)return;const p=await scopedBundlePage(zone,store,batch,guard,{scoped:true});table.pages.push({bytes:p.blob.size,sha256:p.sha256,rows:p.rows});parts.push(p.blob);batch=[];estimate=0};
     for(const key of keys){
      const [row]=await l.execute(zone,[{store,type:'get',key}]);guard();check(row?.[schema[store]]===key,'備份資料列身分不符');
-     const bytes=estimateLegacyRow(row);check(bytes<=PAGE_ESTIMATE_LIMIT,'單筆資料超過保全估算限制，未截斷');
-     if(batch.length>=16||estimate+bytes>PAGE_ESTIMATE_LIMIT)await flush();
-     batch.push(row);estimate+=bytes
+     const bytes=estimateLegacyRow(row,SCOPED_PAGE_TARGET);
+     if(batch.length&&(batch.length>=16||estimate+bytes>SCOPED_PAGE_TARGET))await flush();
+     batch.push(row);estimate+=bytes;if(estimate>=SCOPED_PAGE_TARGET)await flush();
     }
     await flush()
    }
    const metadata=enc.encode(JSON.stringify({format:'gal-archive-scoped-complete',version:2,ownerUid:l.uid,createdAt:new Date().toISOString(),tables}));
-   check(metadata.length<=MANIFEST_LIMIT,'完整備份總清冊過大');
    const blob=new Blob([SCOPED_MAGIC,digits(metadata.length),metadata,...parts],{type:'application/octet-stream'});
-   check(blob.size<=SCOPED_MAX,'單檔完整備份超過 512 MiB');
    const result=await inspectScopedBundle({blob,lease:l,expectedManifestSha256:await digestBytes(metadata)});guard();
    return {blob,receipt:result}
   })
@@ -947,7 +946,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    }
    check(pending!==null||[...counts.values()].every(n=>n===0),'目的帳號已有資料，拒絕覆寫或未核定合併');
    const signature=async(zone,store,rows)=>{
-    const keyPath=schemas[zone][store],v=await encodeLegacyRows([{name:store,keyPath,indexes:[],rows:rows.map(value=>({key:value[keyPath],value}))}],guard);
+    const keyPath=schemas[zone][store],v=await encodeLegacyRows([{name:store,keyPath,indexes:[],rows:rows.map(value=>({key:value[keyPath],value}))}],guard,{scoped:true});
     guard();return JSON.stringify({stores:v.stores,parts:v.partMeta})
    };
    let added=0;
