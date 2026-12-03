@@ -34,7 +34,7 @@ function verifyChain(entries){const generations=new Map(),turns=new Map(),supple
  for(const [id,list] of supplements){
   const g=generations.get(id),ts=turns.get(id)||[];check(g,'分類補件缺少世代原件');list.sort((a,b)=>a.data.sequence-b.data.sequence);
   for(let i=0;i<list.length;i++){const e=list[i],d=e.data;check(d.predecessorId===g.data.predecessorId&&d.generationSha256===g.hash&&d.sequence===i+1&&d.previousSha256===(i?list[i-1].hash:null),'分類補件雜湊鏈斷裂');
-   for(const r of d.entries){const t=ts[r.sequence-1];check(t&&t.hash===r.turnSha256,'分類補件與原始回合 SHA-256 不符');const old=effective.get(t.hash);check(r.previousRevisionSha256===(old?.revisionSha256||null),'分類修訂版本衝突');check(!eq(r.classification,old?.classification||t.data.request.classification||null),'分類補件未變更分類');effective.set(t.hash,{classification:r.classification,revisionSha256:e.hash,reason:r.reason,batchSequence:d.sequence})}
+   for(const r of d.entries){const t=ts[r.sequence-1];check(t&&t.hash===r.turnSha256,'分類補件與原始回合 SHA-256 不符');const old=effective.get(t.hash);check(r.previousRevisionSha256===(old?.revisionSha256||null),'分類修訂版本衝突');const prior=old?.classification||t.data.request.classification||null;check(!prior||['category','story','cycleId'].some(k=>r.classification[k]!==prior[k]),'分類補件未變更分類');effective.set(t.hash,{classification:r.classification,revisionSha256:e.hash,reason:r.reason,batchSequence:d.sequence})}
   }
  }
  return {generations,turns,supplements,effective};

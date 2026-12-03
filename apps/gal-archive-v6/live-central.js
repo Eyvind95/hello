@@ -165,11 +165,11 @@ function projectionPlan(p,{cycleIds=null,manual=null}={}){
    if(manual&&manual.hash!==e.hash)continue;
    const force=choice==='messages'&&manual?.forceAppend===true&&split.kind==='paired';
    const issue=reason=>{issues.push({cycleId:old.id,hash:e.hash,generationId:d.generationId,sequence:d.sequence,reason});stats.ambiguous++};
-   if(tagConflict(e,old.id)){issue('前輩標記的輪迴 UUID 與本機綁定不同，未收錄');continue}
+   if(tagConflict(e,old.id)){issue('前輩標記的輪迴 UUID 與本機綁定不同，未收錄或移動');continue}
    if(e.classificationSupplement&&ledger[e.hash]&&ledger[e.hash].classificationRevisionSha256!==e.classificationSupplement.revisionSha256){
-    const l=ledger[e.hash],revision=e.classificationSupplement.revisionSha256;
+    const l=ledger[e.hash],revision=e.classificationSupplement.revisionSha256;check(l.generationId===d.generationId&&l.turnId===d.turnId,'已收錄來源身分衝突');
     const previousTag=l.classification||{category:l.kind==='whif'?'pilotMessages':l.kind,story:l.kind==='whif',cycleId:null};
-    if(eq(previousTag,tag)){l.classification=structuredClone(tag);l.classificationRevisionSha256=revision;reports.push({hash:e.hash,sequence:d.sequence,rows:l.rows,linked:0});continue}
+    if(['category','story','cycleId'].every(k=>previousTag[k]===tag[k])){l.classification=structuredClone(tag);l.classificationRevisionSha256=revision;reports.push({hash:e.hash,sequence:d.sequence,rows:l.rows,linked:0});continue}
     // Never remove story, linked evidence, edited records, or ambiguous rows automatically.
     const from=previousTag.category,to=tag.category,owned=(l.rows?.[from]||[]),allowed=projectionKeys.filter(k=>!['messages','easterEggs'].includes(k));
     if(previousTag.story!==tag.story||!allowed.includes(from)||!allowed.includes(to)||l.pendingSections?.length||Object.keys(l.rows||{}).some(k=>k!=='messages'&&k!==from)){
