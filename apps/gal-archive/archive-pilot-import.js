@@ -76,7 +76,7 @@ function plan(r,source,pack,sha){
   });
  }
  const incomingPilot=logs('pilotMessages'),incomingQuiz=logs('quizLogs');
- const incomingSummaries=pack.version>=3?logs('gptSummaries').map(m=>({...m,id:m.id.replace('predecessor:gptSummaries:','predecessor:gptEvaluations:'),author:m.manager||pack.manager,review:'',summary:m.text})):[];
+ const incomingSummaries=pack.version>=3?logs('gptSummaries').map(m=>{if(m.role!=='ai')fail('總結必須引用 GPT 原始回覆');return {...m,id:m.id.replace('predecessor:gptSummaries:','predecessor:gptEvaluations:'),author:m.manager||pack.manager,review:'',summary:m.text}}):[];
  if(pack.version>=2&&EXTRA.some(k=>!Array.isArray(pack[k])))fail('新版必須明確提供賭場、現實聊天、我拒絕的事件三份清單（沒有時填空陣列）');
  if(pack.version>=3&&!Array.isArray(pack.gptSummaries))fail('V3 必須明確提供總結清單（沒有時填空陣列）');
  const extraIncoming=Object.fromEntries(EXTRA.filter(k=>pack.version>=2||Object.hasOwn(pack,k)).map(k=>[k,logs(k)]));
