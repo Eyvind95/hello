@@ -1,8 +1,8 @@
 # Stable local manager. No automatic download, no automatic fallback, no archive writes.
 [CmdletBinding()]
 param(
- [ValidateSet('Install','Start','Status','Stop','Run','SetVersion','SelfTest')][string]$Action='Status',
- [ValidatePattern('^[0-9]{3}$')][string]$Version='008',
+ [ValidateSet('Install','Start','Status','Stop','Run','SetVersion','SelfTest','Recover')][string]$Action='Status',
+ [ValidatePattern('^[0-9]{3}$')][string]$Version='009',
  [ValidatePattern('^[0-9a-f]{40}$')][string]$ApprovedGitBlob,
  [switch]$NoPause
 )
@@ -16,7 +16,7 @@ $configPath=Join-Path $stateDir 'config.json'
 $statePath=Join-Path $stateDir 'state.json'
 $stopPath=Join-Path $stateDir 'stop.request'
 $taskName='GalArchive Python Stable Manager'
-$approved=@{'007'='414666739d4ba89a1d4b97857c1fc55050387c56';'008'='af3203031206989600f740cf46b04593915b9128'}
+$approved=@{'007'='414666739d4ba89a1d4b97857c1fc55050387c56';'008'='af3203031206989600f740cf46b04593915b9128';'009'='03e821045dc950ea19b47a90a31f0e41d7446211'}
 function Require($ok,[string]$message){if(-not $ok){throw $message}}
 function GitBlob([string]$path){
  $bytes=[IO.File]::ReadAllBytes($path)
@@ -72,8 +72,14 @@ function Running{
 function IsLegacy([string]$s){
  return ($s -match '(?i)(?:^|[\\/"''\s])manage-galarchive-v00[45678]\.ps1(?=["''\s]|$)')
 }
+function WorkerActive{
+ $file=Join-Path $stateDir 'worker.lock'
+ if(-not (Test-Path -LiteralPath $file)){return $false}
+ try{$probe=[IO.File]::Open($file,'Open','ReadWrite','None');$probe.Dispose();return $false}
+ catch [IO.IOException]{return $true}
+}
 function AssertIdle{
- Require (-not (Running)) 'Stable manager is running. Save all chats, then use Stop first.'
+ Require (-not (Running) -and -not (WorkerActive)) 'Stable manager is running. Save all chats, then use Stop first.'
  Require (@(Ports).Count -eq 0) 'Ports 18766/18767 are occupied by an existing service. Stop that service normally; it will not be killed by this manager.'
 }
 function NewConfig([string]$v,[string]$blob){
@@ -136,7 +142,7 @@ function Install{
  $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
  $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
  # Do not replace a running worker or stop an unmanaged service.
- Require (-not (Running)) 'Stable manager is already running; stop it before reinstalling.'
+ Require (-not (Running) -and -not (WorkerActive)) 'Stable manager is already running; stop it before reinstalling.'
  $null=Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Action $taskAction -Trigger $trigger -Principal $principal -Settings $settings -Force
  # Disable old autostart, never stop its currently running process.
  foreach($t in $legacy){$null=Disable-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath;Write-Host ('Disabled old login task: '+$t.TaskName)}
@@ -169,18 +175,147 @@ function Rpc([string]$method,$params,[string]$key){
  Require ($r.result -and -not $r.error -and -not $r.result.isError) 'Local MCP request failed.'
  return $r.result
 }
-function Child([string]$exe,[string]$arguments){
- $p=New-Object Diagnostics.ProcessStartInfo
- $p.FileName=$exe;$p.Arguments=$arguments;$p.WorkingDirectory=$base;$p.UseShellExecute=$false;$p.CreateNoWindow=$true
- return [Diagnostics.Process]::Start($p)
+function LoadJobType{
+ if(-not ('GalArchiveProcessJob' -as [type])){
+ Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public sealed class GalArchiveProcessJob : IDisposable {
+ [StructLayout(LayoutKind.Sequential)] struct Basic {
+  public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+  public uint LimitFlags;
+  public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+  public uint ActiveProcessLimit;
+  public UIntPtr Affinity;
+  public uint PriorityClass, SchedulingClass;
+ }
+ [StructLayout(LayoutKind.Sequential)] struct Io {
+  public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount;
+ }
+ [StructLayout(LayoutKind.Sequential)] struct Extended {
+  public Basic BasicLimitInformation; public Io IoInfo;
+  public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+ }
+ [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct Startup {
+  public uint cb; public string reserved, desktop, title;
+  public uint x,y,xSize,ySize,xCountChars,yCountChars,fillAttribute,flags;
+  public ushort showWindow,reserved2;
+  public IntPtr reservedPointer,stdInput,stdOutput,stdError;
+ }
+ [StructLayout(LayoutKind.Sequential)] struct ProcessInfo {
+  public IntPtr process,thread; public uint processId,threadId;
+ }
+ [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs,string name);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job,int info,ref Extended limits,uint size);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job,IntPtr process);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool TerminateProcess(IntPtr process,uint code);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool CloseHandle(IntPtr handle);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern uint ResumeThread(IntPtr thread);
+ [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)] static extern bool CreateProcess(
+  string app,StringBuilder cmd,IntPtr processAttrs,IntPtr threadAttrs,bool inherit,uint flags,
+  IntPtr environment,string directory,ref Startup startup,out ProcessInfo pi);
+ IntPtr job;
+ public GalArchiveProcessJob() {
+  job=CreateJobObject(IntPtr.Zero,null);
+  if(job==IntPtr.Zero)throw new Win32Exception();
+  Extended e=new Extended();e.BasicLimitInformation.LimitFlags=0x2000; // KILL_ON_JOB_CLOSE
+  if(!SetInformationJobObject(job,9,ref e,(uint)Marshal.SizeOf(typeof(Extended)))) {
+   int error=Marshal.GetLastWin32Error();Dispose();throw new Win32Exception(error);
+  }
+ }
+ public Process Start(string exe,string arguments,string directory) {
+  if(job==IntPtr.Zero)throw new ObjectDisposedException("GalArchiveProcessJob");
+  Startup si=new Startup();si.cb=(uint)Marshal.SizeOf(typeof(Startup));
+  ProcessInfo pi;
+  // No inherited handles, no breakaway. Assign before running even a single instruction.
+  if(!CreateProcess(exe,new StringBuilder("\""+exe+"\" "+arguments),IntPtr.Zero,IntPtr.Zero,false,0x08000004,
+      IntPtr.Zero,directory,ref si,out pi))throw new Win32Exception();
+  Process p=null;
+  try {
+   if(!AssignProcessToJobObject(job,pi.process))throw new Win32Exception();
+   p=Process.GetProcessById((int)pi.processId);IntPtr held=p.Handle;
+   if(ResumeThread(pi.thread)==0xffffffff)throw new Win32Exception();
+   return p;
+  } catch {
+   TerminateProcess(pi.process,1);if(p!=null)p.Dispose();throw;
+  } finally { CloseHandle(pi.thread);CloseHandle(pi.process); }
+ }
+ public void Dispose() { if(job!=IntPtr.Zero){IntPtr h=job;job=IntPtr.Zero;CloseHandle(h);} }
+ public static void EndVerified(Process p,long startedUtcTicks) {
+  IntPtr h=p.Handle;
+  if(p.HasExited||p.StartTime.ToUniversalTime().Ticks!=startedUtcTicks)throw new InvalidOperationException("Process identity changed");
+  if(!TerminateProcess(h,1))throw new Win32Exception();
+  if(!p.WaitForExit(10000))throw new InvalidOperationException("Process did not exit");
+ }
+}
+'@
+ }
 }
 function EndChild($p){
- if($null -ne $p){try{if(-not $p.HasExited){$p.Kill();$null=$p.WaitForExit(5000)}}finally{$p.Dispose()}}
+ if($null -ne $p){try{Require ($p.WaitForExit(10000)) 'Managed child did not exit after job close.'}finally{$p.Dispose()}}
+}
+function StopManaged{
+ if((Running) -or (WorkerActive)){
+  [IO.File]::WriteAllText($stopPath,'stop')
+  for($i=0;$i -lt 45 -and ((Running) -or (WorkerActive) -or @(Ports).Count);$i++){Start-Sleep -Seconds 1}
+ }
+ Require (-not (Running) -and -not (WorkerActive)) 'Stop requested but worker is still running. No unrelated process was killed.'
+ Require (@(Ports).Count -eq 0) 'Ports remain occupied after Stop. Old unmanaged processes were not killed. Use Status and explicit Recover only after saving all chats.'
+ Write-Host 'Stopped and verified: worker inactive and both ports released.'
+ ShowStatus
+}
+function RecoverLegacy{
+ AssertRecoveryIdle
+ $c=ReadConfig;$server=ResolveRelease $c.version $c.gitBlob
+ $ports=@(Ports)
+ if(!$ports.Count){Write-Host 'No residual listeners.';return}
+ Require ($ports.Count -eq 2 -and @($ports|Where-Object {$_.LocalPort -eq 18767 -and $_.LocalAddress -eq '127.0.0.1'}).Count -eq 1 -and @($ports|Where-Object {$_.LocalPort -eq 18766 -and $_.LocalAddress -eq '127.0.0.1'}).Count -eq 1) 'Unmanaged listener identity is incomplete; nothing stopped.'
+ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+ $verified=@()
+ try{
+  foreach($port in @($ports|Sort-Object LocalPort)){
+   $id=[int]$port.OwningProcess
+   $m=Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+   Require ($m -and (Invoke-CimMethod -InputObject $m -MethodName GetOwnerSid).Sid -eq $sid) 'Unmanaged listener owner differs; nothing stopped.'
+   $proc=[Diagnostics.Process]::GetProcessById($id)
+   $null=$proc.Handle
+   $verified+= [pscustomobject]@{proc=$proc;started=$proc.StartTime.ToUniversalTime().Ticks;port=$port.LocalPort;creation=$m.CreationDate;command=$m.CommandLine;exe=$m.ExecutablePath}
+   Require ([Math]::Abs(($proc.StartTime.ToUniversalTime()-$m.CreationDate.ToUniversalTime()).TotalSeconds) -lt 1) 'Unmanaged listener identity changed; nothing stopped.'
+   if($port.LocalPort -eq 18766){
+    Require ($m.ExecutablePath -eq $runtime -and $m.CommandLine -match ('^(?:"'+[regex]::Escape($runtime)+'"|'+[regex]::Escape($runtime)+')\s+run\s+--health\.listen-addr\s+127\.0\.0\.1:18766\s*$')) 'Unmanaged tunnel identity not verified; nothing stopped.'
+   }else{
+    $exePattern=[regex]::Escape($m.ExecutablePath);$venvPattern=[regex]::Escape($python);$serverPattern=[regex]::Escape($server)
+    Require ($m.Name -eq 'python.exe' -and $m.ExecutablePath -and $m.CommandLine -match ('^(?:"?(?:'+$exePattern+'|'+$venvPattern+')"?)[ \t]+(?:"'+$serverPattern+'"|'+$serverPattern+')\s+--http\s*$')) 'Unmanaged Python script identity not verified; nothing stopped.'
+   }
+  }
+  Require ($verified[0].proc.Id -ne $verified[1].proc.Id) 'Unmanaged listener identities conflict.'
+  Write-Host ('Verified legacy GalArchive pair: selected '+(ReleaseVersion $c.version)+'; PIDs '+($verified.proc.Id -join ', ')+'.')
+  Write-Warning 'Recovery forcibly ends these two verified processes. Complete all writes before proceeding.'
+  Require ((Read-Host 'Type RECOVER to stop the verified legacy pair') -ceq 'RECOVER') 'Recovery cancelled; nothing stopped.'
+  AssertRecoveryIdle
+  foreach($v in $verified){
+   $now=Get-CimInstance Win32_Process -Filter ('ProcessId='+$v.proc.Id)
+   Require ($now -and $now.CreationDate -eq $v.creation -and $now.CommandLine -ceq $v.command -and $now.ExecutablePath -eq $v.exe -and @((Ports)|Where-Object {$_.LocalPort -eq $v.port -and $_.OwningProcess -eq $v.proc.Id}).Count -eq 1) 'Unmanaged listener identity changed; nothing stopped.'
+  }
+  LoadJobType
+  foreach($v in $verified){[GalArchiveProcessJob]::EndVerified($v.proc,$v.started)}
+  for($i=0;$i -lt 10 -and @(Ports).Count;$i++){Start-Sleep -Seconds 1}
+  Require (@(Ports).Count -eq 0) 'Ports remain occupied after recovery; no other process was killed.'
+  Write-Host 'Recovered verified legacy pair; both ports released.'
+ }finally{foreach($v in $verified){$v.proc.Dispose()}}
+}
+function AssertRecoveryIdle{
+ Require (-not (Running) -and -not (WorkerActive)) 'Stable manager is running. Save all chats, then use Stop first.'
 }
 function State([string]$status,[string]$v,[int]$attempt=0,[string]$detail=''){
  WriteJson $statePath ([ordered]@{status=$status;version=$v;attempt=$attempt;workerPid=$PID;at=[DateTime]::UtcNow.ToString('o');detail=$detail})
 }
 function Run{
+ LoadJobType
  $c=ReadConfig;$server=ResolveRelease $c.version $c.gitBlob
  $lock=$null
  try{$lock=[IO.File]::Open((Join-Path $stateDir 'worker.lock'),'OpenOrCreate','ReadWrite','None')}catch{throw 'Another stable worker owns the local lock.'}
@@ -196,8 +331,9 @@ function Run{
   for($attempt=1;$attempt -le 4;$attempt++){
    if(Test-Path -LiteralPath $stopPath){break}
    if(@(Ports).Count){State 'blocked' $c.version $attempt 'Existing listener; no fallback.';return}
-   $py=$null;$tunnel=$null
+   $py=$null;$tunnel=$null;$job=$null
    try{
+    $job=New-Object GalArchiveProcessJob
     State 'starting' $c.version $attempt
     $rng=[Security.Cryptography.RandomNumberGenerator]::Create();$keyBytes=New-Object byte[] 32
     try{$rng.GetBytes($keyBytes)}finally{$rng.Dispose()}
@@ -206,7 +342,7 @@ function Run{
     $env:MCP_SERVER_URL='http://127.0.0.1:18767/mcp'
     $env:MCP_EXTRA_HEADERS='X-GalArchive-Local-Key: '+$key
     $env:MCP_DISCOVERY_EXTRA_HEADERS=$env:MCP_EXTRA_HEADERS
-    $py=Child $python ('"'+$server+'" --http')
+    $py=$job.Start($python,('"'+$server+'" --http'),$base)
     $ready=$false
     for($i=0;$i -lt 20;$i++){
      if($py.HasExited -or (Test-Path -LiteralPath $stopPath)){break}
@@ -219,12 +355,13 @@ function Run{
       if(-not $reported -or -not $reported.version){$reported=($result.content|Where-Object {$_.type -eq 'text'}|Select-Object -First 1).text|ConvertFrom-Json}
       Require ($reported.version -eq (ReleaseVersion $c.version)) 'Actual service version differs from selected version.'
       if([int]$c.version -ge 8){Require ($reported.liveClassification -eq 1 -and ($list.tools|Where-Object name -eq 'append_live_turn').inputSchema.properties.classification) 'Classification schema missing.'}
+      if([int]$c.version -ge 9){Require ($reported.liveClassificationSupplement -eq 1 -and 'list_live_classifications' -in $names -and 'save_live_classifications' -in $names) 'Classification supplement tools missing.'}
       $ready=$true;break
      }catch{Start-Sleep -Milliseconds 500}
     }
     if(Test-Path -LiteralPath $stopPath){break}
     Require $ready 'Selected server failed local discovery.'
-    $tunnel=Child $runtime 'run --health.listen-addr 127.0.0.1:18766'
+    $tunnel=$job.Start($runtime,'run --health.listen-addr 127.0.0.1:18766',$base)
     $health=$false
     for($i=0;$i -lt 20;$i++){
      if($tunnel.HasExited -or (Test-Path -LiteralPath $stopPath)){break}
@@ -236,10 +373,11 @@ function Run{
     State 'running-local-verified' $c.version $attempt 'Actual MCP version and local tunnel listener verified; remote connection not proven.'
     while(-not $py.HasExited -and -not $tunnel.HasExited -and -not (Test-Path -LiteralPath $stopPath)){Start-Sleep -Seconds 1}
    }catch{State 'retrying' $c.version $attempt 'Local startup/child exit failed; details suppressed to protect credentials.'}
-   finally{try{EndChild $tunnel}finally{EndChild $py}}
+   finally{if($job){$job.Dispose()};try{EndChild $tunnel}finally{EndChild $py}}
    if(Test-Path -LiteralPath $stopPath){break}
    if($attempt -lt 4){State 'retrying' $c.version $attempt 'Retrying selected version only.';Start-Sleep -Seconds 5}
   }
+  Require (@(Ports).Count -eq 0) 'Ports remain occupied after managed job shutdown.'
   if(Test-Path -LiteralPath $stopPath){State 'stopped' $c.version;Remove-Item -LiteralPath $stopPath -Force}
   else{State 'failed' $c.version 4 'Retry limit reached; no downgrade.'}
  }finally{if($lock){$lock.Dispose()};Remove-Item Env:CONTROL_PLANE_API_KEY,Env:GALARCHIVE_HTTP_KEY,Env:MCP_EXTRA_HEADERS,Env:MCP_DISCOVERY_EXTRA_HEADERS -ErrorAction SilentlyContinue}
@@ -249,20 +387,24 @@ function ShowStatus{
  Write-Host ('Selected version: '+(ReleaseVersion $c.version))
  $t=Task;if($t){Write-Host ('Scheduled task: '+$t.State)}else{Write-Warning 'Stable task missing.'}
  if(Test-Path -LiteralPath $statePath){$s=ReadJson $statePath;Write-Host ('Last worker report: '+$s.status+' | '+(ReleaseVersion $s.version)+' | '+$s.at);Write-Host $s.detail}
+ Write-Host ('Worker lock active: '+(WorkerActive))
  $ports=@(Ports)
  foreach($p in $ports){Write-Host ('Local port '+$p.LocalPort+' PID '+$p.OwningProcess)}
- if(-not (Running) -and $ports.Count){Write-Warning 'Unmanaged listener detected. Actual remote version is not established by this status.'}
+ if(-not (Running) -and -not (WorkerActive) -and $ports.Count){Write-Warning 'Unmanaged listener detected. Actual remote version is not established by this status.'}
  if(-not $ports.Count){Write-Host 'No local listeners.'}
 }
 try{
  switch($Action){
  'Install'{Install}
- 'Start'{$null=ReadConfig;if(Running){Write-Host 'Already running.'}else{AssertIdle;Require (Task) 'Install scheduled task first.';Remove-Item -LiteralPath $stopPath -Force -ErrorAction SilentlyContinue;Start-ScheduledTask -TaskName $taskName -TaskPath '\';Write-Host 'Start requested. Use Status to verify.'}}
+ 'Start'{$null=ReadConfig;if((Running) -or (WorkerActive)){Write-Host 'Already running.'}else{AssertIdle;Require (Task) 'Install scheduled task first.';Remove-Item -LiteralPath $stopPath -Force -ErrorAction SilentlyContinue;Start-ScheduledTask -TaskName $taskName -TaskPath '\';Write-Host 'Start requested. Use Status to verify.'}}
  'Status'{ShowStatus}
- 'Stop'{if(Running){[IO.File]::WriteAllText($stopPath,'stop');for($i=0;$i -lt 25 -and (Running);$i++){Start-Sleep -Seconds 1};Require (-not (Running)) 'Stop requested but worker is still running. No unrelated process was killed.';ShowStatus}else{Write-Host 'Stable worker is not running. Unmanaged processes were not stopped.'}}
+ 'Stop'{StopManaged}
+ 'Recover'{RecoverLegacy}
  'Run'{Run}
  'SetVersion'{AssertIdle;$c=ReadConfig -SkipReleaseCheck;$blob=$approved[$Version];if($ApprovedGitBlob){$blob=$ApprovedGitBlob};$server=ResolveRelease $Version $blob;SelfTestRelease $server;$c.version=$Version;$c.gitBlob=$blob;WriteJson $configPath $c;$null=ReadConfig;Write-Host ('Selected '+(ReleaseVersion $Version)+'. No process started.')}
  'SelfTest'{
+  LoadJobType
+  $testJob=New-Object GalArchiveProcessJob;try{$testChild=$testJob.Start($env:ComSpec,'/d /c ping -n 30 127.0.0.1 >nul',$base);$testJob.Dispose();EndChild $testChild}finally{$testJob.Dispose()}
   Require (IsLegacy 'powershell.exe -File "C:\test\manage-galarchive-v005.ps1" -Action Run') 'Legacy match failed.'
   Require (-not (IsLegacy 'C:\test\manage-galarchive.ps1 -Action Run')) 'Stable match failed.'
   Require (-not (IsLegacy 'C:\test\other-manage-galarchive-v005.ps1')) 'False legacy match.'
@@ -287,7 +429,7 @@ try{
 }catch{
  # Only show explicitly authored validation messages; unexpected exception text
  # may include JSON, process arguments or credentials.
- if($_.Exception -is [System.Management.Automation.RuntimeException] -and $_.Exception.Message -notmatch '[\r\n]' -and $_.Exception.Message.Length -le 300 -and $_.Exception.Message -match '^(?:Local JSON settings|Invalid |Missing |Selected |Manager is not installed|Existing |Archive folder|Select the existing|Tunnel |Synthetic |Save this file|Desktop |Stable |Ports |Other |Install scheduled|Stop requested|Another |No |MCP |Actual |Classification |Local MCP|Atomic |UTF-8 |Legacy |False |Version |Shortcut |JSON parse|Could not)'){
+ if($_.Exception -is [System.Management.Automation.RuntimeException] -and $_.Exception.Message -notmatch '[\r\n]' -and $_.Exception.Message.Length -le 300 -and $_.Exception.Message -match '^(?:Managed |Unmanaged |Recovery |Recovered |Local JSON settings|Invalid |Missing |Selected |Manager is not installed|Existing |Archive folder|Select the existing|Tunnel |Synthetic |Save this file|Desktop |Stable |Ports |Other |Install scheduled|Stop requested|Another |No |MCP |Actual |Classification |Local MCP|Atomic |UTF-8 |Legacy |False |Version |Shortcut |JSON parse|Could not)'){
   Write-Host ('Manager stopped: '+$_.Exception.Message) -ForegroundColor Red
  }else{Write-Host 'Manager stopped: unexpected local error. Details withheld to protect private settings.' -ForegroundColor Red}
  exit 1
