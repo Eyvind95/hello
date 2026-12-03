@@ -1,9 +1,9 @@
 (function(root,factory){const n=typeof module==='object'&&module.exports,api=factory(n?require('./v6-account-local'):root.GalArchiveV6AccountLocal,n?require('./v6-cloud-sync'):root.GalArchiveV6CloudSync);if(n)module.exports=api;else root.GalArchiveV6FirestoreLibrary=api})(globalThis,function(local,sync){
 'use strict';
-const check=(v,m)=>{if(!v)throw Error(m)},sha=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x),MAX=256*1024*1024+12,PART=384*1024,FORMAT='gal-archive-v6-direct-row',eq=(a,b)=>a===null||b===null?a===b:['format','version','zone','store','key','id','generation','hash','bytes','parts'].every(k=>a[k]===b[k]);
+const check=(v,m)=>{if(!v)throw Error(m)},sha=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x),MAX=Number.MAX_SAFE_INTEGER,PART=384*1024,FORMAT='gal-archive-v6-direct-row',eq=(a,b)=>a===null||b===null?a===b:['format','version','zone','store','key','id','generation','hash','bytes','parts'].every(k=>a[k]===b[k]);
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
 async function identity(zone,store,key){check(Object.hasOwn(local.schemas,zone)&&Object.hasOwn(local.schemas[zone],store)&&typeof key==='string'&&key.length>0&&key.length<=4096,'館藏主鍵不符');return digest(new TextEncoder().encode(JSON.stringify([zone,store,key])))}
-async function validate(p,id){check(p&&Object.keys(p).length===10&&p.format===FORMAT&&p.version===1&&p.id===id&&sha(id)&&await identity(p.zone,p.store,p.key)===id&&uuid(p.generation)&&sha(p.hash)&&Number.isSafeInteger(p.bytes)&&p.bytes>0&&p.bytes<=MAX&&p.parts===Math.ceil(p.bytes/PART),'雲端館藏索引不符');return p}
+async function validate(p,id){check(p&&Object.keys(p).length===10&&p.format===FORMAT&&p.version===1&&p.id===id&&sha(id)&&await identity(p.zone,p.store,p.key)===id&&uuid(p.generation)&&sha(p.hash)&&Number.isSafeInteger(p.bytes)&&p.bytes>0&&p.parts===Math.ceil(p.bytes/PART),'雲端館藏索引不符');return p}
 const b64=a=>{let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)};
 const un64=s=>{check(typeof s==='string'&&s.length<=Math.ceil(PART/3)*4,'雲端片段大小不符');const a=Uint8Array.from(atob(s),x=>x.charCodeAt(0));check(b64(a)===s,'雲端片段編碼不符');return a};
 // Stable attempt identity: retrying the same exact bytes from the same prior pointer
@@ -15,7 +15,7 @@ function createAdapter({db,lease,currentUid,documentId='__name__'}){
  const rows=db.collection('galArchive').doc(lease.uid).collection('v6Sync').doc('library').collection('rows');
  const ref=id=>{guard();check(sha(id),'雲端主鍵不符');return rows.doc(id)};
  const collection=(id,g)=>{check(uuid(g),'版本 ID 不符');return ref(id).collection('generations').doc(g).collection('parts')};
- async function list({canContinue=()=>true,progress=()=>{}}={}){let cursor=null;const map=new Map();do{guard();check(canContinue(),'同步已暫停');progress({phase:'remote-index',done:map.size});let q=rows.orderBy(documentId).limit(100);if(cursor)q=q.startAfter(cursor);const s=await q.get({source:'server'});guard();for(const d of s.docs){check(!map.has(d.id)&&(!cursor||d.id>cursor),'索引重複或錯序');map.set(d.id,await validate(d.data(),d.id));cursor=d.id}progress({phase:'remote-index',done:map.size});if(s.size<100)break;check(map.size<=100000,'雲端清冊超限')}while(true);return map}
+ async function list({canContinue=()=>true,progress=()=>{}}={}){let cursor=null;const map=new Map();do{guard();check(canContinue(),'同步已暫停');progress({phase:'remote-index',done:map.size});let q=rows.orderBy(documentId).limit(100);if(cursor)q=q.startAfter(cursor);const s=await q.get({source:'server'});guard();for(const d of s.docs){check(!map.has(d.id)&&(!cursor||d.id>cursor),'索引重複或錯序');map.set(d.id,await validate(d.data(),d.id));cursor=d.id}progress({phase:'remote-index',done:map.size});if(s.size<100)break;}while(true);return map}
  async function pointer(id){const s=await ref(id).get({source:'server'});guard();return s.exists?validate(s.data(),id):null}
  async function read(p,{canContinue=()=>true,progress=()=>{}}={}){await validate(p,p.id);guard();const col=collection(p.id,p.generation);let cursor=-1,parts=[];
   while(parts.length<p.parts){check(canContinue(),'同步已暫停');progress({phase:'read-parts',part:parts.length,parts:p.parts});const s=await col.orderBy('index').startAfter(cursor).limit(Math.min(16,p.parts-parts.length)).get({source:'server'});guard();check(s.size>0,'雲端片段缺漏');
@@ -26,7 +26,7 @@ function createAdapter({db,lease,currentUid,documentId='__name__'}){
  }
  async function publish({zone,store,key,id,encoded,prior,canContinue=()=>true,progress=()=>{}}){
   const runGuard=()=>{guard();check(canContinue(),'同步已暫停')};
-  runGuard();check(await identity(zone,store,key)===id&&encoded.blob.size>0&&encoded.blob.size<=MAX&&sha(encoded.hash),'待上傳資料不符');
+  runGuard();check(await identity(zone,store,key)===id&&encoded.blob.size>0&&sha(encoded.hash),'待上傳資料不符');
   check(eq(await pointer(id),prior),'雲端版本已改變');
   const p={format:FORMAT,version:1,zone,store,key,id,generation:await attemptGeneration(id,encoded.hash,prior),hash:encoded.hash,bytes:encoded.blob.size,parts:Math.ceil(encoded.blob.size/PART)};
   const col=collection(id,p.generation);

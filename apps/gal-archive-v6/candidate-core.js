@@ -1,16 +1,16 @@
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./v6-core'):root.GalArchiveV6);if(typeof module==='object'&&module.exports)module.exports=api;else root.GalArchiveV6Candidates=api})(globalThis,function(core){
 'use strict';
-const FORMAT='gal-archive-v6-candidate-approval',BACKUP='gal-archive-v6-candidate-backup',MAX=64*1024*1024,BACKUP_MAX=128*1024*1024,APPROVAL_LIMIT=20000;
+const FORMAT='gal-archive-v6-candidate-approval',BACKUP='gal-archive-v6-candidate-backup',MAX=Number.MAX_SAFE_INTEGER,BACKUP_MAX=Number.MAX_SAFE_INTEGER,APPROVAL_LIMIT=Number.MAX_SAFE_INTEGER;
 const routes=Object.freeze({'reviewed-spans':Object.freeze(['cycles','cycle-archaeology','gal-archive-v6-reviewed-spans-preview']),'section-ledger':Object.freeze(['cycles','cycle-archaeology','gal-archive-v6-section-ledger-preview']),archaeology:Object.freeze(['cycles','cycle-archaeology','gal-predecessor-archaeology-preview-result']),joint:Object.freeze(['cycles','joint-research','gal-predecessor-joint-preview-result']),'research-groups':Object.freeze(['cycles','cycle-archaeology','gal-archive-v6-research-groups-preview']),heritage:Object.freeze(['predecessors','unbound-heritage',null]),unbound:Object.freeze(['predecessors','unbound-heritage','gal-predecessor-unbound-evidence-preview'])});
 const check=(v,m)=>{if(!v)throw Error(m)},obj=x=>x&&typeof x==='object'&&!Array.isArray(x),str=x=>typeof x==='string'&&x.trim().length>0,hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),exact=(o,ks)=>obj(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Object.hasOwn(o,k));
 function route(mode){check(Object.hasOwn(routes,mode),'不允許保存此種預覽');return routes[mode]}
 function validateApproval(m){
- check(exact(m,['format','version','reviewOnly','canonical','importable','entries'])&&m.format===FORMAT&&m.version===1&&m.reviewOnly===true&&m.canonical===false&&m.importable===false&&Array.isArray(m.entries)&&m.entries.length<=APPROVAL_LIMIT,'候選核定清冊格式不符');
- const seen=new Set();for(const r of m.entries){check(exact(r,['sha256','bytes','mode','zone','reviewId','label'])&&hex(r.sha256)&&!seen.has(r.sha256)&&Number.isSafeInteger(r.bytes)&&r.bytes>0&&r.bytes<=MAX&&str(r.reviewId)&&r.reviewId.length<=256&&str(r.label)&&r.label.length<=200&&route(r.mode)[0]===r.zone,'候選核定身分、大小或館區不符');seen.add(r.sha256)}
+ check(exact(m,['format','version','reviewOnly','canonical','importable','entries'])&&m.format===FORMAT&&m.version===1&&m.reviewOnly===true&&m.canonical===false&&m.importable===false&&Array.isArray(m.entries),'候選核定清冊格式不符');
+ const seen=new Set();for(const r of m.entries){check(exact(r,['sha256','bytes','mode','zone','reviewId','label'])&&hex(r.sha256)&&!seen.has(r.sha256)&&Number.isSafeInteger(r.bytes)&&r.bytes>0&&str(r.reviewId)&&r.reviewId.length<=256&&str(r.label)&&r.label.length<=200&&route(r.mode)[0]===r.zone,'候選核定身分、大小或館區不符');seen.add(r.sha256)}
  return m;
 }
 function encode(bytes){const a=bytes instanceof ArrayBuffer?new Uint8Array(bytes):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength);let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)}
-function decode(s){check(typeof s==='string'&&s.length<=Math.ceil(MAX/3)*4,'候選編碼過大');const v=atob(s),a=new Uint8Array(v.length);for(let i=0;i<v.length;i++)a[i]=v.charCodeAt(i);check(encode(a)===s,'非標準候選編碼');return a}
+function decode(s){check(typeof s==='string','候選編碼過大');const v=atob(s),a=new Uint8Array(v.length);for(let i=0;i<v.length;i++)a[i]=v.charCodeAt(i);check(encode(a)===s,'非標準候選編碼');return a}
 const sections=Object.freeze(['pilotMessages','quizLogs','easterEggs','casinoLogs','realChatLogs','rejectedEvents']);
 function sectionLedger(r,visibleOnly=false){
  const nat=n=>Number.isSafeInteger(n)&&n>=0, pair=a=>Array.isArray(a)&&a.length===2&&a.every(nat)&&a[1]>a[0], counts=Object.fromEntries(sections.map(s=>[s,0])),ids=new Set(),targets=new Set(),diff=r.coverage?.researchLedgerDifference;
@@ -46,7 +46,7 @@ async function verify(bytes,approval,heart,zone){
  check(zone==='cycles'||zone==='predecessors','不支援此候選館區');check(bytes instanceof ArrayBuffer||ArrayBuffer.isView(bytes),'須提供原始位元組');
  // Snapshot caller-owned mutable bytes before any await.
  const copy=bytes instanceof ArrayBuffer?new Uint8Array(bytes.slice(0)):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice();
- check(copy.length>0&&copy.length<=MAX,'候選大小超限');
+ check(copy.length>0,'候選大小超限');
  const h=await core.digest(copy),a=approval.entries.find(x=>x.sha256===h);
  check(a&&a.zone===zone&&a.bytes===copy.length,'候選未獨立核定、大小或館區不符');
  const payload=inspect(core.parse(copy),a.mode,heart);
@@ -59,9 +59,9 @@ async function verifyRecord(record,approval,heart,zone){
  check(record.hash===v.record.hash&&JSON.stringify(record.binding)===JSON.stringify(v.record.binding),'備份核定資訊不符');return v;
 }
 async function verifyBackup(backup,approval,heart,zone){
- check(exact(backup,['format','version','zone','reviewOnly','canonical','importable','records'])&&backup.format===BACKUP&&backup.version===1&&backup.zone===zone&&backup.reviewOnly===true&&backup.canonical===false&&backup.importable===false&&Array.isArray(backup.records)&&backup.records.length<=APPROVAL_LIMIT,'候選備份館區或狀態不符');
+ check(exact(backup,['format','version','zone','reviewOnly','canonical','importable','records'])&&backup.format===BACKUP&&backup.version===1&&backup.zone===zone&&backup.reviewOnly===true&&backup.canonical===false&&backup.importable===false&&Array.isArray(backup.records),'候選備份館區或狀態不符');
  let size=0;const hashes=new Set(),out=[];
- for(const r of backup.records){check(typeof r?.data==='string'&&r.data.length<=Math.ceil(MAX/3)*4,'候選備份超限');const v=await verifyRecord(r,approval,heart,zone);check((size+=v.record.binding.bytes)<=BACKUP_MAX,'單批備份超限，請分批還原');check(!hashes.has(v.record.hash),'候選備份重複');hashes.add(v.record.hash);out.push(v.record)}
+ for(const r of backup.records){check(typeof r?.data==='string','候選備份超限');const v=await verifyRecord(r,approval,heart,zone);size+=v.record.binding.bytes;check(!hashes.has(v.record.hash),'候選備份重複');hashes.add(v.record.hash);out.push(v.record)}
  return out;
 }
 function backup(zone,records){return {format:BACKUP,version:1,zone,reviewOnly:true,canonical:false,importable:false,records}}

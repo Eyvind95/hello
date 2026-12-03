@@ -4,8 +4,8 @@ const scoped=!!window.ArchiveScopedReadOnly;let lease=null,adapter=null,rendered
 /* Handover conversations are intentionally separate from canon cycles and Firebase sync.
    Files are stored as Blobs in IndexedDB; never embedded in public GitHub pages. */
 const DATABASE='gal-archive-handovers-v1',THREADS='threads',ENTRIES='entries',DELETES='deletes';
-const FILE_LIMIT=50*1024*1024,BACKUP_LIMIT=150*1024*1024,IMPORT_LIMIT=210*1024*1024;
-const BUNDLE_MAGIC='GAL-ARCHIVE-HANDOVER-V3\n',BUNDLE_LENGTH_DIGITS=12,MAX_METADATA=10*1024*1024,LEGACY_JSON_LIMIT=24*1024*1024;
+// No application-level file/aggregate ceiling; Blob and device storage are the boundaries.
+const BUNDLE_MAGIC='GAL-ARCHIVE-HANDOVER-V3\n',BUNDLE_LENGTH_DIGITS=12;
 const state={db:null,threads:[],activeId:null,sharedWorldId:null,view:'files',editingReviewId:null,renderToken:0,loading:true,busy:false,objectUrls:[]};
 const $=id=>document.getElementById(id);
 const worldId=()=>window.ArchiveHandoverBridge?.worldId?.()||'';
@@ -143,7 +143,7 @@ function renderReviewSection(entries){
   '<label for="handoverReviewer">評語者 *</label><input id="handoverReviewer" maxlength="180" value="'+escapeHTML(editing?.reviewer||'')+'" placeholder="例如：暗夢後輩">'+
   '<label for="handoverReviewSubject">評價對象／範圍（選填）</label><input id="handoverReviewSubject" maxlength="250" value="'+escapeHTML(editing?.subject||'')+'" placeholder="例如：耀斑、赤紅、鐵墓、小貓與暗夢的五份交接稿">'+
   '<label for="handoverReviewTitle">評語標題（選填）</label><input id="handoverReviewTitle" maxlength="200" value="'+escapeHTML(editing?.title||'')+'" placeholder="例如：五代交接稿總評">'+
-  '<label for="handoverReviewText">評語原文 *</label><textarea id="handoverReviewText" class="tall" maxlength="100000" placeholder="可一次貼入完整長篇評語，包含分段、換行、優缺點及總評。">'+escapeHTML(editing?.text||'')+'</textarea>'+
+  '<label for="handoverReviewText">評語原文 *</label><textarea id="handoverReviewText" class="tall" placeholder="可一次貼入完整長篇評語，包含分段、換行、優缺點及總評。">'+escapeHTML(editing?.text||'')+'</textarea>'+
   '<div class="actions topsp"><button type="button" class="btn primary" data-ha-action="add-review">'+(editing?'更新評語':'儲存評語')+'</button>'+(editing?'<button type="button" class="btn small" data-ha-action="cancel-review-edit">取消編輯</button>':'')+'</div>';
 }
 function renderSelfSection(entries,thread){
@@ -151,7 +151,7 @@ function renderSelfSection(entries,thread){
  return '<h3>對自己的自評</h3>'+
   '<p class="note">這一區專門記錄交接稿撰寫者對自己作品的評價，與「大家的評語」分開。每個交接對話保留一份可編輯的自評；更新時保留原紀錄 ID。</p>'+
   '<label for="handoverSelfAuthor">自評者 *</label><input id="handoverSelfAuthor" maxlength="180" value="'+escapeHTML(existing?.reviewer||thread.author||'')+'" placeholder="例如：耀斑前輩">'+
-  '<label for="handoverSelfText">自己的評價 *</label><textarea id="handoverSelfText" class="tall" maxlength="100000" placeholder="自己的優點、缺點、交接理念、反省與未完成部分…">'+escapeHTML(existing?.text||'')+'</textarea>'+
+  '<label for="handoverSelfText">自己的評價 *</label><textarea id="handoverSelfText" class="tall" placeholder="自己的優點、缺點、交接理念、反省與未完成部分…">'+escapeHTML(existing?.text||'')+'</textarea>'+
   '<div class="actions topsp"><button class="btn primary" type="button" data-ha-action="save-self">'+(existing?'更新自評':'儲存自評')+'</button>'+
   (existing?'<button class="btn small" type="button" data-ha-action="download-self">下載自評 TXT</button><button class="btn small danger" type="button" data-ha-action="delete-self">刪除自評</button>':'')+'</div>'+
   (existing?'<p class="note">最初保存：'+escapeHTML(fmtDate(existing.createdAt))+'；最後修改：'+escapeHTML(fmtDate(existing.updatedAt||existing.createdAt))+'</p>':'');
@@ -163,7 +163,7 @@ function renderFilesSection(entries){
   '<div class="divider"></div><h3>新增交接內容</h3>'+
   '<label for="handoverFiles">上傳檔案（可一次選取多份）</label>'+
   '<input type="file" id="handoverFiles" multiple accept=".pdf,.doc,.docx,.txt,.md,.json,.png,.jpg,.jpeg,.webp,.zip,.odt,.rtf" />'+
-  '<p class="note">支援 PDF、Word、文字、JSON、圖片、ZIP 等；單檔最多 50 MB，依序儲存以減輕手機負擔。'+(scoped?'上傳後可查看 PNG、JPEG、GIF、WebP 圖片；PDF 與其他檔案請下載原檔。':'上傳後可查看 PDF／圖片，其他檔案可下載。')+'上傳只會寫入本機，不會改動任何輪迴正史。</p>'+
+  '<p class="note">支援 PDF、Word、文字、JSON、圖片、ZIP 等；依序儲存以減輕手機負擔，無固定檔案容量上限。'+(scoped?'上傳後可查看 PNG、JPEG、GIF、WebP 圖片；PDF 與其他檔案請下載原檔。':'上傳後可查看 PDF／圖片，其他檔案可下載。')+'上傳只會寫入本機，不會改動任何輪迴正史。</p>'+
   '<button type="button" class="btn primary" data-ha-action="upload">上傳所選檔案</button>'+
   '<label for="handoverNote">新增文字備註（選填）</label>'+
   '<textarea id="handoverNote" placeholder="例如：第 1～11 份的整理順序、交接注意事項…"></textarea>'+
@@ -240,8 +240,8 @@ async function addEntries(t,entries){
 }
 async function uploadFilesSafely(thread,files){
  if(!files.length)throw Error('請先選擇要上傳的檔案');
- if(files.length>100)throw Error('單次最多選取 100 份附件，請分批上傳');
- if(files.some(file=>file.size>FILE_LIMIT))throw Error('單檔上限 50 MB，請先拆分過大的檔案');
+
+
  const totalBytes=files.reduce((n,f)=>n+f.size,0);
  // Advisory only: browser quota estimates can be inaccurate; IDB transaction remains authoritative.
  let estimate=null;
@@ -425,8 +425,8 @@ async function backupPack(threads,forcedWorld=null,allWorld=false){
     updatedAt:e.updatedAt||null,order:e.order||0,reviewer:e.reviewer||'',subject:e.subject||'',title:e.title||''};
    if(e.kind==='file'){
     if(!(e.blob instanceof Blob))throw Error('附件「'+e.name+'」已損毀，無法備份');
-    if(e.blob.size>FILE_LIMIT)throw Error('附件超過 50MB：'+e.name);
-    if(total+e.blob.size>BACKUP_LIMIT)throw Error('這次備份附件合計超過 150 MB；請分別下載單一交接對話');
+
+
     item.byteOffset=total;
     item.byteLength=e.blob.size;
     binaryParts.push(e.blob); // references bytes; no base64 conversion or copying into strings
@@ -442,7 +442,7 @@ async function backupPack(threads,forcedWorld=null,allWorld=false){
  const manifest={format:'gal-ai-handover-backup',version:4,worldId:sourceWorld,worldName:worldName(sourceWorld),
   exportedAt:new Date().toISOString(),conversations:pack,worldReviews:sharedReviews};
  const metadata=new TextEncoder().encode(JSON.stringify(manifest));
- if(metadata.byteLength>MAX_METADATA)throw Error('備份索引超過 10 MB，請改成分別下載單一交接對話');
+ if(metadata.byteLength>=1e12)throw Error('備份索引超出 GHB 檔頭可表示範圍');
  const blob=new Blob([BUNDLE_MAGIC,String(metadata.byteLength).padStart(BUNDLE_LENGTH_DIGITS,'0'),metadata,...binaryParts],
   {type:'application/octet-stream'});
  return {blob,count:pack.length,fileCount:pack.reduce((n,p)=>n+p.entries.filter(e=>e.kind==='file').length,0)};
@@ -455,25 +455,25 @@ async function exportPack(threads,label,allWorld=false){
  message('✅ 已提供 .ghb 備份下載：'+pack.count+' 個對話、'+pack.fileCount+' 份附件。請確認手機下載完成再刪除任何資料。');
 }
 function base64ToBlob(b64,mime){
- if(typeof b64!=='string'||b64.length>LEGACY_JSON_LIMIT*1.5)throw Error('舊版 JSON 的單一附件過大，建議先在電腦轉存新版 .ghb');
+ if(typeof b64!=='string')throw Error('舊版 JSON 附件編碼不符');
  const binary=atob(b64),bytes=new Uint8Array(binary.length);
  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
  return new Blob([bytes],{type:mime||'application/octet-stream'});
 }
 async function readBackup(file){
- if(!file||file.size>IMPORT_LIMIT)throw Error('備份檔超過 210 MB');
+ if(!file||!file.size)throw Error('備份檔不存在或為空');
  const header=await file.slice(0,BUNDLE_MAGIC.length).text();
  if(header===BUNDLE_MAGIC){
   const digits=await file.slice(BUNDLE_MAGIC.length,BUNDLE_MAGIC.length+BUNDLE_LENGTH_DIGITS).text();
   if(!/^[0-9]{12}$/.test(digits))throw Error('新版 .ghb 備份標頭損毀');
   const metaLength=Number(digits);
   const dataStart=BUNDLE_MAGIC.length+BUNDLE_LENGTH_DIGITS+metaLength;
-  if(metaLength<=0||metaLength>MAX_METADATA||dataStart>file.size)throw Error('新版 .ghb 備份索引不完整');
+  if(metaLength<=0||dataStart>file.size)throw Error('新版 .ghb 備份索引不完整');
   const manifest=JSON.parse(await file.slice(BUNDLE_MAGIC.length+BUNDLE_LENGTH_DIGITS,dataStart).text());
   if(![3,4].includes(manifest?.version)||manifest?.format!=='gal-ai-handover-backup')throw Error('備份格式版本不正確');
   return {manifest,file,dataStart,binary:true};
  }
- if(file.size>LEGACY_JSON_LIMIT)throw Error('舊版 JSON 備份超過 24 MB；為避免手機再次記憶體不足，請在電腦匯入並轉存新版 .ghb');
+
  const manifest=JSON.parse(await file.text());
  if(manifest?.format!=='gal-ai-handover-backup'||![1,2].includes(manifest.version))throw Error('不是有效的交接稿備份檔案');
  return {manifest,file,binary:false,dataStart:0};
@@ -483,15 +483,15 @@ async function importPack(file,forcedWorld=null){
  if(scoped&&(!handle||w!==worldId()))throw Error('匯入工作階段已變更');
  if(!Array.isArray(raw.conversations))throw Error('交接稿備份缺少對話清單');
  if(raw.worldId!==w)throw Error('交接稿屬於其他世界觀（'+String(raw.worldName||raw.worldId)+'），請先切換到正確的世界觀');
- if(raw.conversations.length>200)throw Error('備份對話數超出安全限制');
- if(raw.worldReviews!==undefined&&(!Array.isArray(raw.worldReviews)||raw.worldReviews.length>2000))
+
+ if(raw.worldReviews!==undefined&&(!Array.isArray(raw.worldReviews)))
   throw Error('世界觀共用評語的備份資料不合法');
  const previousReviews=scoped?[]:await listWorldReviews(w),known=new Set(previousReviews.map(reviewSignature)),newSharedReviews=[];
  function bounded(v,max,label){if(scoped&&typeof v==='string'&&v.length>max)throw Error(label+'超過限制，拒絕截斷');return v}
  function addSharedFromBackup(item){
   bounded(item?.reviewer,180,'評語者');bounded(item?.subject,250,'評價範圍');bounded(item?.title,200,'評語標題');
   if(!item||item.kind!=='review'||typeof item.reviewer!=='string'||!item.reviewer.trim()||
-   typeof item.text!=='string'||!item.text.trim()||item.text.length>100000)
+   typeof item.text!=='string'||!item.text.trim())
    throw Error('共用評語的備份資料不合法');
   const entry={id:uuid(),threadId:sharedReviewId(w),kind:'review',reviewer:item.reviewer.trim().slice(0,180),
    subject:String(item.subject||'').slice(0,250),title:String(item.title||'').slice(0,200),text:item.text,
@@ -504,14 +504,14 @@ async function importPack(file,forcedWorld=null){
  let expectedOffset=0;
  for(const group of raw.conversations){
   const old=group?.thread;
-  if(!old||old.worldId!==w||typeof old.title!=='string'||!old.title.trim()||!Array.isArray(group.entries)||group.entries.length>2000)throw Error('備份中的世界觀、對話或檔案清單不合法');
+  if(!old||old.worldId!==w||typeof old.title!=='string'||!old.title.trim()||!Array.isArray(group.entries))throw Error('備份中的世界觀、對話或檔案清單不合法');
   bounded(old.title,180,'交接名稱');bounded(old.author,180,'作者');bounded(old.description,3000,'說明');
   const now=new Date().toISOString(),thread={id:uuid(),worldId:w,title:old.title.trim().slice(0,180),
    author:String(old.author||'').slice(0,180),description:String(old.description||'').slice(0,3000),
    createdAt:now,updatedAt:now,fileCount:0,noteCount:0,reviewCount:0,selfReviewCount:0},entries=[];
   for(const item of group.entries){
    if(!item||!['file','note','review','self-review'].includes(item.kind))throw Error('無效交接內容類型');
-   bounded(item.name,250,'檔名');bounded(item.reviewer,180,'評語者');bounded(item.subject,250,'評價範圍');bounded(item.title,200,'評語標題');if(item.kind==='note')bounded(item.text,100000,'備註');
+   bounded(item.name,250,'檔名');bounded(item.reviewer,180,'評語者');bounded(item.subject,250,'評價範圍');bounded(item.title,200,'評語標題');
    const e={id:uuid(),threadId:thread.id,kind:item.kind,createdAt:item.createdAt||now,
     order:Number(item.order)||Date.now()+entries.length};
    if(item.kind==='file'){
@@ -519,7 +519,7 @@ async function importPack(file,forcedWorld=null){
     const mime=String(item.mime||'application/octet-stream');
     if(source.binary){
      const offset=item.byteOffset,length=item.byteLength;
-     if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset!==expectedOffset||length<0||length>FILE_LIMIT)
+     if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset!==expectedOffset||length<0)
       throw Error('附件位置或大小不合法：'+String(item.name));
      if(source.dataStart+offset+length>file.size)throw Error('附件內容不完整：'+String(item.name));
      blob=file.slice(source.dataStart+offset,source.dataStart+offset+length,mime);
@@ -528,12 +528,12 @@ async function importPack(file,forcedWorld=null){
      if(typeof item.base64!=='string')throw Error('舊版備份附件缺少內容：'+String(item.name));
      blob=base64ToBlob(item.base64,mime);
     }
-    if(blob.size>FILE_LIMIT)throw Error('備份單檔超過 50 MB：'+String(item.name));
+
     e.name=String(item.name||'未命名檔案').slice(0,250);e.mime=blob.type;e.size=blob.size;e.blob=blob;
     thread.fileCount++;
-   }else if(item.kind==='note'){e.text=String(item.text||'').slice(0,100000);thread.noteCount++}
+   }else if(item.kind==='note'){if(typeof item.text!=='string')throw Error('備註正文格式不符');e.text=item.text;thread.noteCount++}
    else{
-    if(typeof item.reviewer!=='string'||!item.reviewer.trim()||typeof item.text!=='string'||!item.text.trim()||item.text.length>100000)
+    if(typeof item.reviewer!=='string'||!item.reviewer.trim()||typeof item.text!=='string'||!item.text.trim())
      throw Error('備份評語缺少署名或正文');
     e.reviewer=item.reviewer.trim().slice(0,180);e.subject=String(item.subject||'').slice(0,250);e.title=String(item.title||'').slice(0,200);
     e.text=item.text;e.updatedAt=item.updatedAt||now;
@@ -604,7 +604,7 @@ function bindActions(){
    }else if(action==='note'){
     const textarea=$('handoverNote'),text=String(textarea?.value||'').trim();
     if(!text)throw Error('請先輸入備註文字');
-    if(text.length>100000)throw Error('單則備註最多 100,000 字');
+
     await addEntries(t,[{id:uuid(),threadId:t.id,kind:'note',text,createdAt:new Date().toISOString(),order:Date.now()}]);
     message('✅ 已加入文字備註');
    }else if(action==='add-review'){
@@ -613,7 +613,7 @@ function bindActions(){
     const subject=String($('handoverReviewSubject')?.value||'').trim();
     const title=String($('handoverReviewTitle')?.value||'').trim();
     if(!reviewer||reviewer.length>180)throw Error('請填寫評語者（最多 180 字）');
-    if(!text||text.length>100000)throw Error('請貼入完整評語（最多 100,000 字）');
+    if(!text)throw Error('請貼入完整評語');
     if(subject.length>250||title.length>200)throw Error('評語標題或範圍太長');
     const existingId=state.editingReviewId,now=new Date().toISOString();
     const entry={id:existingId||uuid(),threadId:sharedReviewId(w),kind:'review',reviewer,subject,title,text,updatedAt:now,createdAt:now,order:Date.now()};
@@ -635,7 +635,7 @@ function bindActions(){
    }else if(action==='save-self'){
     const reviewer=String($('handoverSelfAuthor')?.value||'').trim(),text=String($('handoverSelfText')?.value||'').trim();
     if(!reviewer||reviewer.length>180)throw Error('請填寫自評者（最多 180 字）');
-    if(!text||text.length>100000)throw Error('請填寫自己的完整自評（最多 100,000 字）');
+    if(!text)throw Error('請填寫自己的完整自評');
     if(t.author&&t.author!==reviewer)throw Error('自評者與這份交接稿的撰寫者「'+t.author+'」不一致；請先按「設定撰寫者」修正。');
     const old=scoped?renderedSelf:(await listEntries(t.id)).find(e=>e.kind==='self-review'),now=new Date().toISOString();
     const entry={id:old?.id||uuid(),threadId:t.id,kind:'self-review',reviewer,text,

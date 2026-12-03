@@ -89,9 +89,9 @@ function routePlan({chain,c,existing,routes,choices={},cycleIds=new Set()}){
  }
  return {routes:out,unresolved,ordered,owners,lockedScopes,successorEligible}
 }
-async function parseFiles(files,guard=()=>{},progress=()=>{}){const entries=[],images=[],documents=[];let i=0;for(const f of files){guard();const name=f.name||'原件',marked=/^[a-f0-9]{64}\.attachment$/.test(name);check(f.size>0&&f.size<=live.MAX_DOCUMENT,'檔案大小不符：'+name);const bytes=new Uint8Array(await f.arrayBuffer());guard();const mime=marked?null:live.imageType(bytes);
+async function parseFiles(files,guard=()=>{},progress=()=>{}){const entries=[],images=[],documents=[];let i=0;for(const f of files){guard();const name=f.name||'原件',marked=/^[a-f0-9]{64}\.attachment$/.test(name);check(f.size>0,'檔案大小不符：'+name);const bytes=new Uint8Array(await f.arrayBuffer());guard();const mime=marked?null:live.imageType(bytes);
  if(marked){const hash=await base.digest(bytes);check(name===hash+'.attachment','文件檔名與 SHA-256 不符：'+name);documents.push({hash,bytes:bytes.length,blob:new Blob([bytes],{type:'application/octet-stream'})})}
- else if(mime){check(bytes.length<=live.MAX_IMAGE,'圖片大小不符：'+name);images.push({hash:await base.digest(bytes),bytes:bytes.length,mime,blob:new Blob([bytes],{type:mime})})}
+ else if(mime){images.push({hash:await base.digest(bytes),bytes:bytes.length,mime,blob:new Blob([bytes],{type:mime})})}
  else if(/\.json$/i.test(name)){try{entries.push(await live.parse(bytes))}catch(e){throw Error(name+'：'+e.message)}}
  else{documents.push({hash:await base.digest(bytes),bytes:bytes.length,blob:new Blob([bytes],{type:'application/octet-stream'})})}
  guard();progress(++i,files.length)}return {entries,images,documents}}

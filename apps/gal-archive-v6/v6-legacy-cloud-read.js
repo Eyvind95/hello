@@ -5,12 +5,12 @@ async function read({db,lease,currentUid,canContinue=()=>true}){
  const guard=()=>{lease.guard();check(currentUid()===lease.uid&&canContinue(),'帳號已變更或已取消');return true};guard();
  const root=db.collection('galArchive').doc(lease.uid),old=db.collection('users').doc(lease.uid);
  const seen=new Set(),out=[],skips=[],add=(zone,store,row,source)=>{guard();const key=row[local.schemas[zone][store]],id=JSON.stringify([zone,store,key]);check(valid(key)&&!seen.has(id),'舊雲端資料鍵重複');seen.add(id);out.push({zone,store,key,row,source})};
- async function list(root,name){guard();const s=await root.collection(name).get({source:'server'});guard();check(s.size<=10000,'舊集合筆數超限');return s.docs}
+ async function list(root,name){guard();const s=await root.collection(name).get({source:'server'});guard();return s.docs}
  for(const [r,label] of [[root,'galArchive'],[old,'users']]){
   for(const d of await list(r,'worlds')){const v=d.data();check(v.id===d.id&&valid(v.id),'舊世界觀 ID 不符');if(seen.has(JSON.stringify(['cycles','worlds',v.id])))continue;add('cycles','worlds',v,label)}
-  for(const d of await list(r,'cycles')){const m=d.data();check(valid(d.id)&&m.id===d.id&&Number.isSafeInteger(m.partCount)&&m.partCount>0&&m.partCount<=10000,'舊輪迴索引不符');
+  for(const d of await list(r,'cycles')){const m=d.data();check(valid(d.id)&&m.id===d.id&&Number.isSafeInteger(m.partCount)&&m.partCount>0,'舊輪迴索引不符');
    if(seen.has(JSON.stringify(['cycles','cycles',d.id])))continue;
-   const s=await d.ref.collection('parts').orderBy('index').get({source:'server'});guard();check(s.size===m.partCount,'舊輪迴分段數不符');let total=0;const chunks=s.docs.map((x,i)=>{const p=x.data();check(p.index===i&&typeof p.data==='string','舊輪迴分段索引不符');total+=p.data.length;check(total<=256*1024*1024,'舊輪迴過大');return p.data});
+   const s=await d.ref.collection('parts').orderBy('index').get({source:'server'});guard();check(s.size===m.partCount,'舊輪迴分段數不符');const chunks=s.docs.map((x,i)=>{const p=x.data();check(p.index===i&&typeof p.data==='string','舊輪迴分段索引不符');return p.data});
    const v=JSON.parse(chunks.join(''));check(v.id===d.id&&v.world===m.world&&valid(v.world),'舊輪迴正文與索引身分不符');
    const fresh=await d.ref.get({source:'server'});guard();check(fresh.exists&&JSON.stringify(fresh.data())===JSON.stringify(m),'舊輪迴讀取期間已變更');
    add('cycles','cycles',v,label)
@@ -21,7 +21,7 @@ async function read({db,lease,currentUid,canContinue=()=>true}){
  const parents=new Map();for(const d of await list(root,'handoverThreads')){const v=d.data();check(v.id===d.id&&valid(v.worldId)&&typeof v.title==='string','舊交接對話身分不符');if(dead('thread',v.id,v)){skips.push('deleted-thread:'+v.id);continue}const {schemaVersion,...row}=v;parents.set(v.id,row);add('handovers','threads',row,'galArchive')}
  function worldFor(v){return parents.get(v.threadId)?.worldId||(v.threadId?.startsWith('__gal-handover-shared-reviews__:')?decodeURIComponent(v.threadId.slice('__gal-handover-shared-reviews__:'.length)):null)}
  for(const d of await list(root,'handoverEntries')){const v=d.data();check(v.id===d.id&&valid(v.threadId)&&['note','review','self-review'].includes(v.kind),'舊交接文字格式不符');if(dead('entry',v.id,v)||dead('thread',v.threadId,v)){skips.push('deleted-entry:'+v.id);continue}check(worldFor(v)===v.worldId,'舊交接文字歸屬不符');const {worldId,schemaVersion,...row}=v;add('handovers','entries',row,'galArchive')}
- for(const d of await list(root,'handoverFiles')){const m=d.data();if(m.status!=='ready'){skips.push('incomplete-file:'+d.id);continue}check(m.id===d.id&&m.kind==='file'&&valid(m.threadId)&&Number.isSafeInteger(m.size)&&m.size>=0&&m.size<=50*1024*1024&&m.chunkSize===128*1024&&m.partCount===Math.ceil(m.size/m.chunkSize),'舊附件索引不符');
+ for(const d of await list(root,'handoverFiles')){const m=d.data();if(m.status!=='ready'){skips.push('incomplete-file:'+d.id);continue}check(m.id===d.id&&m.kind==='file'&&valid(m.threadId)&&Number.isSafeInteger(m.size)&&m.size>=0&&m.chunkSize===128*1024&&m.partCount===Math.ceil(m.size/m.chunkSize),'舊附件索引不符');
   if(dead('entry',m.id,m)||dead('thread',m.threadId,m)){skips.push('deleted-file:'+m.id);continue}check(worldFor(m)===m.worldId,'舊附件歸屬不符');
   const pieces=[];for(let i=0;i<m.partCount;i++){guard();const p=await d.ref.collection('parts').doc(String(i).padStart(6,'0')).get({source:'server'});guard();const v=p.exists?p.data():null,a=v?.data?.toUint8Array?.();check(v?.index===i&&a instanceof Uint8Array&&a.length===Math.min(m.chunkSize,m.size-i*m.chunkSize)&&sha(v.sha256)&&await hash(a)===v.sha256,'舊附件分段驗證失敗');pieces.push(a)}
   const fresh=await d.ref.get({source:'server'});guard();check(fresh.exists&&JSON.stringify(fresh.data())===JSON.stringify(m),'舊附件索引已變更');

@@ -47,7 +47,7 @@ test('a remaining native content difference returns only a diagnostic, not canon
 test('website button, separate files, local-only report and network-only transition are wired',()=>{
  const html=fs.readFileSync(require.resolve('./index.html'),'utf8'),sw=fs.readFileSync(require.resolve('./sw.js'),'utf8'),js=fs.readFileSync(require.resolve('./archive-replay.js'),'utf8');
  for(const id of ['archiveReplayOpen','archiveReplayRaw','archiveReplayDiag','archiveReplayState','archiveReplayRun','archiveReplayDownload','archiveReplayReport'])assert.ok(html.includes('id="'+id+'"'));
- assert.match(html,/id="archiveReplayDownload"[^>]*disabled/);assert.match(html,/archive-replay\.js\?v=12/);assert.match(html,/gal-format-evidence\.js/);assert.match(sw,/cache:'no-store'/);assert.match(sw,/status:503/);assert.doesNotMatch(sw,/caches\.match|cache\.put|\.addAll\(/);
+ assert.match(html,/id="archiveReplayDownload"[^>]*disabled/);assert.match(html,/archive-replay\.js\?v=640/);assert.match(html,/gal-format-evidence\.js/);assert.match(sw,/cache:'no-store'/);assert.match(sw,/status:503/);assert.doesNotMatch(sw,/caches\.match|cache\.put|\.addAll\(/);
  assert.doesNotMatch(js,/\bfetch\s*\(|indexedDB|firestore|localStorage|sessionStorage/);
 });
 

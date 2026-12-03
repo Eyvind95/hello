@@ -3,7 +3,7 @@
 /* One-file downloadable backup: canonical archive JSON plus every world-scoped
  * .ghb handover bundle with original PDF/Word bytes. No base64 conversion.
  * This is a manual local export/import; cloud sync is a separate operation. */
-const MAGIC='GAL-ARCHIVE-COMPLETE-V1\n',DIGITS=12,MAX_HEADER=1024*1024;
+const MAGIC='GAL-ARCHIVE-COMPLETE-V1\n',DIGITS=12;
 const filename=s=>String(s||'完整備份').replace(/[\\/:*?"<>|\r\n]/g,'_');
 function requireHandover(){
  const service=window.ArchiveHandover;
@@ -32,7 +32,7 @@ async function exportBackup({cycles,worlds,progress=()=>{}}){
  }
  const metadata={format:'gal-ai-archive-complete',version:1,createdAt:new Date().toISOString(),segments};
  const bytes=new TextEncoder().encode(JSON.stringify(metadata));
- if(bytes.byteLength>MAX_HEADER)throw Error('備份索引異常過大');
+ if(bytes.byteLength>=1e12)throw Error('備份索引超出 V1 檔頭可表示範圍');
  const blob=new Blob([MAGIC,String(bytes.byteLength).padStart(DIGITS,'0'),bytes,archiveBlob,...bundles.map(x=>x.blob)],
   {type:'application/octet-stream'});
  // Validate header and complete payload lengths before providing the download.
@@ -53,7 +53,7 @@ async function inspect(file,{previewArchive}){
  const digits=await file.slice(MAGIC.length,MAGIC.length+DIGITS).text();
  if(!/^[0-9]{12}$/.test(digits))throw Error('完整備份的標頭長度異常');
  const metaSize=Number(digits),bodyStart=MAGIC.length+DIGITS+metaSize;
- if(metaSize<=0||metaSize>MAX_HEADER||bodyStart>file.size)throw Error('完整備份索引過大或不完整');
+ if(metaSize<=0||bodyStart>file.size)throw Error('完整備份索引過大或不完整');
  const meta=JSON.parse(await file.slice(MAGIC.length+DIGITS,bodyStart).text());
  if(meta?.format!=='gal-ai-archive-complete'||meta.version!==1||!Array.isArray(meta.segments)||
   !meta.segments.length||meta.segments[0]?.kind!=='archive')throw Error('完整備份版本或索引無效');

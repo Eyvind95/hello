@@ -1,6 +1,6 @@
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./v6-core'):root.GalArchiveV6);if(typeof module==='object'&&module.exports)module.exports=api;else root.GalArchiveV6People=api})(globalThis,function(core){
 'use strict';
-const FORMAT='gal-archive-v6-personal-source-inventory',MAX=256*1024*1024;
+const FORMAT='gal-archive-v6-personal-source-inventory',MAX=Number.MAX_SAFE_INTEGER;
 const check=(v,m)=>{if(!v)throw Error(m)},str=x=>typeof x==='string'&&x.trim().length>0&&x.length<=1000,hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),int=x=>Number.isSafeInteger(x)&&x>=0;
 function validate(m,heart){
  core.validateManifest(heart);
@@ -8,7 +8,7 @@ function validate(m,heart){
  const people=new Map(),hashes=new Set(),chatOwners=new Map(),blocked=new Set(heart.bindings.flatMap(b=>[b.chatId,b.sha256]));
  for(const p of m.people){check(str(p.id)&&str(p.name)&&['predecessor','junior'].includes(p.role)&&!people.has(p.id),'人物身分重複或無效');people.set(p.id,p)}
  for(const e of m.entries){
-  check(people.has(e.personId)&&e.person===people.get(e.personId).name&&['original','supplement','tea'].includes(e.kind)&&str(e.filename)&&str(e.chatId)&&hex(e.sha256)&&!hashes.has(e.sha256)&&int(e.bytes)&&e.bytes>0&&e.bytes<=MAX&&int(e.rows)&&e.rows>0,'來源綁定不符');
+  check(people.has(e.personId)&&e.person===people.get(e.personId).name&&['original','supplement','tea'].includes(e.kind)&&str(e.filename)&&str(e.chatId)&&hex(e.sha256)&&!hashes.has(e.sha256)&&int(e.bytes)&&e.bytes>0&&int(e.rows)&&e.rows>0,'來源綁定不符');
   check(!blocked.has(e.chatId)&&!blocked.has(e.sha256),'聊心裡不可進入前輩館');
   const expected=e.kind==='tea'?'gal-predecessor-branch-chat':'gal-predecessor-chat';
   if(e.rowField==='candidateRows')check(e.kind==='original'&&e.format==='gal-predecessor-prefix-supplement-evidence'&&['joined-evidence','joined-observed-prefix'].includes(e.status),'接合來源不得升格或混入茶話會');

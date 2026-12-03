@@ -2,7 +2,7 @@
 <html lang="zh-Hant" data-archive-account="locked">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>輪迴檔案館 V6.3.15｜Gal AI</title>
+<title>輪迴檔案館 V6.4.0｜Gal AI</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#151d32">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -130,12 +130,12 @@ html[data-archive-account="ready"] .composer #bulkBox.hidden,html[data-archive-a
 html[data-archive-account="ready"] .modalback:not(#modal):not(#archiveReplayModal):not(#tmModal):not(#handoverModal):not(#handoverPreview):not(#archiveImageModal):not(#scopedImportModal):not(#galNativeModal),html[data-archive-account="ready"] dialog:not(#scopedSpecialPreview){display:none!important}
 </style>
 <script>window.ArchiveScopedReadOnly=true;</script>
-<script src="../gal-archive-v6/v6-account-local.js?v=6315"></script>
+<script src="../gal-archive-v6/v6-account-local.js?v=640"></script>
 </head>
 <body>
-<section id="archiveAccountGate" aria-label="Google 帳號專屬館藏"><strong>V6.3.15・帳號專屬本機館</strong><p id="archiveAccountStatus" role="status">正在確認 Google 登入身分。舊本機資料庫不會自動讀取或遷移。</p><button class="btn primary" id="archiveAccountLogin" disabled>Google 登入</button> <button class="btn" id="archiveAccountLogout" disabled>登出／切換帳號</button></section>
+<section id="archiveAccountGate" aria-label="Google 帳號專屬館藏"><strong>V6.4.0・帳號專屬本機館</strong><p id="archiveAccountStatus" role="status">正在確認 Google 登入身分。舊本機資料庫不會自動讀取或遷移。</p><button class="btn primary" id="archiveAccountLogin" disabled>Google 登入</button> <button class="btn" id="archiveAccountLogout" disabled>登出／切換帳號</button></section>
 <div class="app">
-<header class="mast"><div><div class="eyebrow">CHRONICLE / GAL AI</div><h1>輪迴檔案館 V6.3.15</h1><div class="sub">世界觀・輪迴開場・完整對話，一座留給歷代副駕駛的資料庫</div></div><div class="actions"><button class="btn primary" id="installApp">📲 安裝到手機</button><a class="btn" data-v6-nav href="./predecessor-chats.html">📚 前輩原始聊天檔案館</a><a class="btn" data-v6-nav href="../gal-archive-v6/acknowledgements.html">✨ 特別感謝</a><a class="btn" data-v6-nav href="../gal-archive-v6/tributes.html?zone=all">📝 評語與感言</a><a class="btn primary" data-v6-nav href="../gal-archive-v6/live-central.html">📥 持續聊天</a><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="./chrome-extension/gal-archive-chrome-v1.0.zip" download title="下載雙掃描助手 V1.0：指定原生錨點局部復原取證、原生格式修復、世界觀隔離、啟動前驗收模組檢查、頁尾倒數、分批驗收、普通狀態欄格式修復及最新進度保全，失敗仍下載診斷，依輪迴及掃描批次分類；未驗證資料不能匯入正史。">🧩 雙掃描助手 V1.0</a><button class="btn" id="forceUpdateBtn" type="button">🔄 強制更新</button><button class="btn" id="downloadSite">下載 HTML</button><button class="btn hidden" id="cloudBtn" aria-hidden="true" tabindex="-1">舊版同步（停用）</button><a class="btn" data-v6-nav href="../gal-archive-v6/cloud-library.html">☁ 雲端同步</a><button class="btn" id="scopedCloudAuto" disabled aria-pressed="false">開啟自動同步</button><span id="archiveAutoSyncStatus" class="pill" data-state="idle" role="status" aria-live="polite">☁ 等待帳號確認</span><button class="btn" id="exportBtn">📦 完整備份（V6 .gab v2）</button><button class="btn hidden" id="scopedBackupReceiptDownload">保存完整備份收據</button><span id="scopedBackupStatus" class="note" role="status"></span><button class="btn" id="exportCanonBtn">僅正史 JSON</button><button class="btn" id="readingZipBtn" type="button" title="閱讀分卷，不含原始附件；完整備份請另存 .gab">📚 記憶館閱讀 ZIP</button><button class="btn" id="timeMachineOpen" type="button">⏳ 正史版本時光機</button><button class="btn" id="archiveHealthOpen" type="button">🩺 正史健康檢查</button><button class="btn" id="archiveTimelineOpen" type="button">🗓 全輪迴時間軸</button><button class="btn" id="importBtn">匯入備份</button><button class="btn primary" id="archiveReplayOpen" type="button">🧪 保全資料重新驗收</button><button class="btn primary" id="galNativeOpen">🌐 Gal AI 原生正史覆蓋</button><a class="btn primary" data-v6-nav href="../gal-archive-v6/people.html">📥 前輩考古單檔匯入</a><button id="pilotArchiveGlobalOpen" hidden type="button">舊版考古匯入（停用）</button></div></header>
+<header class="mast"><div><div class="eyebrow">CHRONICLE / GAL AI</div><h1>輪迴檔案館 V6.4.0</h1><div class="sub">世界觀・輪迴開場・完整對話，一座留給歷代副駕駛的資料庫</div></div><div class="actions"><button class="btn primary" id="installApp">📲 安裝到手機</button><a class="btn" data-v6-nav href="./predecessor-chats.html">📚 前輩原始聊天檔案館</a><a class="btn" data-v6-nav href="../gal-archive-v6/acknowledgements.html">✨ 特別感謝</a><a class="btn" data-v6-nav href="../gal-archive-v6/tributes.html?zone=all">📝 評語與感言</a><a class="btn primary" data-v6-nav href="../gal-archive-v6/live-central.html">📥 持續聊天</a><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="./chrome-extension/gal-archive-chrome-v1.0.zip" download title="下載雙掃描助手 V1.0：指定原生錨點局部復原取證、原生格式修復、世界觀隔離、啟動前驗收模組檢查、頁尾倒數、分批驗收、普通狀態欄格式修復及最新進度保全，失敗仍下載診斷，依輪迴及掃描批次分類；未驗證資料不能匯入正史。">🧩 雙掃描助手 V1.0</a><button class="btn" id="forceUpdateBtn" type="button">🔄 強制更新</button><button class="btn" id="downloadSite">下載 HTML</button><button class="btn hidden" id="cloudBtn" aria-hidden="true" tabindex="-1">舊版同步（停用）</button><a class="btn" data-v6-nav href="../gal-archive-v6/cloud-library.html">☁ 雲端同步</a><button class="btn" id="scopedCloudAuto" disabled aria-pressed="false">開啟自動同步</button><span id="archiveAutoSyncStatus" class="pill" data-state="idle" role="status" aria-live="polite">☁ 等待帳號確認</span><button class="btn" id="exportBtn">📦 完整備份（V6 .gab v2）</button><button class="btn hidden" id="scopedBackupReceiptDownload">保存完整備份收據</button><span id="scopedBackupStatus" class="note" role="status"></span><button class="btn" id="exportCanonBtn">僅正史 JSON</button><button class="btn" id="readingZipBtn" type="button" title="閱讀分卷，不含原始附件；完整備份請另存 .gab">📚 記憶館閱讀 ZIP</button><button class="btn" id="timeMachineOpen" type="button">⏳ 正史版本時光機</button><button class="btn" id="archiveHealthOpen" type="button">🩺 正史健康檢查</button><button class="btn" id="archiveTimelineOpen" type="button">🗓 全輪迴時間軸</button><button class="btn" id="importBtn">匯入備份</button><button class="btn primary" id="archiveReplayOpen" type="button">🧪 保全資料重新驗收</button><button class="btn primary" id="galNativeOpen">🌐 Gal AI 原生正史覆蓋</button><a class="btn primary" data-v6-nav href="../gal-archive-v6/people.html">📥 前輩考古單檔匯入</a><button id="pilotArchiveGlobalOpen" hidden type="button">舊版考古匯入（停用）</button></div></header>
 <nav aria-label="三大館區" class="actions topsp" style="margin-bottom:18px"><a class="btn primary" data-v6-nav href="./index.html" aria-current="page">輪迴檔案館</a><a class="btn" data-v6-nav href="../gal-archive-v6/people.html">歷代前輩記憶館</a><a class="btn" data-v6-nav href="../gal-archive-v6/index.html">聊心裡</a></nav>
 <div class="layout"><aside class="panel sidebar"><div class="sectionhead"><h2>世界觀</h2><button id="newWorld" class="btn small primary">＋新增</button></div><div id="worlds" class="worldlist"></div><button class="btn primary worldedit" id="editWorld">✎ 編輯目前世界觀</button><div class="divider"></div><div class="sectionhead"><h2>輪迴列表</h2><button id="newCycle" class="btn small primary">＋新增</button></div><input id="cycleSearch" class="search" placeholder="搜尋輪迴名稱或主角…"><label for="cycleSort" class="note" style="display:block;margin-top:12px">輪迴列表排序</label><select id="cycleSort" class="search" aria-label="輪迴列表排序"><option value="number-desc">輪迴數字：由大到小（預設）</option><option value="number-asc">輪迴數字：由小到大</option><option value="updated">最近修改優先</option></select><div id="cycles"></div><div class="divider"></div><div class="sectionhead"><h2>📚 交接稿</h2><button id="newHandover" type="button" class="btn small primary" title="新增交接對話">＋新增</button></div><p class="note">依目前世界觀分類；每個交接對話可上傳多份檔案。</p><button type="button" id="handoverSharedReviews" class="cycle handover-thread" style="width:100%;margin:4px 0 12px;text-align:left"><strong>💬 大家的評語（共用）</strong><span>這個世界觀只需貼一次，所有交接對話皆可閱讀</span></button><div id="handoverThreads" aria-live="polite"><p class="note">正在載入交接稿…</p></div><div class="actions topsp"><button type="button" class="btn small" id="handoverExport">備份此世界觀（.ghb）</button><button type="button" class="btn small" id="handoverImport">匯入交接稿備份</button><button type="button" class="btn small" id="handoverStorage">檢查本機儲存空間</button></div><p class="note" id="handoverStorageStatus" role="status"></p><input id="handoverImportFile" type="file" accept=".ghb,.json,application/json,application/octet-stream" hidden><p class="note">帳號專屬交接稿支援 .ghb 備份及新增式匯入；雲端同步與完整 .gab 尚未開放。</p></aside><main class="panel" id="content"><div class="empty"><strong>歡迎進入輪迴檔案館</strong>從左邊選擇世界觀，開始記錄故事。</div></main></div>
 <div class="modalback hidden" id="archiveImageModal" role="dialog" aria-modal="true" aria-label="查看訊息圖片"><div class="modal" style="max-width:96vw;width:1100px;max-height:96vh;text-align:center"><div class="actions" style="justify-content:flex-end"><button class="btn" id="archiveImageDownload" type="button">下載圖片</button><button class="btn" id="archiveImageClose" type="button">關閉</button></div><img id="archiveImageFull" alt="已附加的圖片" style="max-width:100%;max-height:76vh;object-fit:contain;border-radius:8px"><p class="note" id="archiveImageLabel"></p></div></div><div class="footer">資料預設保存在本機 IndexedDB。你可以下載整個網站（HTML）、匯出 JSON 備份；設定 Firebase 後可手動將私人資料同步到 Firestore。GitHub 公開的是網站程式，不是你的輪迴內容。</div></div>
@@ -389,7 +389,7 @@ function openPilotArchiveImport(record){
  get('paiV6Trust').onchange=()=>{invalidate();status('私人核定已變更，請重新預覽')};
  get('paiSource').onchange=()=>{invalidate();status('來源已變更，請重新預覽')};
  get('paiPack').onchange=()=>{invalidate();get('paiTarget').textContent='目標：正在核對';if(get('paiPack').files[0])get('paiPreview').click()};
- async function readFile(id,max=100*1024*1024){const f=get(id).files[0];if(!f||f.size>max)throw Error('請選擇有效 JSON，大小上限 '+(max/1048576)+' MiB');const bytes=await f.arrayBuffer();return {data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join(''),file:f}}
+ async function readFile(id){const f=get(id).files[0];if(!f||!f.size)throw Error('請選擇有效 JSON');const bytes=await f.arrayBuffer();return {data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join(''),file:f}}
  function showCounts(p){const c=p.counts;const extra=Object.entries(c.extra||{}).map(([k,v])=>({casinoLogs:'賭場',realChatLogs:'現實聊天',rejectedEvents:'事件簿・考古拒絕紀錄'}[k]+': '+v.before+' → '+v.after+' 則（新增 '+v.added+'）')).join('\n');return (extra?extra+'\n':'')+(p.sourceEvidence?.joined?'頂端補掃整合候選 '+p.sourceCount+' 個顯示單元（局部取證 '+p.sourceEvidence.localCount+' 筆；隔離複合 '+p.sourceEvidence.isolated+' 筆）\n非正式完整正史；原始檔 SHA-256 不變，僅核對內部拼接證據，底本仍須獨立驗證。\n':'來源 '+p.sourceCount+' 則（'+p.sourceStatus+'）')+'\n副駕駛聊天：'+c.pilotBefore+' → '+c.pilotAfter+' 則\n10題：'+c.quizBefore+' → '+c.quizAfter+' 則\n總結：'+c.summaryBefore+' → '+c.summaryAfter+' 則（新增 '+p.merge.summary.added+'、保留 '+p.merge.summary.preserved+'）\n彩蛋：'+c.eggsBefore+' → '+c.eggsAfter+' 字（'+c.eggCount+' 項）\n附件參照 '+p.attachments+' 個；不代表已取得圖片原檔。\n保留舊副駕駛 '+p.merge.pilot.preserved+' 則，新增 '+p.merge.pilot.added+' 則；10題保留 '+p.merge.quiz.preserved+' 則，新增 '+p.merge.quiz.added+' 則。'+(p.merge.quizMissing?'\n未找到10題：原紀錄不動。':'')+'\n未綁定舊紀錄不刪除，可能重複；請核對後合併。'+((p.merge.pilot.retainedEarlierDigest+p.merge.quiz.retainedEarlierDigest)>0?'\n舊版雜湊相異但來源、角色、管理者與正文完全相同：副駕駛 '+p.merge.pilot.retainedEarlierDigest+' 則、10題 '+p.merge.quiz.retainedEarlierDigest+' 則；原紀錄與舊來源資訊原樣保留，不覆寫。':'')+''}
  get('paiPreview').onclick=async()=>{if(busy)return;busy=true;invalidate();try{
   const b=await readFile('paiPack',256*1024*1024);let a,pack;
@@ -404,7 +404,7 @@ function openPilotArchiveImport(record){
    status('V6 原件與核定候選通過・僅預覽，尚未寫入。\\n'+p.changes.map(x=>x.target.cycleTitle+'｜'+x.target.worldKey+'\\n'+Object.entries(x.counts).map(([k,c])=>labels[k]+'：新增 '+c.added+'，相同 '+c.unchanged+(k==='easterEggs'?' 項研究群組':' 則')).join('\\n')).join('\\n\\n')+'\\n\\n完整對話、開場、事件及其他欄位不變。正式套用尚未開放。');
    return;
   }
-  if(b.file.size>100*1024*1024)throw Error('舊版匯入包超過100 MiB');
+
   if(b.data.format===api.BUNDLE){const q=api.unpack(b.data),bytes=new TextEncoder().encode(q.sourceText);const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');a={data:q.source,sha,file:null};pack=q.pack}
   else{a=await readFile('paiSource');pack=b.data}
   const r=sameTarget(pack),p=api.plan(r,a.data,pack,a.sha);
@@ -855,10 +855,10 @@ function galNativeVerify(obj,r){
  if(adventure&&!modern)fail.push('冒險者正史必須由 V0.9.00 或更新掃描器產生，不能省略版本欄位');
  if(modern&&!modernVersion(obj?.coreVersion))fail.push('新版正史缺少相容的核心版本');
  if(adventure&&!globalThis.GalArchiveCore?.isAllowedOpeningRow({role:'ai',text:opening},selectedWorld))fail.push('冒險者開場不符原作者預設時間及公會狀態欄，請使用V0.9.00完整掃描');
- if(opening.length<8||opening.length>300000)fail.push('輪迴開場為空、不完整或超過安全上限');
+ if(opening.length<8)fail.push('輪迴開場為空或不完整');
  const sourceMessages=Array.isArray(obj?.messages)?obj.messages:[];
- if(sourceMessages.length<2||sourceMessages.length>20000)fail.push('完整對話數量異常');
- if(!Array.isArray(obj?.events)||obj.events.length>5000)fail.push('事件清單格式或數量異常');
+ if(sourceMessages.length<2)fail.push('完整對話數量異常');
+ if(!Array.isArray(obj?.events))fail.push('事件清單格式或數量異常');
  const ids=new Set(),messages=[],events=[];
  let previous=null,pendingPlayerClock=null,pairs=0,autoContinues=0,unknownGameTimeCount=0,invalidDateReplyCount=0,invalidDateRowCount=0;
  const sourceIdCounts=new Map();
@@ -867,7 +867,7 @@ function galNativeVerify(obj,r){
   const raw=sourceMessages[i],role=raw?.role;
   if(role!=='me'&&role!=='ai')fail.push('第 '+(i+1)+' 則身份不是皮卡或 Gal AI');
   if(i===0&&role!=='me')fail.push('完整原生掃描第一則不是皮卡發言，疑似從中途開始或漏掃');
-  if(typeof raw?.text!=='string'||!raw.text.trim()||raw.text.length>30000)fail.push('第 '+(i+1)+' 則原文無效／太長');
+  if(typeof raw?.text!=='string'||!raw.text.trim())fail.push('第 '+(i+1)+' 則原文無效');
   if(typeof raw?.id!=='string'||!raw.id||ids.has(raw.id))fail.push('第 '+(i+1)+' 則 ID 重複或無效');
   ids.add(raw?.id);
   const clock=raw?.gameTime,clockMs=typeof clock==='string'?Date.parse(clock):NaN;
@@ -978,7 +978,7 @@ function galNativeVerify(obj,r){
    '，來源 '+obj.validation.verifiedUntimedCount);
  for(let i=0;i<(Array.isArray(obj?.events)?obj.events.length:0);i++){
   const raw=obj.events[i];
-  if(typeof raw?.text!=='string'||!raw.text.trim()||raw.text.length>30000)
+  if(typeof raw?.text!=='string'||!raw.text.trim())
    fail.push('第 '+(i+1)+' 件事件缺少原文');
   if(typeof raw?.id!=='string'||ids.has(raw.id))fail.push('第 '+(i+1)+' 件事件 ID 重複或無效');
   ids.add(raw?.id);
@@ -1181,7 +1181,7 @@ $('galNativeClose').onclick=()=>$('galNativeModal').classList.add('hidden');
 $('galNativeFile').onchange=async e=>{
  galNativeLoaded=null;galNativePlan=null;galNativeEffectiveLoaded=null;$('galNativeApply').disabled=true;
  const file=e.target.files?.[0];if(!file)return;
- if(file.size>40*1024*1024){galNativeShowStatus('JSON 超過40MB，請停止匯入並檢查掃描範圍');return}
+
  try{
   galNativeLoaded=JSON.parse(await file.text());
   galNativeShowStatus('已讀取 '+file.name+'；按「核對來源與覆蓋預覽」。這一步尚未修改正史。');
@@ -1191,7 +1191,7 @@ $('galNativeDiagFile').onchange=async e=>{
  galNativeDiagLoaded=null;galNativePlan=null;galNativeEffectiveLoaded=null;
  $('galNativeApply').disabled=true;
  const file=e.target.files?.[0];if(!file)return;
- if(file.size>5*1024*1024){galNativeShowStatus('診斷超過5MB，請核對檔案');return}
+
  try{
   galNativeDiagLoaded=JSON.parse(await file.text());
   galNativeShowStatus('已讀取診斷：'+file.name+'。請確認人工核對勾選框，再按「核對來源與覆蓋預覽」。');
@@ -1242,7 +1242,7 @@ $('galNativeApply').onclick=async()=>{
 
 function logKey(kind){return kind==='quiz'?'quizLogs':'changeLogs'}
 
-const ARCHIVE_IMAGE_LIMIT=8;
+
 const ARCHIVE_IMAGE_DATA_LIMIT=750000; // base64 image, usually below ~550 KiB
 const stagedArchiveImages=new Map();
 const busyArchiveImages=new Set();
@@ -1289,7 +1289,7 @@ function mountArchiveComposerImages(){
   const existing=$('archiveComposeImages');if(existing)existing.remove();
   const zone=document.createElement('div');zone.id='archiveComposeImages';zone.className='archive-attachment-zone';
   const images=archiveDraftImages();
-  zone.innerHTML='<strong>📎 附加圖片（'+images.length+'/'+ARCHIVE_IMAGE_LIMIT+'）</strong>'
+  zone.innerHTML='<strong>📎 附加圖片（'+images.length+'）</strong>'
     +'<div class="archive-attachments">'+images.map((x,i)=>
       '<div class="archive-image-tile"><button type="button" class="archive-image-thumb" data-draft-image-preview="'+i+'" title="查看大圖"><img src="'+safe(x.data)+'" alt="'+safe(x.name||'圖片')+'"></button>'
       +'<button type="button" class="archive-image-remove" data-draft-image-remove="'+i+'" aria-label="移除圖片 '+(i+1)+'">×</button>'
@@ -1311,13 +1311,14 @@ function archivePickImageFiles(callback){
 }
 async function archiveConvertImage(file){
   if(!file||!/^image\/(?:png|jpeg|webp|gif)$/i.test(file.type))throw Error('只支援 PNG、JPG、WEBP、GIF 圖片');
-  if(file.size>25*1024*1024)throw Error('圖片超過 25 MB，請先縮小');
+  
   const bitmap=await createImageBitmap(file);
   try{
     let width=bitmap.width,height=bitmap.height,scale=Math.min(1,1900/Math.max(width,height));
     width=Math.max(1,Math.round(width*scale));height=Math.max(1,Math.round(height*scale));
     const canvas=document.createElement('canvas');const ctx=canvas.getContext('2d');
     if(!ctx)throw Error('瀏覽器不支援圖片轉換');
+    let fallback=null;
     for(const edge of [1,.88,.76,.65,.54]){
       canvas.width=Math.max(1,Math.round(width*edge));canvas.height=Math.max(1,Math.round(height*edge));
       ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -1325,15 +1326,15 @@ async function archiveConvertImage(file){
       for(const quality of [.89,.76,.62,.48]){
         let data=canvas.toDataURL('image/webp',quality);
         if(!data.startsWith('data:image/webp;'))data=canvas.toDataURL('image/jpeg',quality);
-        if(data.length<=ARCHIVE_IMAGE_DATA_LIMIT)return {id:uid(),name:(file.name||'圖片').slice(0,140),data,mime:data.slice(5,data.indexOf(';')),createdAt:new Date().toISOString()};
+        if(data.startsWith('data:image/')){fallback={id:uid(),name:(file.name||'圖片').slice(0,140),data,mime:data.slice(5,data.indexOf(';')),createdAt:new Date().toISOString()};if(data.length<=ARCHIVE_IMAGE_DATA_LIMIT)return fallback;}
       }
     }
-    throw Error('圖片內容過大，壓縮後仍超過單張限制，請先裁切後再加入');
+    if(fallback)return fallback;
+    throw Error('瀏覽器無法轉換圖片');
   }finally{bitmap.close()}
 }
 async function archiveConvertFiles(files,existing){
-  const accepted=[...existing],max=ARCHIVE_IMAGE_LIMIT;
-  if(accepted.length+files.length>max)throw Error('每則訊息最多 '+max+' 張圖片');
+  const accepted=[...existing];
   for(const file of files)accepted.push(await archiveConvertImage(file));
   return accepted;
 }
@@ -1514,7 +1515,7 @@ function beginArchiveInlineEdit(button,section,record){
   let draftEditorImages=archiveSafeImages(m).map(x=>({...x}));
   const imagesPane=document.createElement('div');imagesPane.className='archive-attachment-zone';
   const redrawEditorImages=()=>{
-    imagesPane.innerHTML='<strong>附加圖片（'+draftEditorImages.length+'/'+ARCHIVE_IMAGE_LIMIT+'）</strong>'
+    imagesPane.innerHTML='<strong>附加圖片（'+draftEditorImages.length+'）</strong>'
       +'<div class="archive-attachments">'+draftEditorImages.map((im,i)=>
          '<div class="archive-image-tile"><button class="archive-image-thumb" type="button" data-editor-image-preview="'+i+'"><img src="'+safe(im.data)+'" alt="'+safe(im.name||'圖片')+'"></button>'
          +'<button class="archive-image-remove" type="button" data-editor-image-remove="'+i+'" aria-label="移除圖片">×</button><span class="archive-image-name">'+safe(im.name||'圖片')+'</span></div>').join('')+'</div>'
@@ -1802,7 +1803,7 @@ function archiveSpecialIssues(record,timeline){
 function archiveSpecialDiagnosticPlan(record,timeline,diagnostic,now){
  const target=diagnostic?.target?.cycleId||diagnostic?.cycleId;
  const audit=diagnostic?.nativeFormatAudit;
- if(target!==record.id||!audit||audit.schemaVersion!==1||!Array.isArray(audit.failures)||audit.failures.length>20000)
+ if(target!==record.id||!audit||audit.schemaVersion!==1||!Array.isArray(audit.failures))
   throw Error('診斷格式或輪迴 ID 不符；未修改任何正史');
  const updates=Object.create(null),unmatched=[],already=[];
  const normalize=t=>typeof t==='string'?t.replace(/\r\n?/g,'\n'):null;
@@ -3037,7 +3038,7 @@ function archiveScopedMountImages(d,textarea,inline){
  const count=document.createElement('strong');count.dataset.scopedImageCount='1';
  const list=document.createElement('div');list.className='archive-attachments';list.dataset.scopedImageList='1';
  const file=document.createElement('input');file.type='file';file.multiple=true;file.accept='image/png,image/jpeg,image/webp,image/gif';file.dataset.scopedImageFile='1';file.setAttribute('aria-label','選擇新增圖片');
- const note=document.createElement('p');note.className='note';note.textContent='每則最多 8 張；新增圖片依原功能壓縮為 WebP 或 JPEG（非原始檔保全）。離開編輯畫面將放棄未送出圖片及待移除標記。未辨識的原圖片資料不提供移除。';
+ const note=document.createElement('p');note.className='note';note.textContent='新增圖片依原功能壓縮為 WebP 或 JPEG（非原始檔保全）。離開編輯畫面將放棄未送出圖片及待移除標記。未辨識的原圖片資料不提供移除。';
  zone.append(count,list,file,note);textarea.parentNode.insertBefore(zone,textarea);d.imageZone=zone;d.imageFile=file;
  file.addEventListener('change',e=>{e.stopImmediatePropagation();const files=Array.from(file.files||[]);file.value='';if(files.length)void archiveScopedAddImages(d,files)});
  archiveScopedPaintImages(d)
@@ -3046,7 +3047,7 @@ async function archiveScopedAddImages(d,files){
  if(!archiveScopedImageActive(d)||archiveScopedDocBusy)return;
  const api=d.api;archiveScopedDocBusy=true;d.imageFile.disabled=true;
  try{
-  api.guard();if((d.originalImageCount||0)-(d.removedImageIndices?.size||0)+d.images.length+files.length>ARCHIVE_IMAGE_LIMIT)throw Error('每則最多 8 張圖片');
+  api.guard();
   const converted=[];for(const file of files){api.guard();if(!archiveScopedImageActive(d))throw Error('畫面已切換');converted.push(await archiveConvertImage(file));api.guard()}
   if(!archiveScopedImageActive(d))return;d.images.push(...converted);archiveScopedPaintImages(d);
  }catch(e){if(archiveScopedImageActive(d))notify('加入圖片停止：'+String(e.message||e))}
@@ -3093,9 +3094,9 @@ async function archiveScopedBulkAction(button){
   if(['toggleBulk','toggleLogBulk'].includes(id)){$(c.box).classList.toggle('hidden');return}
   if(['previewBulk','previewLogBulk'].includes(id)){
    const source=$(c.input).value,manager=c.key==='messages'?'':$('logManager').value.trim();
-   if(source.length>4*1024*1024)throw Error('單批文字超過 4 MiB 字元限制，請分批');
+
    const rows=c.key==='messages'?smartParse(source):parseLogBulk(source,manager);
-   if(rows.length>2000)throw Error('單批超過 2000 則，請分批');
+
    d.bulk={source,manager,rows};archiveScopedBulkRender(d,c);return
   }
   if(!d.bulk||d.bulk.source!==$(c.input).value||(c.key!=='messages'&&d.bulk.manager!==$('logManager').value.trim()))throw Error('請先對目前輸入重新預覽');
@@ -3109,7 +3110,7 @@ async function archiveScopedBulkAction(button){
    else if(action==='down'&&i<rows.length-1)[rows[i+1],rows[i]]=[rows[i],rows[i+1]];
    else if(action==='merge'&&i>0){rows[i-1].text+='\n'+rows[i].text;rows.splice(i,1)}
    else if(action==='split'){
-    if(rows.length>=2000)throw Error('單批超過 2000 則');
+
     const el=archiveScopedBulkHost(c).querySelector('textarea[data-bulk-index="'+i+'"]'),pos=el?.selectionStart??0;
     if(pos<=0||pos>=rows[i].text.length)throw Error('請先在文字中指定拆分位置');
     const before=rows[i].text.slice(0,pos),after=rows[i].text.slice(pos);
@@ -3120,12 +3121,12 @@ async function archiveScopedBulkAction(button){
   }
   if(!['appendBulk','appendLogBulk'].includes(id))return;
   if(!rows.length||rows.some(m=>!['me','ai'].includes(m.role)||!m.text.trim()||(c.key!=='messages'&&m.role==='ai'&&!m.manager.trim())))throw Error('預覽含空白訊息或未指定負責人，請修正');
-  if(rows.length>2000||rows.reduce((n,m)=>n+m.text.length,0)>4*1024*1024)throw Error('批次超限，請分批');
+
   if(d.images.length||$(archiveScopedSections[d.section].input).value.trim())throw Error('單則輸入或圖片尚未送出，請先儲存或清除');
   const next=structuredClone(d.record),stamp=new Date(Math.max(Date.now(),(Date.parse(d.record.updatedAt)||0)+1)).toISOString();
   if(next[c.key]!==undefined&&!Array.isArray(next[c.key]))throw Error('原紀錄格式不符，拒絕覆寫');
   const appended=rows.map(m=>({id:uid(),role:m.role,text:m.text,capturedAt:stamp,...(c.key==='messages'?archiveManualTimeProps(m.manualTime||''):{manager:m.role==='ai'?m.manager.trim():''})}));
-  (next[c.key]??=[]).push(...appended);
+  next[c.key]=(next[c.key]||[]).concat(appended);
   if(c.key==='messages'&&appended.some(m=>m.sourceCreatedAt||archiveParseGalAIClock(m)))archiveSortTimedSection(next,c.key);
   if(c.key!=='messages')next.managers={...next.managers,[d.section]:d.bulk.manager};
   next.updatedAt=stamp;
@@ -3172,7 +3173,7 @@ async function archiveScopedImportAction(apply){
 async function archiveScopedExportJson(){
  const api=archiveScopedGuard();if(archiveScopedDocBusy)return;archiveScopedDocBusy=true;
  try{
-  if(GalArchiveV6AccountLocal.release!=='V6.3.15')throw Error('核心版本不一致：頁面 V6.3.15、核心 '+(GalArchiveV6AccountLocal.release||'舊版（無版本標記）')+'；請重新強制更新');
+  if(GalArchiveV6AccountLocal.release!=='V6.4.0')throw Error('核心版本不一致：頁面 V6.4.0、核心 '+(GalArchiveV6AccountLocal.release||'舊版（無版本標記）')+'；請重新強制更新');
   const result=await api.exportJson();api.guard();if(api!==archiveScopedGuard())return;
   const u=URL.createObjectURL(new Blob([result.text],{type:'application/json'}));archiveScopedDownloadUrls.add(u);
   const a=document.createElement('a');a.href=u;a.download='輪迴檔案館_帳號專屬正史_'+new Date().toISOString().slice(0,10)+'.json';a.click();
@@ -3186,7 +3187,7 @@ function archiveScopedDownloadBlob(blob,name){
 async function archiveScopedExportBundle(){
  const api=archiveScopedGuard(),lease=archiveScopedLease;if(archiveScopedDocBusy)return;archiveScopedDocBusy=true;archiveScopedBackupReceipt=null;$('scopedBackupReceiptDownload').classList.add('hidden');$('scopedBackupStatus').textContent='正在建立唯讀完整備份…';
  try{
-  if(GalArchiveV6AccountLocal.release!=='V6.3.15')throw Error('核心版本不一致：頁面 V6.3.15、核心 '+(GalArchiveV6AccountLocal.release||'舊版（無版本標記）')+'；請重新強制更新');
+  if(GalArchiveV6AccountLocal.release!=='V6.4.0')throw Error('核心版本不一致：頁面 V6.4.0、核心 '+(GalArchiveV6AccountLocal.release||'舊版（無版本標記）')+'；請重新強制更新');
   const {blob,receipt}=await GalArchiveV6AccountLocal.exportScopedBundle({lease});api.guard();if(api!==archiveScopedGuard())return;
   archiveScopedDownloadBlob(blob,'輪迴檔案館_帳號完整備份_'+new Date().toISOString().slice(0,10)+'.gab');
   archiveScopedBackupReceipt=receipt;$('scopedBackupReceiptDownload').classList.remove('hidden');$('scopedBackupStatus').textContent='已提供 '+receipt.rows+' 筆完整備份下載；請另存收據及核驗實際下載檔案。'
@@ -3221,7 +3222,7 @@ async function archiveScopedNativeRead(e){
  const d=archiveScopedNativeDraft;if(!archiveScopedNativeActive(d)||archiveScopedDocBusy)return;
  const diag=e.target.id==='galNativeDiagFile',key=diag?'diag':'raw',file=e.target.files?.[0];d[key]=null;archiveScopedNativeReset(d);if(!file)return;
  archiveScopedDocBusy=true;galNativeShowStatus('正在讀取來源…');
- try{if(file.size>(diag?5:40)*1024*1024)throw Error('來源檔案超限');const raw=JSON.parse(await file.text());d.api.guard();if(archiveScopedNativeActive(d)){d[key]=raw;galNativeShowStatus('已讀取 '+file.name+'，請進行唯讀預覽')}}
+ try{if(!file.size)throw Error('來源檔案為空');const raw=JSON.parse(await file.text());d.api.guard();if(archiveScopedNativeActive(d)){d[key]=raw;galNativeShowStatus('已讀取 '+file.name+'，請進行唯讀預覽')}}
  catch(err){if(archiveScopedNativeActive(d))galNativeShowStatus('來源讀取停止：'+String(err.message||err))}
  finally{if(archiveScopedNativeActive(d)){archiveScopedDocBusy=false;archiveScopedNativeControls(d)}}
 }
@@ -3363,7 +3364,7 @@ async function archiveScopedSaveInline(){
    const original=item.images||[];
    for(const i of d.removedImageIndices)if(!Number.isInteger(i)||!archiveSafeImages({images:[original[i]]}).length)throw Error('原圖片身分不符，拒絕覆蓋');
    const retained=original.filter((_,i)=>!d.removedImageIndices.has(i));
-   if(retained.length+d.images.length>ARCHIVE_IMAGE_LIMIT)throw Error('每則最多 8 張圖片');
+   
    item.images=[...retained,...structuredClone(d.images)];
   }
   if(!d.text.value.trim()&&!archiveSafeImages(item).length&&!archiveNativeImageReferences(item).length)return notify('請保留內容或圖片');
@@ -3432,7 +3433,7 @@ document.addEventListener('click',e=>{
   const i=Number(savedToggle.dataset.scopedImageToggle);
   if(!Number.isInteger(i)||!archiveSafeImages({images:[d.item.images?.[i]]}).length)return;
   if(d.removedImageIndices.has(i)){
-   if(d.originalImageCount-d.removedImageIndices.size+d.images.length>=ARCHIVE_IMAGE_LIMIT)return notify('恢復此圖片將超過 8 張，請先移除待送圖片');
+   
    d.removedImageIndices.delete(i);
   }else d.removedImageIndices.add(i);
   archiveScopedPaintImages(d);return
@@ -3507,7 +3508,7 @@ $('downloadSite').onclick=async()=>{
   if(page.querySelector('#archiveReplayStatus'))page.querySelector('#archiveReplayStatus').textContent='尚未選擇檔案。';
   let html='<!DOCTYPE html>\n'+page.outerHTML;
   const closing='</scr'+'ipt>';
-  for(const asset of ['chrome-extension/predecessor-chat-core.js?v=2','../gal-archive-v6/v6-core.js','../gal-archive-v6/candidate-core.js','../gal-archive-v6/v6-cycle-bridge.js','archive-pilot-import.js?v=10','chrome-extension/gal-core.js?v=1.0','chrome-extension/gal-format-evidence.js?v=1.0','archive-replay.js?v=12','archive-reconcile.js?v=1','time-machine.js?v=2','handover.js?v=9','handover-cloud.js?v=3','complete-backup.js?v=2','archive-reading-export.js?v=5','archive-observatory-core.js?v=2','archive-observatory.js?v=2','archive-auto-sync-core.js?v=1','archive-sync-fence.js?v=1','archive-auto-sync.js?v=3']){
+  for(const asset of ['chrome-extension/predecessor-chat-core.js?v=2','../gal-archive-v6/v6-core.js','../gal-archive-v6/candidate-core.js?v=640','../gal-archive-v6/v6-cycle-bridge.js','archive-pilot-import.js?v=10','chrome-extension/gal-core.js?v=1.0','chrome-extension/gal-format-evidence.js?v=1.0','archive-replay.js?v=640','archive-reconcile.js?v=1','time-machine.js?v=2','handover.js?v=640','handover-cloud.js?v=3','complete-backup.js?v=640','archive-reading-export.js?v=640','archive-observatory-core.js?v=2','archive-observatory.js?v=2','archive-auto-sync-core.js?v=1','archive-sync-fence.js?v=1','archive-auto-sync.js?v=3']){
    const response=await fetch(new URL('./'+asset,location.href),{cache:'no-store'});
    if(!response.ok)throw Error('程式讀取失敗：'+asset+'，HTTP '+response.status);
    const script=await response.text();
@@ -3524,7 +3525,7 @@ $('downloadSite').onclick=async()=>{
   const cssLink='<link rel="stylesheet" href="./'+cssAsset+'">';
   if(!html.includes(cssLink))throw Error('獨立網站找不到健康中心 CSS 連結');
   html=html.replace(cssLink,'<style>'+cssText+'</style>');
-  downloadText('輪迴檔案館_V6.3.15_網站.html',html);
+  downloadText('輪迴檔案館_V6.4.0_網站.html',html);
   notify('已下載包含交接稿與雲端同步程式的獨立 HTML；私人資料與附件請另外下載完整 .gab 備份');
  }catch(err){alert('下載完整網站失敗：'+String(err?.message||err))}
 };
@@ -6000,5 +6001,5 @@ window.ArchiveAutoSyncBridge={
     window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).catch(err=>console.warn('檔案館離線功能無法註冊：',err)));
   }
 })();
-</script><script src="./chrome-extension/predecessor-chat-core.js?v=2"></script><script src="./../gal-archive-v6/v6-core.js"></script><script src="./../gal-archive-v6/people-core.js?v=632"></script><script src="./../gal-archive-v6/live-library.js?v=633"></script><script src="./../gal-archive-v6/live-central.js?v=6315"></script><script src="./../gal-archive-v6/candidate-core.js"></script><script src="./../gal-archive-v6/v6-cycle-bridge.js"></script><script src="./archive-pilot-import.js?v=10"></script><script src="./chrome-extension/gal-core.js?v=1.0"></script><script src="./chrome-extension/gal-format-evidence.js?v=1.0"></script><script src="./archive-replay.js?v=12"></script><script src="./archive-reconcile.js?v=1"></script><script src="./time-machine.js?v=3"></script><script src="./handover.js?v=9"></script><script src="./handover-cloud.js?v=3"></script><script src="./complete-backup.js?v=2"></script><script src="./archive-reading-export.js?v=5"></script><script src="./archive-observatory-core.js?v=2"></script><script src="./archive-observatory.js?v=2"></script><script src="./archive-auto-sync-core.js?v=1"></script><script src="./archive-sync-fence.js?v=1"></script><script src="./archive-auto-sync.js?v=3"></script>
-<script src="../gal-archive-v6/v6-cloud-generation.js"></script><script src="../gal-archive-v6/v6-cloud-sync.js"></script><script src="../gal-archive-v6/v6-firestore-library.js"></script><script src="../gal-archive-v6/v6-cloud-main.js"></script></body></html>
+</script><script src="./chrome-extension/predecessor-chat-core.js?v=2"></script><script src="./../gal-archive-v6/v6-core.js"></script><script src="./../gal-archive-v6/people-core.js?v=640"></script><script src="./../gal-archive-v6/live-library.js?v=640"></script><script src="./../gal-archive-v6/live-central.js?v=640"></script><script src="./../gal-archive-v6/candidate-core.js?v=640"></script><script src="./../gal-archive-v6/v6-cycle-bridge.js"></script><script src="./archive-pilot-import.js?v=10"></script><script src="./chrome-extension/gal-core.js?v=1.0"></script><script src="./chrome-extension/gal-format-evidence.js?v=1.0"></script><script src="./archive-replay.js?v=640"></script><script src="./archive-reconcile.js?v=1"></script><script src="./time-machine.js?v=3"></script><script src="./handover.js?v=640"></script><script src="./handover-cloud.js?v=3"></script><script src="./complete-backup.js?v=640"></script><script src="./archive-reading-export.js?v=640"></script><script src="./archive-observatory-core.js?v=2"></script><script src="./archive-observatory.js?v=2"></script><script src="./archive-auto-sync-core.js?v=1"></script><script src="./archive-sync-fence.js?v=1"></script><script src="./archive-auto-sync.js?v=3"></script>
+<script src="../gal-archive-v6/v6-cloud-generation.js?v=640"></script><script src="../gal-archive-v6/v6-cloud-sync.js"></script><script src="../gal-archive-v6/v6-firestore-library.js?v=640"></script><script src="../gal-archive-v6/v6-cloud-main.js?v=640"></script></body></html>

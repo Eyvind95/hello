@@ -189,7 +189,7 @@
    const next=rows.findIndex(r=>r.sourceMessageId===neighbors[1]),prev=rows[next-1];
    assert(next>=2&&prev?.sourceMessageId===neighbors[0]&&prev.role==='ai'&&rows[next].role==='ai'&&!prev.eventType&&!rows[next].eventType&&!rows[next].autoContinue&&!insertions.has(next),'相鄰AI不唯一或已存在自動繼續');
    const snapshots=[proof.first,proof.second];
-   assert(snapshots.every(s=>s?.sourceId===id&&s.hasMedia===false&&s.loading===false&&eq(s.order,[neighbors[0],id,neighbors[1]])&&s.native?.reason==='player-anchor-evidence'&&s.native.eventEvidence?.messageId===id&&s.native.eventEvidence.sender==='user'&&s.native.eventEvidence.kind==='ordinary-message'&&typeof s.native.text==='string'&&s.native.text.length<=25000&&s.native.nativeHash===hash(s.native.text)&&s.native.nativeNormHash===hash(norm(s.native.text))&&s.native.nativeLength===s.native.text.length&&[s.markerDom,s.wrapperDom].every(d=>d&&d.textContent===''&&d.innerText===''&&typeof d.outerHTML==='string'&&d.geometry?.ownerId===id)&&s.markerDom.outerHTML.includes('data-selection-copy-message-id="'+id+'"')&&s.wrapperDom.outerHTML.includes('data-message-id="'+id+'"')&&Array.isArray(s.adjacent)&&s.adjacent.length===2&&s.adjacent.every((a,i)=>{const r=i?rows[next]:prev;return a.id===neighbors[i]&&a.source?.messageId===a.id&&a.source.sender==='character'&&a.source.kind==='ordinary-message'&&a.nativeHash===hash(r.nativeText)&&a.nativeLength===r.nativeText.length})),'隱藏玩家原生、DOM或鄰接雜湊不符');
+   assert(snapshots.every(s=>s?.sourceId===id&&s.hasMedia===false&&s.loading===false&&eq(s.order,[neighbors[0],id,neighbors[1]])&&s.native?.reason==='player-anchor-evidence'&&s.native.eventEvidence?.messageId===id&&s.native.eventEvidence.sender==='user'&&s.native.eventEvidence.kind==='ordinary-message'&&typeof s.native.text==='string'&&s.native.nativeHash===hash(s.native.text)&&s.native.nativeNormHash===hash(norm(s.native.text))&&s.native.nativeLength===s.native.text.length&&[s.markerDom,s.wrapperDom].every(d=>d&&d.textContent===''&&d.innerText===''&&typeof d.outerHTML==='string'&&d.geometry?.ownerId===id)&&s.markerDom.outerHTML.includes('data-selection-copy-message-id="'+id+'"')&&s.wrapperDom.outerHTML.includes('data-message-id="'+id+'"')&&Array.isArray(s.adjacent)&&s.adjacent.length===2&&s.adjacent.every((a,i)=>{const r=i?rows[next]:prev;return a.id===neighbors[i]&&a.source?.messageId===a.id&&a.source.sender==='character'&&a.source.kind==='ordinary-message'&&a.nativeHash===hash(r.nativeText)&&a.nativeLength===r.nativeText.length})),'隱藏玩家原生、DOM或鄰接雜湊不符');
    assert(eq(snapshots[0].native,snapshots[1].native)&&eq(snapshots[0].adjacent,snapshots[1].adjacent)&&snapshots[0].markerDom.outerHTML===snapshots[1].markerDom.outerHTML&&snapshots[0].wrapperDom.outerHTML===snapshots[1].wrapperDom.outerHTML,'雙次隱藏玩家證據不一致');
    const raw=snapshots[0].native.text,source={id,sender:'user',kind:'ordinary-message',hasText:false,hasMedia:false,nativeReason:'available',nativeText:raw,nativeSender:'user',nativeMessageId:id};
    const projected=core.restorePlayerTemplates('',[source],false);
@@ -283,11 +283,11 @@
   const ids=new Set(),playerIds=new Set(),eventIndices=[],autoIndices=[],merged=[],playerQuoteRestored=[],playerLabels=[],sourceKinds=new Map();
   const addId=s=>{assert(typeof s==='string'&&s&&!ids.has(s),'原生來源 ID 重複或缺失');ids.add(s)};
   const rows=cp.rows.map((r,i)=>{
-   assert(r.scanIndex===i&&['ai','me'].includes(r.role)&&typeof r.domText==='string'&&r.domText.trim()&&r.domText.length<=25000&&r.originalText===r.domText,'索引、身分或原始DOM文字異常：'+i);
+   assert(r.scanIndex===i&&['ai','me'].includes(r.role)&&typeof r.domText==='string'&&r.domText.trim()&&r.originalText===r.domText,'索引、身分或原始DOM文字異常：'+i);
    const fs=r.formatSource;
    if(r.role==='ai'){
     const native=fs?.nativeReply,e=native?.eventEvidence;
-    assert(native?.reason==='available'&&native.markerCount===1&&r.nativeMarkerCount===1&&native.messageId===r.sourceMessageId&&native.scannedText===r.domText&&typeof native.text==='string'&&native.text.trim()&&native.text===r.nativeText&&native.text.length<=30000&&e?.messageId===native.messageId&&eq(e,r.sourceEvidence),'原生 AI／事件證據不完整：'+i);
+    assert(native?.reason==='available'&&native.markerCount===1&&r.nativeMarkerCount===1&&native.messageId===r.sourceMessageId&&native.scannedText===r.domText&&typeof native.text==='string'&&native.text.trim()&&native.text===r.nativeText&&e?.messageId===native.messageId&&eq(e,r.sourceEvidence),'原生 AI／事件證據不完整：'+i);
     addId(native.messageId);sourceKinds.set(native.messageId,{kind:e.kind,sender:e.sender,scanIndex:i});
     if(r.eventType==='event'){
      assert(i>0&&e.kind==='event-message'&&e.accepted===true,'事件無已接取原生證明：'+i);eventIndices.push(i);
@@ -423,10 +423,10 @@
    try{
     const files=fields.map(id=>$(id).files?.[0]);
     const probeFiles=[...($('archiveReplayProbes')?.files||[])];
-    const historyFile=$('archiveReplayHistory')?.files?.[0];if(historyFile)assert(historyFile.size<=20*1024*1024,'歷史來源補證超過限制');
-    assert(probeFiles.length<=32&&probeFiles.every(f=>f.size<=20*1024*1024),'局部證據超過限制');
+    const historyFile=$('archiveReplayHistory')?.files?.[0];
+
     assert(files[0],'請選擇原始保全 JSON');
-    assert(files.every(f=>!f||f.size<=256*1024*1024),'檔案超過安全大小限制');
+
     const [cp,diag,state]=await Promise.all(files.map(async f=>f?JSON.parse(await f.text()):null));
     if(t!==ticket)return;
     const localDetails=await Promise.all(probeFiles.map(async f=>JSON.parse(await f.text())));

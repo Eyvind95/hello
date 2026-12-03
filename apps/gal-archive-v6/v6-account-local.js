@@ -41,7 +41,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   });s.opening.set(zone,p);p.then(()=>s.opening.delete(zone),()=>s.opening.delete(zone));return p;
  }
  async function executeUnlocked(token,zone,operations){
-  assert(token);check(Array.isArray(operations)&&operations.length>0&&operations.length<=100000,'操作清冊不符');
+  assert(token);check(Array.isArray(operations)&&operations.length>0,'操作清冊不符');
   const schema=schemas[zone];check(schema,'未知館區');
   const ops=structuredClone(operations);
   for(const o of ops){check(o&&Object.hasOwn(schema,o.store)&&['all','count','keys','get','add','put','delete'].includes(o.type),'未知資料操作');if(o.type==='get'||o.type==='delete')check(typeof o.key==='string'&&o.key.length>0,'紀錄鍵不符');if(o.type==='put'||o.type==='add')check(o.value&&typeof o.value[schema[o.store]]==='string'&&o.value[schema[o.store]].length>0,'紀錄身分不符')}
@@ -63,7 +63,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
  // Planner is synchronous and receives detached results, never a raw DB handle.
  async function atomicUpdateUnlocked(token,zone,reads,planner){
   assert(token);const schema=schemas[zone];
-  check(schema&&Array.isArray(reads)&&reads.length>0&&reads.length<=100000&&typeof planner==='function','原子更新規格不符');
+  check(schema&&Array.isArray(reads)&&reads.length>0&&typeof planner==='function','原子更新規格不符');
   const requests=structuredClone(reads);
   for(const o of requests)check(o&&Object.hasOwn(schema,o.store)&&['get','all'].includes(o.type)&&(o.type==='all'||typeof o.key==='string'&&o.key.length>0),'原子讀取規格不符');
   const db=await open(token,zone),s=assert(token);
@@ -76,7 +76,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    function write(ops,i){try{assert(token);if(i===ops.length)return;const o=ops[i],st=t.objectStore(o.store),q=o.type==='delete'?st.delete(o.key):st[o.type](o.value);q.onsuccess=()=>write(ops,i+1)}catch(e){abort(e)}}
    function read(i){try{assert(token);if(i===requests.length){
      const plan=planner(structuredClone(rows));assert(token);
-     check(plan&&typeof plan==='object'&&Array.isArray(plan.writes)&&plan.writes.length<=100000&&typeof plan.then!=='function','原子更新必須同步回傳寫入清冊');
+     check(plan&&typeof plan==='object'&&Array.isArray(plan.writes)&&typeof plan.then!=='function','原子更新必須同步回傳寫入清冊');
      const ops=structuredClone(plan.writes);result=structuredClone(plan.result);
      for(const o of ops){check(o&&Object.hasOwn(schema,o.store)&&['put','add','delete'].includes(o.type),'原子寫入規格不符');if(o.type==='delete')check(typeof o.key==='string'&&o.key.length>0,'紀錄鍵不符');else check(o.value&&typeof o.value[schema[o.store]]==='string'&&o.value[schema[o.store]].length>0,'紀錄身分不符')}
      changed=ops.length>0;write(ops,0);return;
@@ -230,7 +230,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   }
   async function importBatch(cycles,worlds){
    guard();const c=copy(cycles),w=copy(worlds);
-   check(Array.isArray(c)&&Array.isArray(w)&&c.length+w.length>0&&c.length+w.length<=100000,'匯入清冊不符');
+   check(Array.isArray(c)&&Array.isArray(w)&&c.length+w.length>0,'匯入清冊不符');
    for(const rows of [c,w])check(rows.every(v=>v&&typeof v.id==='string'&&v.id.length>0)&&new Set(rows.map(v=>v.id)).size===rows.length,'匯入紀錄重複或缺少身分');
    const writes=w.map(v=>put('worlds',v));
    if(!c.length){await lease.execute(zone,writes);guard();return {cycles:0,worlds:w.length}}
@@ -306,8 +306,8 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   function counts(t,rows){const next={...t};for(const [kind,key] of Object.entries(kinds))next[key]=rows.filter(x=>x.threadId===t.id&&x.kind===kind).length;check(next.selfReviewCount<=1,'交接對話自評重複');return next}
   function validEntry(e,threadId){
    check(e&&e.threadId===threadId&&Object.hasOwn(kinds,e.kind),'交接附件歸屬或類型不符');validId(e.id);
-   if(e.kind==='file')check(e.blob instanceof Blob&&e.blob.size===e.size&&e.size<=50*1024*1024&&typeof e.name==='string'&&e.name.length>0,'交接附件大小或內容不符');
-   else check(typeof e.text==='string'&&e.text.trim()&&e.text.length<=2000000,'交接文字不符');
+   if(e.kind==='file')check(e.blob instanceof Blob&&e.blob.size===e.size&&typeof e.name==='string'&&e.name.length>0,'交接附件大小或內容不符');
+   else check(typeof e.text==='string'&&e.text.trim(),'交接文字不符');
   }
   function stamp(t){return new Date(Math.max(Date.now(),(Date.parse(t.updatedAt)||0)+1)).toISOString()}
   async function snapshot(w){guard();worldId(w);const [threads,entries,deletes]=await lease.execute(zone,[all('threads'),all('entries'),all('deletes')]);guard();const scoped=threads.filter(t=>t.worldId===w),ids=new Set(scoped.map(t=>t.id));ids.add(shared(w));return {threads:scoped,entries:entries.filter(e=>ids.has(e.threadId)),deletes:deletes.filter(e=>e.worldId===w)}}
@@ -317,7 +317,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   }
   async function append(w,threadId,entries){
    guard();worldId(w);validId(threadId);const incoming=structuredClone(entries);
-   check(Array.isArray(incoming)&&incoming.length>0&&incoming.length<=100&&new Set(incoming.map(e=>e.id)).size===incoming.length,'附件清冊空白或重複');
+   check(Array.isArray(incoming)&&incoming.length>0&&new Set(incoming.map(e=>e.id)).size===incoming.length,'附件清冊空白或重複');
    for(const e of incoming)validEntry(e,threadId);
    const out=await lease.atomicUpdate(zone,[get('threads',threadId),all('entries'),all('deletes')],([t,existing,deletes])=>{
     check(t&&t.worldId===w,'交接對話不存在或世界觀不符');check(!deletes.some(x=>x.id==='thread:'+threadId),'交接對話已刪除');
@@ -356,11 +356,11 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
   }
 
   async function importNew(w,groups,reviews){
-   guard();worldId(w);const batch=structuredClone({groups,reviews});check(Array.isArray(batch.groups)&&batch.groups.length<=200&&Array.isArray(batch.reviews)&&batch.reviews.length<=2000,'交接備份清冊不符');
-   const threadIds=new Set(),entryIds=new Set();let total=0;
-   const register=e=>{check(!entryIds.has(e.id),'備份附件身分重複');entryIds.add(e.id);if(e.kind==='file')total+=e.size;check(entryIds.size<=10000&&total<=150*1024*1024,'備份總量超限')};
+   guard();worldId(w);const batch=structuredClone({groups,reviews});check(Array.isArray(batch.groups)&&Array.isArray(batch.reviews),'交接備份清冊不符');
+   const threadIds=new Set(),entryIds=new Set();
+   const register=e=>{check(!entryIds.has(e.id),'備份附件身分重複');entryIds.add(e.id)};
    for(const {thread:t,entries} of batch.groups){
-    validId(t.id);check(t.worldId===w&&!t.id.startsWith('__gal-handover-shared-reviews__:')&&!threadIds.has(t.id)&&typeof t.title==='string'&&t.title.trim()&&t.title.length<=180&&Array.isArray(entries)&&entries.length<=2000,'備份對話不符');threadIds.add(t.id);
+    validId(t.id);check(t.worldId===w&&!t.id.startsWith('__gal-handover-shared-reviews__:')&&!threadIds.has(t.id)&&typeof t.title==='string'&&t.title.trim()&&t.title.length<=180&&Array.isArray(entries),'備份對話不符');threadIds.add(t.id);
     for(const e of entries){validEntry(e,t.id);check(e.kind!=='review','共用評語須獨立保存');register(e)}counts(t,entries)
    }
    for(const e of batch.reviews){validEntry(e,shared(w));check(e.kind==='review','共用評語類型不符');register(e)}
@@ -855,19 +855,19 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
  // Reuse the lossless .gab row graph (including Blob/PDF/image bytes).
  async function encodeCloudRow(zone,store,row,guard){
   check(Object.hasOwn(schemas,zone)&&Object.hasOwn(schemas[zone],store)&&row&&typeof row[schemas[zone][store]]==='string','同步資料列身分不符');
-  const p=await scopedBundlePage(zone,store,[row],guard);guard();
+  const p=await scopedBundlePage(zone,store,[row],guard,{scoped:true});guard();
   return {blob:p.blob,hash:await digestBytes(await p.blob.arrayBuffer())};
  }
  async function decodeCloudRow(zone,store,key,blob,hash,guard){
-  guard();check(Object.hasOwn(schemas,zone)&&Object.hasOwn(schemas[zone],store)&&typeof key==='string'&&blob instanceof Blob&&blob.size>12&&blob.size<=PRESERVE_LIMIT+12,'同步資料列格式不符');
+  guard();check(Object.hasOwn(schemas,zone)&&Object.hasOwn(schemas[zone],store)&&typeof key==='string'&&blob instanceof Blob&&blob.size>12,'同步資料列格式不符');
   check(await digestBytes(await blob.arrayBuffer())===hash,'同步資料列完整雜湊不符');guard();
   const h=dec.decode(await blob.slice(0,12).arrayBuffer());check(/^\d{12}$/.test(h),'同步分頁檔頭不符');
-  const len=Number(h);check(len>0&&len<=MANIFEST_LIMIT&&12+len<=blob.size,'同步分頁清冊不符');
+  const len=Number(h);check(Number.isSafeInteger(len)&&len>0&&len<=blob.size-12,'同步分頁清冊不符');
   const m=JSON.parse(dec.decode(await blob.slice(12,12+len).arrayBuffer()));guard();
   check(m.zone===zone&&Array.isArray(m.stores)&&m.stores.length===1&&m.stores[0].name===store&&m.stores[0].keyPath===schemas[zone][store]&&Array.isArray(m.stores[0].indexes)&&m.stores[0].indexes.length===0&&m.stores[0].rows?.length===1&&m.stores[0].rows[0].key===key&&Array.isArray(m.parts),'同步分頁資料表或主鍵不符');
   let offset=12+len;const parts=[];
   for(const p of m.parts){guard();check(Number.isSafeInteger(p.bytes)&&p.bytes>0&&p.bytes<=PART_LIMIT&&offset+p.bytes<=blob.size&&/^[a-f0-9]{64}$/.test(p.sha256),'同步附件索引不符');const b=blob.slice(offset,offset+p.bytes);offset+=p.bytes;check(await digestBytes(await b.arrayBuffer())===p.sha256,'同步附件雜湊不符');parts.push(b)}
-  check(offset===blob.size,'同步資料列含額外位元組');const decoded=await decodeGraphRows(m,parts,guard);guard();
+  check(offset===blob.size,'同步資料列含額外位元組');const decoded=await decodeGraphRows(m,parts,guard,{scoped:true});guard();
   const row=decoded[0].rows[0];check(row&&row[schemas[zone][store]]===key,'同步解碼資料列主鍵不符');return row
  }
  async function inspectScopedBundle({blob,lease,expectedManifestSha256,onPage}){
@@ -1069,5 +1069,5 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    return {format:'gal-archive-v6-migration-receipt',version:1,manifestSha256,sourceRows,targetRows,alreadyPresent,added,tables,derivedCatalogRows:targetRows-sourceRows,liveSourceMatched:true,backupVerified:true,destinationReadbackVerified:true,complete:true,ownershipProven:false,pointInTimeProven:false,legacyDeleted:false,cloudChanged:false}
   })
  }
-return Object.freeze({release:'V6.3.15',schemas,name,create,createLifecycle,encodeCloudRow,decodeCloudRow,canonical,handovers,inventoryLegacy,probeLegacyCapacity,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
+return Object.freeze({release:'V6.4.0',schemas,name,create,createLifecycle,encodeCloudRow,decodeCloudRow,canonical,handovers,inventoryLegacy,probeLegacyCapacity,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
 });
