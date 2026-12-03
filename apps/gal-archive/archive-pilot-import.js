@@ -76,9 +76,10 @@ function plan(r,source,pack,sha){
   });
  }
  const incomingPilot=logs('pilotMessages'),incomingQuiz=logs('quizLogs');
- const incomingSummaries=pack.version>=3?logs('gptSummaries').map(m=>{if(m.role!=='ai')fail('總結必須引用 GPT 原始回覆');return {...m,id:m.id.replace('predecessor:gptSummaries:','predecessor:gptEvaluations:'),author:m.manager||pack.manager,review:'',summary:m.text}}):[];
+ const summaryKey=pack.version>=3?(Array.isArray(pack.summaryLogs)?'summaryLogs':Array.isArray(pack.gptSummaries)?'gptSummaries':null):null;
  if(pack.version>=2&&EXTRA.some(k=>!Array.isArray(pack[k])))fail('新版必須明確提供賭場、現實聊天、我拒絕的事件三份清單（沒有時填空陣列）');
- if(pack.version>=3&&!Array.isArray(pack.gptSummaries))fail('V3 必須明確提供總結清單（沒有時填空陣列）');
+ if(pack.version>=3&&!summaryKey)fail('V3 必須明確提供 summaryLogs 總結對話清單（沒有時填空陣列）');
+ const incomingSummaries=summaryKey?logs(summaryKey).map(m=>{if(summaryKey==='gptSummaries'&&m.role!=='ai')fail('舊 gptSummaries 只能引用 GPT 原始回覆');return {...m,id:m.id.replace('predecessor:'+summaryKey+':','predecessor:gptEvaluations:'),author:m.role==='ai'?(m.manager||pack.manager):'',review:'',summary:m.role==='ai'?m.text:'',text:m.text}}):[];
  const extraIncoming=Object.fromEntries(EXTRA.filter(k=>pack.version>=2||Object.hasOwn(pack,k)).map(k=>[k,logs(k)]));
  // Only a record already bound to this source, with the exact stable ID and
  // source row, can be updated. Never infer ownership from a player's text,
