@@ -1069,5 +1069,5 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    return {format:'gal-archive-v6-migration-receipt',version:1,manifestSha256,sourceRows,targetRows,alreadyPresent,added,tables,derivedCatalogRows:targetRows-sourceRows,liveSourceMatched:true,backupVerified:true,destinationReadbackVerified:true,complete:true,ownershipProven:false,pointInTimeProven:false,legacyDeleted:false,cloudChanged:false}
   })
  }
-return Object.freeze({release:'V6.3.14',schemas,name,create,createLifecycle,encodeCloudRow,decodeCloudRow,canonical,handovers,inventoryLegacy,probeLegacyCapacity,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
+return Object.freeze({release:'V6.3.15',schemas,name,create,createLifecycle,encodeCloudRow,decodeCloudRow,canonical,handovers,inventoryLegacy,probeLegacyCapacity,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
 });

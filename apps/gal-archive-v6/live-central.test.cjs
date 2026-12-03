@@ -117,6 +117,24 @@ test('WHIF continuation splits exact source ranges, appends without replacing, s
  a.throws(()=>core.projectionPlan({...p,cycles:[cycles.get('cy')]},{cycleIds:['cy'],manual:{hash:t3.hash,section:'quizLogs'}}),/已分類/);
  a.equal((await core.cycleEvidence(lease,'cy')).length,4);a.equal(rows.get(t2.hash).blob.size,t2.bytes.length);
 });
+test('explicit Gal reply summary placeholders never enter story, even if tagged; original bytes and neighboring full pairs survive',async()=>{
+ const {lease,rows,cycles}=fixtureLease(),g=gen('p1','original-p1'),turns=[];
+ const add=(category,story,text)=>{const t=turn(g,turns.length+1,turns.at(-1)||null,text,'GPT review '+turns.length);t.data.request.classification={category,story,cycleId:null};t.bytes=buf(t.data);t.hash=hash(t.bytes);turns.push(t);return t};
+ const first=add('pilotMessages',true,'我：前一則\n他：完整正文 A');
+ const missing1=add('unclassified',false,'我：原玩家\n他：\n[14:25～14:55 的長段劇情原文；完整內容如本回使用者輸入，包含情節摘要。]');
+ const missing2=add('unclassified',false,'我：原玩家\n他：\n[14:58 Gal回覆：摘要。]');
+ const missing3=add('pilotMessages',true,'我：原玩家 A\n他：\n[15:06 Gal回覆：摘要 A。]\n我：原玩家 B\n他：\n[15:10 Gal回覆：摘要 B。]');
+ const last=add('pilotMessages',true,'我：後一則\n他：完整正文 B');
+ a.equal(core.splitWhif('我：測試\n他：[系統公告] 正常原文').kind,'paired');
+ a.equal(core.splitWhif('我：測試\n他：完整正文提及 [15:06 Gal回覆：引用]。').kind,'paired');
+ for(const t of [missing1,missing2,missing3])a.ok(core.splitWhif(t.data.request.playerText).missingOriginal);
+ const plan=await core.plan(lease,await parse(g,...turns),{generations:{[g.generationId]:{cycleId:'cy'}}});
+ const preview=core.projectionPlan(plan);a.equal(preview.stats.storyAdded,4);a.equal(preview.issues.length,3);a.ok(preview.issues.every(x=>x.reason.includes('摘要替代')));
+ await core.commit(lease,plan);await core.applyProjection(lease,preview);
+ const c=cycles.get('cy');a.deepEqual(c.messages.map(x=>x.text),['原生正史不動','前一則','完整正文 A','後一則','完整正文 B']);
+ for(const t of [missing1,missing2,missing3]){a.equal(c.liveProjection[t.hash],undefined);a.equal(hash(Buffer.from(await rows.get(t.hash).blob.arrayBuffer())),t.hash)}
+ a.ok(c.liveProjection[first.hash]&&c.liveProjection[last.hash]);const again=core.projectionPlan(await core.read(lease));a.equal(again.changes.length,0);a.equal(again.issues.length,3)
+});
 test('saved generation can be split at a future sequence, existing projected turns cannot be reassigned',async()=>{
  const {lease,cycles}=fixtureLease(),g=gen('p1','original-p1'),t1=turn(g,1,null,'我：A\n他：B','pilot'),t2=turn(g,2,t1,'我：C\n他：D','pilot2');
  cycles.set('next',{id:'next',world:'sentinel',title:'next',messages:[],pilotMessages:[]});
