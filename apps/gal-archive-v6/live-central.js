@@ -17,7 +17,7 @@ function readingOrders(rows,chain){
  return out;
 }
 function readingView(p,id,mode='history'){
- const original=p.chain.turns.get(id)||[],record=p.readingOrders?.get(id),byHash=new Map(original.map(e=>[e.hash,e]));
+ const original=(p.chain.turns.get(id)||[]).map(e=>({...e,classificationSupplement:p.chain.effective?.get(e.hash)||null})),record=p.readingOrders?.get(id),byHash=new Map(original.map(e=>[e.hash,e]));
  if(mode==='saved')return original.map(e=>({...e,historyNote:record?.notes?.[e.hash]||e.data.request.historicalPosition?.reason||null}));
  const order=record?[...record.order]:[],notes={...(record?.notes||{})},covered=new Set(order);
  for(const e of original){
@@ -137,12 +137,12 @@ function projectionRows(entry,section,parts){
  const d=entry.data,attachments=d.request.attachments||[];
  return parts.map((part,i)=>({id:liveId(entry.hash,section,i),role:part.role,manager:section==='messages'||part.role==='me'?'':entry.personName||entry.route?.personId||d.predecessorId,text:part.text,images:[],sourceKind:section==='messages'?'live-whif-transcript':'live-gpt-transcript',sourceLiveSha256:entry.hash,sourceLiveGenerationId:d.generationId,sourceLiveTurnId:d.turnId,sourceLiveSequence:d.sequence,sourcePartIndex:i,sourceEventId:'live:'+entry.hash+':'+section,sourceLiveRangeUtf16:part.rangeUtf16,sourceLiveField:part.field||'playerText',sourceLiveRole:part.field==='assistantText'?'assistant':'user',sourceLiveReplyState:part.field==='assistantText'?d.replyState:null,sourceLiveSavedAt:d.savedAt,...(tagOf(entry)?{sourceLiveCategory:tagOf(entry).category}:{}),sourceLiveAttachments:structuredClone(attachments.filter(a=>a.role===(part.field==='assistantText'?'assistant':'user'))),...(section==='gptEvaluations'?{author:part.role==='ai'?(entry.personName||d.predecessorId):'',review:'',summary:part.role==='ai'?part.text:'',createdAt:d.savedAt,updatedAt:d.savedAt}:{}),...(section==='rejectedEvents'?{sourceLiveClassification:tagOf(entry)?'assistant-reported-rejection-discussion':'user-confirmed-rejection-discussion'}:{})}))
 }
-const tagOf=e=>e.data.request.classification||null;
+const tagOf=e=>e.classificationSupplement?.classification||e.data.request.classification||null;
 function storySplit(e){const tag=tagOf(e);return tag&&!tag.story?{kind:'plain',parts:[]}:splitWhif(e.data.request.playerText)}
 function tagConflict(e,id){const tag=tagOf(e);return !!(tag?.cycleId&&tag.cycleId!==id)}
 function entriesFor(p,cycleId){const out=[];for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId))if(effectiveCycle(route,e.data.sequence)===cycleId)out.push({...e,route,personName:p.c.manifest.people.find(x=>x.id===route.personId)?.name||route.personId})}return out}
 function projectionPlan(p,{cycleIds=null,manual=null}={}){
- const ids=cycleIds?new Set(cycleIds):null,changes=[],issues=[],stats={storyAdded:0,pilotAdded:0,manualAdded:0,overlap:0,already:0,plain:0,ambiguous:0,unbound:0};
+ const ids=cycleIds?new Set(cycleIds):null,changes=[],issues=[],stats={storyAdded:0,pilotAdded:0,manualAdded:0,reclassified:0,overlap:0,already:0,plain:0,ambiguous:0,unbound:0};
  const owners=new Map();for(const r of p.cycles)for(const [h,v] of Object.entries(r.liveProjection||{})){check(!owners.has(h),'持續聊天投影來源跨輪迴重複');owners.set(h,r.id)}
  for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId)){const id=effectiveCycle(route,e.data.sequence);if(!id||!p.cycles.some(r=>r.id===id)){if(tagOf(e)?.category!=='archive-only'&&(tagOf(e)&&tagOf(e).category!=='unclassified'||storySplit(e).kind!=='plain'))stats.unbound++;continue}if(owners.has(e.hash)&&owners.get(e.hash)!==id)throw Error('已收錄回合與輪迴分段衝突：'+e.hash)}}
  for(const old of p.cycles){if(ids&&!ids.has(old.id))continue;
@@ -166,6 +166,28 @@ function projectionPlan(p,{cycleIds=null,manual=null}={}){
    const force=choice==='messages'&&manual?.forceAppend===true&&split.kind==='paired';
    const issue=reason=>{issues.push({cycleId:old.id,hash:e.hash,generationId:d.generationId,sequence:d.sequence,reason});stats.ambiguous++};
    if(tagConflict(e,old.id)){issue('前輩標記的輪迴 UUID 與本機綁定不同，未收錄');continue}
+   if(e.classificationSupplement&&ledger[e.hash]&&ledger[e.hash].classificationRevisionSha256!==e.classificationSupplement.revisionSha256){
+    const l=ledger[e.hash],revision=e.classificationSupplement.revisionSha256;
+    const previousTag=l.classification||{category:l.kind==='whif'?'pilotMessages':l.kind,story:l.kind==='whif',cycleId:null};
+    if(eq(previousTag,tag)){l.classification=structuredClone(tag);l.classificationRevisionSha256=revision;reports.push({hash:e.hash,sequence:d.sequence,rows:l.rows,linked:0});continue}
+    // Never remove story, linked evidence, edited records, or ambiguous rows automatically.
+    const from=previousTag.category,to=tag.category,owned=(l.rows?.[from]||[]),allowed=projectionKeys.filter(k=>!['messages','easterEggs'].includes(k));
+    if(previousTag.story!==tag.story||!allowed.includes(from)||!allowed.includes(to)||l.pendingSections?.length||Object.keys(l.rows||{}).some(k=>k!=='messages'&&k!==from)){
+     issue('分類補件已保存，但既有收錄涉及劇情／彩蛋／待核對或特殊分類，需人工校正；沒有重複寫入');continue
+    }
+    const src=next[from]||[],dest=next[to]||[],move=owned.map(id=>src.find(x=>x.id===id));
+    const splitOld=previousTag.story?splitWhif(d.request.playerText):null;
+    const parts=previousTag.story?[...(splitOld.prefix?[splitOld.prefix]:[]),...(d.request.assistantText.trim()?[{role:'ai',text:d.request.assistantText,rangeUtf16:[0,d.request.assistantText.length],field:'assistantText'}]:[])]:[['me','playerText'],['ai','assistantText']].flatMap(([role,field])=>d.request[field].trim()?[{role,field,text:d.request[field],rangeUtf16:[0,d.request[field].length]}]:[]);
+    const expectedRows=projectionRows(e,from,parts);
+    const safe=move.length===expectedRows.length&&move.every((m,i)=>{const want=expectedRows[i];return m&&m.id===want.id&&m.sourceLiveSha256===e.hash&&m.role===want.role&&m.text===want.text&&m.sourceLiveField===want.sourceLiveField&&eq(m.sourceLiveRangeUtf16,want.sourceLiveRangeUtf16)&&!(m.images||[]).length&&(!m.updatedAt||m.updatedAt===m.sourceLiveSavedAt)&&(!m.summary||m.summary===want.summary)&&(!m.review||m.review===want.review)});
+    const additions=projectionRows(e,to,parts);
+    if(!safe||from!==to&&additions.some(m=>dest.some(x=>x.id===m.id||x.role===m.role&&sameText(x.text||x.summary,m.text)))){
+     issue('分類補件與已收錄紀錄有編輯、附件、連結或重複疑慮；保留原有分頁，等待核對');continue
+    }
+    if(from!==to){next[from]=src.filter(x=>!owned.includes(x.id));next[to]=[...dest,...additions];delete l.rows[from];l.rows[to]=additions.map(x=>x.id);stats.reclassified+=move.length}
+    l.classificationHistory=[...(l.classificationHistory||[]),{classification:previousTag,revisionSha256:l.classificationRevisionSha256||null,rows:structuredClone(move)}];
+    l.classification=structuredClone(tag);l.classificationRevisionSha256=revision;l.kind=tag.story?'whif':to;reports.push({hash:e.hash,sequence:d.sequence,rows:l.rows,linked:0});continue
+   }
    if(tag?.category==='archive-only'){if(choice)throw Error('此回合標記僅保存原件');continue}
    if(ledger[e.hash]){const l=ledger[e.hash];check(l.generationId===d.generationId&&l.turnId===d.turnId,'已收錄來源身分衝突');if(choice&&manual?.resolvePending){
     check(['link','append'].includes(manual.resolvePending)&&Array.isArray(l.pendingSections)&&l.pendingSections.length,'此回合無待核對分類');
@@ -241,7 +263,7 @@ function projectionPlan(p,{cycleIds=null,manual=null}={}){
     if(key==='messages')stats.storyAdded+=additions.length;else if((!choice||force)&&key==='pilotMessages')stats.pilotAdded+=additions.length;else stats.manualAdded+=additions.length
    }
    if(pendingSections.length)issue('部分副駕駛／分類文字與舊館藏可能重複；原件完整保留，未猜測合併');
-   ledger[e.hash]={generationId:d.generationId,turnId:d.turnId,sequence:d.sequence,sourceSha256:e.hash,kind:split.kind==='paired'?'whif':selected,rows,...(tag?{classification:structuredClone(tag)}:{}),...(pendingSections.length?{pendingSections}:{})};reports.push({hash:e.hash,sequence:d.sequence,rows,linked:linked.length})
+   ledger[e.hash]={generationId:d.generationId,turnId:d.turnId,sequence:d.sequence,sourceSha256:e.hash,kind:split.kind==='paired'?'whif':selected,rows,...(tag?{classification:structuredClone(tag)}:{}),...(e.classificationSupplement?{classificationRevisionSha256:e.classificationSupplement.revisionSha256}:{}),...(pendingSections.length?{pendingSections}:{})};reports.push({hash:e.hash,sequence:d.sequence,rows,linked:linked.length})
   }
   if(reports.length){next.liveProjection=ledger;changes.push({id:old.id,before:old,after:next,reports})}
  }
@@ -277,5 +299,5 @@ async function setCycleFrom(lease,generationId,from,cycleId){
 async function cycleEvidence(lease,cycleId){lease.guard();const [keys]=await lease.execute(zone,[{store:'raw',type:'keys'}]);lease.guard();const routeKeys=keys.filter(k=>typeof k==='string'&&k.startsWith('live-route:'));if(!routeKeys.length)return [];const routes=await lease.execute(zone,routeKeys.map(key=>({store:'raw',type:'get',key})));lease.guard();if(!routes.some(r=>r?.liveRoute===true&&(r.route?.cycleId===cycleId||r.route?.cycleRanges?.some(b=>b.cycleId===cycleId))))return [];
  const p=await read(lease),out=[];for(const g of p.ordered){const r=p.routes.get(g.data.generationId);if(!r||!['original','supplement'].includes(r.scope))continue;for(const e of readingView(p,r.generationId))if(effectiveCycle(r,e.data.sequence)===cycleId)out.push({...e,route:{...r,cycleId},personName:p.c.manifest.people.find(x=>x.id===r.personId)?.name||r.personId})}return out
 }
-return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,orderKey,readingView,editReadingOrder,cycleEvidence,hasWhif,splitWhif,storySplit,effectiveCycle,projectionPlan,applyProjection,setCycleFrom});
+return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,orderKey,readingView,editReadingOrder,cycleEvidence,hasWhif,splitWhif,storySplit,tagOf,effectiveCycle,projectionPlan,applyProjection,setCycleFrom});
 });
