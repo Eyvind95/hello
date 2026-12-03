@@ -135,6 +135,11 @@ async function commit(lease,p){check(p.unresolved.length===0,'請先確認全部
  lease.guard();const final=await plan(lease,{entries:[],images:[]});check(final.unresolved.length===0&&[...p.byHash.keys()].every(h=>final.byHash.has(h)),'保存後世代回讀不符');for(const person of p.newPeople||[]){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:person.hash}]);lease.guard();check(eq(r,person)&&final.c.manifest.people.some(x=>x.id===person.person.id),'新人館位保存後回讀不符')}for(const [hash,img] of p.imageRows){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:imageKey(hash)}]);lease.guard();check(r?.blob instanceof Blob&&await base.digest(new Uint8Array(await r.blob.arrayBuffer()))===hash,'保存後圖片回讀不符')}for(const [hash,doc] of p.fileRows){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:fileKey(hash)}]);lease.guard();check(r?.liveFile===true&&r.fileSha256===hash&&r.blob instanceof Blob&&r.blob.size===doc.bytes&&await base.digest(new Uint8Array(await r.blob.arrayBuffer()))===hash,'保存後文件回讀不符')}return outcome.result}
 async function read(lease){return plan(lease,{entries:[],images:[]})}
 function hasWhif(text){return splitWhif(text).kind!=='plain'}
+// Recognize explicit archival substitution markers, not ordinary short or bracketed dialogue.
+function summarizedWhifReply(text){
+ return /^\[\s*\d{1,2}[:：]\d{2}\s*Gal\s*回覆[：:][\s\S]+\]$/iu.test(text)
+ || /^\[\s*\d{1,2}[:：]\d{2}\s*[～〜~－–—-]\s*\d{1,2}[:：]\d{2}\s*的長段[^\]\n]*原文[；;]\s*完整內容如本回使用者輸入[\s\S]*\]$/u.test(text)
+}
 function splitWhif(text){
  if(typeof text!=='string')return {kind:'plain',parts:[]};
  // Only explicit line-leading speaker markers. A quoted marker inside a code
@@ -150,6 +155,7 @@ function splitWhif(text){
  if(!markers.length)return {kind:'plain',parts:[]};
  const parts=markers.map((m,i)=>slice(m.body,markers[i+1]?.start??text.length,m.role)),prefix=slice(0,markers[0].start,'me');
  if(parts.length%2||parts.some((x,i)=>x.role!==(i%2?'ai':'me')||!x.text))return {kind:'ambiguous',parts:[],reason:'角色未成對或正文空白'};
+ if(parts.some(x=>x.role==='ai'&&summarizedWhifReply(x.text)))return {kind:'ambiguous',parts:[],reason:'Gal AI 正文為摘要替代標記，原文未保存；整回保留原件，待補證',missingOriginal:true};
  return {kind:'paired',parts,prefix:prefix.text?prefix:null}
 }
 const projectionKeys=['messages','pilotMessages','quizLogs','casinoLogs','realChatLogs','gptEvaluations','rejectedEvents','easterEggs'];
@@ -161,7 +167,7 @@ function projectionRows(entry,section,parts){
  return parts.map((part,i)=>({id:liveId(entry.hash,section,i),role:part.role,manager:section==='messages'||part.role==='me'?'':entry.personName||entry.route?.personId||d.predecessorId,text:part.text,images:[],sourceKind:section==='messages'?'live-whif-transcript':'live-gpt-transcript',sourceLiveSha256:entry.hash,sourceLiveGenerationId:d.generationId,sourceLiveTurnId:d.turnId,sourceLiveSequence:d.sequence,sourcePartIndex:i,sourceEventId:'live:'+entry.hash+':'+section,sourceLiveRangeUtf16:part.rangeUtf16,sourceLiveField:part.field||'playerText',sourceLiveRole:part.field==='assistantText'?'assistant':'user',sourceLiveReplyState:part.field==='assistantText'?d.replyState:null,sourceLiveSavedAt:d.savedAt,...(tagOf(entry)?{sourceLiveCategory:tagOf(entry).category}:{}),sourceLiveAttachments:structuredClone(attachments.filter(a=>a.role===(part.field==='assistantText'?'assistant':'user'))),...(section==='gptEvaluations'?{author:part.role==='ai'?(entry.personName||d.predecessorId):'',review:'',summary:part.role==='ai'?part.text:'',createdAt:d.savedAt,updatedAt:d.savedAt}:{}),...(section==='rejectedEvents'?{sourceLiveClassification:tagOf(entry)?'assistant-reported-rejection-discussion':'user-confirmed-rejection-discussion'}:{})}))
 }
 const tagOf=e=>e.classificationSupplement?.classification||e.data.request.classification||null;
-function storySplit(e){const tag=tagOf(e);return tag&&!tag.story?{kind:'plain',parts:[]}:splitWhif(e.data.request.playerText)}
+function storySplit(e){const tag=tagOf(e),split=splitWhif(e.data.request.playerText);return tag&&!tag.story&&!split.missingOriginal?{kind:'plain',parts:[]}:split}
 function tagConflict(e,id){const tag=tagOf(e);return !!(tag?.cycleId&&tag.cycleId!==id)}
 function checkRetirementProjection(chain,cycles,route){const hashes=new Set((chain.turns.get(route.generationId)||[]).filter(e=>effectiveScope(route,e.data.sequence)==='tea').map(e=>e.hash));for(const c of cycles){check(!Object.keys(c.liveProjection||{}).some(h=>hashes.has(h))&&!projectionKeys.filter(k=>k!=='easterEggs').some(k=>Array.isArray(c[k])&&c[k].some(row=>hashes.has(row?.sourceLiveSha256)))&&![...hashes].some(h=>typeof c.easterEggs==='string'&&c.easterEggs.includes('【持續聊天彩蛋討論｜'+h+'】')),'退休後已有輪迴收錄，請先保全與人工校正；不會自動刪除正史')}}
 function entriesFor(p,cycleId){const out=[];for(const g of p.ordered){const route=p.routes.get(g.data.generationId);if(!route||!['original','supplement'].includes(route.scope))continue;for(const e of readingView(p,route.generationId))if(effectiveCycle(route,e.data.sequence)===cycleId)out.push({...e,route,personName:p.c.manifest.people.find(x=>x.id===route.personId)?.name||route.personId})}return out}
