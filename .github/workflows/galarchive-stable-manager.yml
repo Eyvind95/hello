@@ -1,4 +1,6 @@
 name: GalArchive Stable Manager Windows tests
+permissions:
+  contents: read
 on:
   push:
     branches: [feat/galarchive-stable-manager]
@@ -27,3 +29,12 @@ jobs:
           }
           & $p -Action SelfTest -NoPause
           if ($LASTEXITCODE -ne 0) { throw 'SelfTest failed' }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Isolated Windows shortcut and scheduled-task migration
+        shell: powershell
+        run: |
+          & apps/gal-archive/local-python/test_stable_manager.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Manager integration failed' }
