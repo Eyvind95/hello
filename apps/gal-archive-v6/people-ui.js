@@ -80,7 +80,7 @@ $('archPreview').onclick=()=>run(async()=>{
  const p=await GalArchiveV6LibraryImport.plan({bundle,trust,manifest,heart,records,personId:owner,repairOrder:$('archRepairOrder').checked,loadSource:async sha=>{const [row]=await h.execute(zone,[{store:'raw',type:'get',key:sha}]);assertActive(h);return row?.personalSource===true&&row.blob instanceof Blob?row.blob.arrayBuffer():null}});assertActive(h);
  if(person!==owner||$('archPack').files[0]!==bundleFile||$('archTrust').files[0]!==trustFile)throw Error('人物或檔案已變更');
  archaeologyPlan=p;
- $('archStatus').textContent=(p.aliasRepair?'跨版本別名修復｜只處理已核定的副駕駛與10題，保留舊來源及附圖。\n':'')+'來源核對通過，尚未寫入。目標 '+p.changes.length+' 輪：\n'+p.changes.map(x=>x.target.cycleTitle+'\n'+JSON.stringify(x.counts,null,2)+'\n10題來源順序（原有→預覽；未綁定保留）：\n'+[x.before,x.after].map(r=>(r.quizLogs||[]).map(m=>(m.manager||m.predecessorSource?.manager||m.role)+'#'+(m.predecessorSource?.index??'未綁定')).join('、')).join('\n→\n')).join('\n\n');
+ $('archStatus').textContent=(p.summarySupplement?'總結限定補件｜使用本機核定原件 '+p.sourceSha256+'（'+p.sourceStatus+'）；不宣告完整正史，僅合併精確可見原文。\n':'')+(p.aliasRepair?'跨版本別名修復｜只處理已核定的副駕駛與10題，保留舊來源及附圖。\n':'')+'來源核對通過，尚未寫入。目標 '+p.changes.length+' 輪：\n'+p.changes.map(x=>x.target.cycleTitle+'\n'+JSON.stringify(x.counts,null,2)+'\n10題來源順序（原有→預覽；未綁定保留）：\n'+[x.before,x.after].map(r=>(r.quizLogs||[]).map(m=>(m.manager||m.predecessorSource?.manager||m.role)+'#'+(m.predecessorSource?.index??'未綁定')).join('、')).join('\n→\n')).join('\n\n');
  }catch(e){$('archStatus').textContent='停止：'+e.message;throw e}
 });
 $('archBackup').onclick=()=>run(async()=>{const h=lease,p=archaeologyPlan;if(!p)return;assertActive(h);

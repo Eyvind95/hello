@@ -45,13 +45,24 @@ async function plan({bundle,trust,manifest,heart,records,personId,loadSource,rep
  check(Array.isArray(records)&&new Set(records.map(x=>x.id)).size===records.length,'輪迴清冊不唯一');
  if(bundle?.format===REPAIR)return aliasRepair({bundle,manifest,heart,records});
  if(bundle?.format===RECOVERY)return recovery({bundle,trust,manifest,heart,records,loadSource,repairOrder});
+ if(bundle?.format===legacy.FORMAT){
+  check(legacy.summaryOnly(bundle),'獨立整理 JSON 僅允許 V3 總結專用補件；其他考古須使用既有單檔或核定復原批次');
+  const sha=bundle.sourceSha256,binding=manifest.entries.find(e=>e.sha256===sha&&e.personId===personId&&['original','supplement'].includes(e.kind));
+  check(binding&&binding.person===bundle.manager&&binding.chatId===bundle.chatId,'總結原件不在此人物的獨立核定清冊，或聊天身分不符');
+  check(typeof loadSource==='function','缺少私人館藏原件讀取器');const sourceBytes=await loadSource(sha);check(sourceBytes,'缺少已保存的私人原件：'+binding.filename+'；先核對並保存原件');
+  const v=await people.verify(sourceBytes,manifest,heart,personId,sha,scanner),old=legacy.resolveTarget(records,bundle),result=legacy.plan(old,v.raw,bundle,sha,{repairOrder,verifiedObservedSummary:v.raw.status==='joined-observed-prefix'});
+  check(legacy.sameUnchanged(old,result.updated),'非考古欄位變更');return {summarySupplement:true,sourceSha256:sha,personId,sourceStatus:v.raw.status,changes:[{target:legacy.binding(old),before:structuredClone(old),after:result.updated,counts:result.counts}]};
+ }
  check(bundle?.format===legacy.BUNDLE||bundle?.format===bridge.BUNDLE,'不是已支援的前輩考古單檔');
  const source=encode(bundle.sourceText),sha=await core.digest(source),binding=manifest.entries.find(e=>e.sha256===sha&&e.personId===personId&&e.kind==='original');
  check(binding,'原件不在此人物的獨立核定清冊');
  await people.verify(source,manifest,heart,personId,sha,scanner);
  let changes;
  if(bundle.format===legacy.BUNDLE){
-  const p=legacy.unpack(bundle),old=legacy.resolveTarget(records,p.pack),result=legacy.plan(old,p.source,p.pack,sha,{repairOrder});
+  const p=legacy.unpack(bundle),old=legacy.resolveTarget(records,p.pack),observed=p.source.status==='joined-observed-prefix';
+  if(legacy.summaryOnly(p.pack))check(binding.person===p.pack.manager,'總結前輩身分與獨立核定原件不符');
+  if(observed)check(legacy.summaryOnly(p.pack)&&binding.rowField==='candidateRows'&&binding.person===p.pack.manager,'未核定開頭的原件僅允許已核定人物的總結專用補件');
+  const result=legacy.plan(old,p.source,p.pack,sha,{repairOrder,verifiedObservedSummary:observed});
   check(legacy.sameUnchanged(old,result.updated),'非考古欄位變更');
   changes=[{target:legacy.binding(old),before:old,after:result.updated,counts:result.counts}];
  }else{
@@ -73,7 +84,7 @@ async function commit(lease,preview,{confirmed=false}={}){
   }return {writes,result:writes.map(x=>x.value)}
  });lease.guard();
  for(const x of out.result){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:x.id}]);lease.guard();check(eq(saved,x),'已提交但回讀不同，請重新核對，不要盲目重試')}
- const readback=[];for(const change of changes){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:change.target.cycleId}]);lease.guard();const expected=out.result.find(x=>x.id===change.target.cycleId)||change.after;check(eq(saved,expected),'已提交但回讀不同：'+change.target.cycleTitle);readback.push({target:change.target,counts:Object.fromEntries(sections.map(k=>[k,(saved[k]||[]).length]))})}
+ const readback=[];for(const change of changes){const [saved]=await lease.execute('cycles',[{store:'cycles',type:'get',key:change.target.cycleId}]);lease.guard();const expected=out.result.find(x=>x.id===change.target.cycleId)||change.after;check(eq(saved,expected),'已提交但回讀不同：'+change.target.cycleTitle);readback.push({target:change.target,counts:Object.fromEntries([...sections,'gptEvaluations'].map(k=>[k,(saved[k]||[]).length]))})}
  return {changed:out.result.length,readback};
 }
 return Object.freeze({plan,commit,audit,RECOVERY,REPAIR});
