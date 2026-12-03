@@ -9,7 +9,7 @@ people.validate(manifest,heart);
 function fixtureLease(){
  const rows=new Map([['personal-catalog-v1',{hash:'personal-catalog-v1',personalCatalog:true,manifest:structuredClone(manifest),heart:structuredClone(heart)}]]),cycles=new Map([['cy',{id:'cy',world:'sentinel',title:'Fixture cycle',messages:[{id:'native',text:'原生正史不動'}],pilotMessages:[]}]]);let active=true;
  const clone=x=>structuredClone(x),read=(map,o)=>o.type==='all'?[...map.values()].map(clone):o.type==='keys'?[...map.keys()]:clone(map.get(o.key));
- const lease={guard(){if(!active)throw Error('帳號工作階段已變更');return true},async execute(zone,ops){lease.guard();return ops.map(o=>read(zone==='cycles'?cycles:rows,o))},async atomicUpdate(zone,reads,planner){lease.guard();a.equal(zone,'predecessor-raw');const p=planner(reads.map(o=>read(rows,o)));const copy=new Map(rows);for(const w of p.writes){a.equal(w.store,'raw');a.ok(['add','put'].includes(w.type));if(w.type==='add'&&copy.has(w.value.hash))throw Error('duplicate key');copy.set(w.value.hash,clone(w.value))}rows.clear();for(const [k,v] of copy)rows.set(k,v);return {result:p.result}}};
+ const lease={guard(){if(!active)throw Error('帳號工作階段已變更');return true},async execute(zone,ops){lease.guard();return ops.map(o=>read(zone==='cycles'?cycles:rows,o))},async atomicUpdate(zone,reads,planner){lease.guard();a.ok(['predecessor-raw','cycles'].includes(zone));const map=zone==='cycles'?cycles:rows,p=planner(reads.map(o=>read(map,o))),copy=new Map(map);for(const w of p.writes){a.equal(w.store,zone==='cycles'?'cycles':'raw');a.ok(['add','put'].includes(w.type));const key=zone==='cycles'?w.value.id:w.value.hash;if(w.type==='add'&&copy.has(key))throw Error('duplicate key');copy.set(key,clone(w.value))}map.clear();for(const [k,v] of copy)map.set(k,v);return {result:p.result}},async withLiveProjection(work){return work(lease)}};
  return {lease,rows,cycles,revoke:()=>active=false}
 }
 function gen(predecessorId,reportedChatId=null,parent=null){const generationId=uuid(),data={...self,format:'gal-predecessor-live-generation',predecessorId,generationId,reportedChatId,parentGenerationId:parent?.generationId||null,parentTurnSha256:parent?.turnHash||null,createdAt:'2026-01-01T00:00:00Z'},bytes=buf(data);return {generationId,predecessorId,bytes,hash:hash(bytes)}}
@@ -103,4 +103,42 @@ test('assistant retrospective anchors are only a reading hint; unmatched anchors
  function hint(seq,prior,before,after){const raw=turn(g,seq,prior),data=raw.data;data.request.historicalPosition={beforeTurnSha256:before,afterTurnSha256:after,reason:'reported recovery'};const bytes=buf(data);return {bytes,hash:hash(bytes)}}
  const t3=hint(3,t2,t1.hash,null),t4=hint(4,t3,'0'.repeat(64),null);await core.commit(lease,await core.plan(lease,await parse(g,t1,t2,t3,t4)));
  const p=await core.read(lease);a.deepEqual(core.readingView(p,g.generationId).map(e=>e.data.sequence),[3,1,2,4]);a.match(core.readingView(p,g.generationId)[0].historyNote,/尚未由使用者核定/);a.match(core.readingView(p,g.generationId).at(-1).historyNote,/未能對應/);a.deepEqual(core.readingView(p,g.generationId,'saved').map(e=>e.data.sequence),[1,2,3,4]);
+});
+
+test('WHIF continuation splits exact source ranges, appends without replacing, separates GPT, supports manual classification and replay',async()=>{
+ const {lease,rows,cycles}=fixtureLease(),g=gen('p1','original-p1'),old=cycles.get('cy');old.messages=[{id:'p',role:'me',text:'原有玩家'},{id:'a',role:'ai',text:'原有 Gal'}];old.events=[{id:'evt',status:'accepted',text:'keep'}];const before=structuredClone(old);
+ const text='前置評論\r\n（我：）\r\n原有玩家\r\n（他：）\r\n原有 Gal',t1=turn(g,1,null,text,'first GPT'),t2=turn(g,2,t1,'**我：**\n新玩家😀\n**他：**\nGal 新劇情\n','second GPT'),t3=turn(g,3,t2,'純聊天','總結答覆'),t4=turn(g,4,t3,'我：只有玩家','ambiguous');
+ const parsed=core.splitWhif(text);a.equal(parsed.kind,'paired');a.equal(parsed.prefix.text,'前置評論');for(const x of parsed.parts)a.equal(text.slice(...x.rangeUtf16),x.text);
+ a.equal(core.splitWhif('~~~\n我：引用\n他：引用\n~~~').kind,'plain');a.equal(core.splitWhif('我：\n他：缺玩家').kind,'ambiguous');
+ const p=await core.plan(lease,await parse(g,t1,t2,t3,t4),{generations:{[g.generationId]:{cycleId:'cy'}}}),preview=core.projectionPlan(p,{cycleIds:['cy']});a.equal(preview.stats.storyAdded,2);a.equal(preview.stats.overlap,2);a.equal(preview.stats.pilotAdded,3);a.equal(preview.stats.ambiguous,1);a.deepEqual(cycles.get('cy'),before);
+ await core.commit(lease,p);a.deepEqual(cycles.get('cy'),before);const result=await core.applyProjection(lease,preview);a.equal(result.cycles,1);const c=cycles.get('cy');a.deepEqual(c.messages.map(x=>x.text),['原有玩家','原有 Gal','新玩家😀','Gal 新劇情']);a.deepEqual(c.events,before.events);a.deepEqual(c.pilotMessages.map(x=>x.text),['前置評論','first GPT','second GPT']);a.deepEqual(c.liveProjection[t1.hash].rows.messages,['p','a']);a.equal(c.messages[2].sourceLiveSha256,t2.hash);a.equal(c.messages[2].sourceKind,'live-whif-transcript');a.equal(c.pilotMessages[2].sourceLiveReplyState,'prepared-not-delivery-verified');
+ const replay=core.projectionPlan(await core.read(lease),{cycleIds:['cy']});a.equal(replay.changes.length,0);a.equal((await core.applyProjection(lease,replay)).cycles,0);
+ const manual=core.projectionPlan(await core.read(lease),{cycleIds:['cy'],manual:{hash:t3.hash,section:'gptEvaluations'}});a.equal(manual.stats.manualAdded,2);await core.applyProjection(lease,manual);a.deepEqual(cycles.get('cy').gptEvaluations.map(x=>x.text),['純聊天','總結答覆']);
+ a.throws(()=>core.projectionPlan({...p,cycles:[cycles.get('cy')]},{cycleIds:['cy'],manual:{hash:t3.hash,section:'quizLogs'}}),/已分類/);
+ a.equal((await core.cycleEvidence(lease,'cy')).length,4);a.equal(rows.get(t2.hash).blob.size,t2.bytes.length);
+});
+test('saved generation can be split at a future sequence, existing projected turns cannot be reassigned',async()=>{
+ const {lease,cycles}=fixtureLease(),g=gen('p1','original-p1'),t1=turn(g,1,null,'我：A\n他：B','pilot'),t2=turn(g,2,t1,'我：C\n他：D','pilot2');
+ cycles.set('next',{id:'next',world:'sentinel',title:'next',messages:[],pilotMessages:[]});
+ await core.commit(lease,await core.plan(lease,await parse(g,t1),{generations:{[g.generationId]:{cycleId:'cy'}}}));
+ await core.applyProjection(lease,core.projectionPlan(await core.read(lease)));
+ await a.rejects(core.setCycleFrom(lease,g.generationId,1,'next'),/已收錄回合/);
+ const changed=await core.setCycleFrom(lease,g.generationId,2,'next');a.equal(core.effectiveCycle(changed.stored.get(g.generationId),1),'cy');a.equal(core.effectiveCycle(changed.stored.get(g.generationId),2),'next');
+ const p=await core.plan(lease,await parse(t2)),preview=core.projectionPlan(p);await core.commit(lease,p);await core.applyProjection(lease,preview);
+ a.deepEqual(cycles.get('next').messages.map(x=>x.text),['C','D']);a.equal((await core.cycleEvidence(lease,'cy')).length,1);a.equal((await core.cycleEvidence(lease,'next')).length,1);
+ const t3=turn(g,3,t2,'我：E\n他：F','pilot3'),q=await core.plan(lease,await parse(t3)),oldPlan=core.projectionPlan(q);await core.commit(lease,q);cycles.get('next').notes='concurrent';
+ await a.rejects(core.applyProjection(lease,oldPlan),/預覽後變更/);a.equal(cycles.get('next').messages.length,2);await core.applyProjection(lease,core.projectionPlan(await core.read(lease)));a.equal(cycles.get('next').messages.length,4);
+});
+test('unbound and partially overlapping pairs remain raw; explicit matching anchors allow non-destructive historical insertion',async()=>{
+ const {lease,cycles}=fixtureLease(),g=gen('p1','original-p1'),t1=turn(g,1,null,'我：A\n他：B','first'),t2=turn(g,2,t1,'我：C\n他：D','second'),t3=turn(g,3,t2,'我：E\n他：F','third');
+ cycles.get('cy').messages=[{id:'1',role:'me',text:'A'},{id:'2',role:'ai',text:'B'},{id:'3',role:'me',text:'E'},{id:'4',role:'ai',text:'F'}];
+ const p=await core.plan(lease,await parse(g,t1,t2,t3));a.equal(core.projectionPlan(p).stats.unbound,3);await core.commit(lease,p);
+ await core.setCycleFrom(lease,g.generationId,1,'cy');const plan=core.projectionPlan(await core.read(lease));a.equal(plan.stats.storyAdded,2);await core.applyProjection(lease,plan);a.deepEqual(cycles.get('cy').messages.map(x=>x.text),['A','B','C','D','E','F']);
+ const t4=turn(g,4,t3,'我：不同玩家\n他：F','fourth');const next=await core.plan(lease,await parse(t4));const conflict=core.projectionPlan(next);a.equal(conflict.stats.ambiguous,1);a.equal(conflict.stats.storyAdded,0);await core.commit(lease,next);await core.applyProjection(lease,conflict);a.equal(cycles.get('cy').messages.length,6);
+});
+test('auxiliary overlaps stay pending while story is saved, user can resolve one unique link and manually add egg evidence',async()=>{
+ const {lease,cycles}=fixtureLease(),g=gen('p1','original-p1'),t1=turn(g,1,null,'我：A\n他：B','same reply'),t2=turn(g,2,t1,'彩蛋討論','reply');
+ cycles.get('cy').pilotMessages=[{id:'old',role:'ai',manager:'First',text:'same reply'}];const p=await core.plan(lease,await parse(g,t1,t2),{generations:{[g.generationId]:{cycleId:'cy'}}});const q=core.projectionPlan(p);await core.commit(lease,p);await core.applyProjection(lease,q);a.equal(cycles.get('cy').messages.length,3);a.equal(cycles.get('cy').pilotMessages.length,1);a.equal(cycles.get('cy').liveProjection[t1.hash].pendingSections.length,1);
+ const link=core.projectionPlan(await core.read(lease),{manual:{hash:t1.hash,section:'whif',resolvePending:'link'},cycleIds:['cy']});await core.applyProjection(lease,link);a.deepEqual(cycles.get('cy').liveProjection[t1.hash].rows.pilotMessages,['old']);a.equal(cycles.get('cy').liveProjection[t1.hash].pendingSections,undefined);
+ const egg=core.projectionPlan(await core.read(lease),{manual:{hash:t2.hash,section:'easterEggs'},cycleIds:['cy']});await core.applyProjection(lease,egg);a.match(cycles.get('cy').easterEggs,/彩蛋討論/);a.equal(core.projectionPlan(await core.read(lease)).changes.length,0)
 });
