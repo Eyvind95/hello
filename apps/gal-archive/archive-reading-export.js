@@ -6,6 +6,18 @@ const assert=(v,m)=>{if(!v)throw Error(m)};
 const list=(x,label)=>{assert(x===undefined||Array.isArray(x),label+'不是陣列');return x||[]};
 const part=x=>{let s=String(x??'').replace(/[<>:"/\\|?*\u0000-\u001f]/gu,'_').replace(/[. ]+$/u,'').trim().slice(0,32);if(!s||/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(s))s='資料_'+s;return s};
 const utf=s=>new TextEncoder().encode(s);
+// Only indices within the exact same verified source are comparable.
+function orderSummaryRows(rows){
+ const out=rows.slice(),groups=new Map();
+ for(const [i,row] of out.entries()){const s=row?.predecessorSource;if(typeof s?.chatId!=='string'||!s.chatId||!(/^[0-9a-f]{64}$/.test(s.sha256||''))||!Number.isSafeInteger(s.index)||s.index<0)continue;
+  const k=JSON.stringify([s.chatId,s.sha256]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push({i,row});
+ }
+ for(const group of groups.values()){
+  const sorted=group.slice().sort((a,b)=>a.row.predecessorSource.index-b.row.predecessorSource.index||(a.row.predecessorSource.fragments?.[0]?.rangeUtf16?.[0]||0)-(b.row.predecessorSource.fragments?.[0]?.rangeUtf16?.[0]||0)||a.i-b.i);
+  group.forEach((x,i)=>{out[x.i]=sorted[i].row});
+ }
+ return out;
+}
 function block(m,i,kind){
  const who=kind==='event'?'事件｜'+text(m.status):m.role==='me'?'我（玩家）':m.role==='ai'?(kind==='story'?'Gal AI':text(m.manager)||text(m.author)||'未指定副駕駛'):'未確認身分 '+String(m.role??'');
  let s='【原始 '+kind+' #'+(i+1)+'｜'+who+'｜ID '+String(m.id??'未記錄')+'】\n';
@@ -62,7 +74,7 @@ function plan(cycles,worlds){
   writeVolumes(add,dir,'02b・已證明定位的劇情閱讀順序',tl.out,head+'｜只按明確 storyPlacement 插入已接事件；未定位事件見索引，不推測時間或位置',prefix);
   writeVolumes(add,dir,'03・副駕駛聊天',pilot.map((m,i)=>block(m,i,'pilot')),head+'｜非 Gal AI 正史',prefix);
   writeVolumes(add,dir,'06・事件簿',[...events.map((m,i)=>block(m,i,'event')),...rejected.map((m,i)=>block(m,i,'rejectedEvents'))],head+'｜全部原生事件狀態及考古拒絕紀錄；拒絕討論不計為事件件數或正史',prefix);
-  const summaries=list(c.gptEvaluations,'總結').filter(m=>!m.deleted);writeVolumes(add,dir,'05・總結',summaries.map((m,i)=>block(m,i,'gptEvaluations')),head+'｜依保存順序；非 Gal AI 正史',prefix);
+  const summaries=orderSummaryRows(list(c.gptEvaluations,'總結').filter(m=>!m.deleted));writeVolumes(add,dir,'05・總結',summaries.map((m,i)=>block(m,i,'gptEvaluations')),head+'｜依保存順序；非 Gal AI 正史',prefix);
   for(const [k,label] of [['quizLogs','07a・10題'],['casinoLogs','08a・賭場'],['realChatLogs','08b・現實聊天']])writeVolumes(add,dir,label,list(c[k],label).map((m,i)=>block(m,i,k)),head+'｜非正史',prefix);
   metadata.push({worldId:c.world,cycleId:c.id,title,hero:text(c.hero),path:dir,messages:msgs.length,events:events.length,pilot:pilot.length,summary:summaries.length,casino:list(c.casinoLogs,'賭場').length,realChat:list(c.realChatLogs,'現實聊天').length,rejectedEvents:rejected.length,unplacedAcceptedEventIndexes:tl.unplaced});
  }
@@ -87,6 +99,6 @@ function zip(files){
  const end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,files.size,true);v.setUint16(10,files.size,true);v.setUint32(12,centralSize,true);v.setUint32(16,offset,true);
  return new Blob([...locals,...central,end],{type:'application/zip'});
 }
-const api={cycleReadingName,plan,zip,crc32};
+const api={cycleReadingName,plan,zip,crc32,orderSummaryRows};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.ArchiveReadingExport=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
