@@ -1,7 +1,7 @@
 /* V6 transition worker. A verified online auth-first document is mandatory.
  * Never replay old V5 HTML or cache authenticated/user-generated payloads.
  * Offline shell support is intentionally not enabled until its own acceptance. */
-const VERSION='gal-archive-v6-online-transition-14',PREFIX='/hello/apps/gal-archive/';
+const VERSION='gal-archive-v6-online-transition-15',PREFIX='/hello/apps/gal-archive/';
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
  for(const k of await caches.keys())if(k.startsWith('gal-archive-pwa-'))await caches.delete(k);
