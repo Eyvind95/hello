@@ -54,7 +54,10 @@ async function plan({records,candidateBytes,candidateApproval,heartManifest,sour
   for(const g of t[s]){const row=await ordinary(b,s,g),existing=seen.get(row.id),rs=row.predecessorSource,oldRanges=incomingRanges.get(rs.id)||[];
    const overlaps=(a,b)=>a.rangeUtf16[0]<b.rangeUtf16[1]&&b.rangeUtf16[0]<a.rangeUtf16[1];
    check(!oldRanges.some(a=>rs.fragments.some(b=>overlaps(a,b))),'同分頁候選片段交疊，需獨立核對：'+s);
-   incomingRanges.set(rs.id,[...oldRanges,...rs.fragments]);verified.push(row);
+   incomingRanges.set(rs.id,[...oldRanges,...rs.fragments]);
+   const legacyApi=typeof module==='object'&&module.exports?require('../gal-archive/archive-pilot-import.js'):globalThis.ArchivePilotImport;
+   if(!existing){const alias=legacyApi?.aliasMatch(prior,row);if(alias){verified.push({...row,id:alias.id});unchanged++;continue}check(!legacyApi?.crossSchemeConflict(prior,row,sourceRows),'疑似跨掃描版本重複，請先核定別名：'+s)}
+   verified.push(row);
    for(const x of unbound)if((!str(x.manager)||x.manager===r.manager)&&x.role===row.role&&typeof x.text==='string'&&x.text.trim())check(x.text!==row.text&&!g.fragments.some(f=>f.text===x.text),'舊紀錄未綁定且文字相同，可能重複，需獨立核對：'+s+'｜'+x.id);
    if(existing){const old=existing.predecessorSource;check(existing.role===row.role&&existing.manager===row.manager&&existing.text===row.text&&old?.chatId===rs.chatId&&old?.id===rs.id&&old?.sha256===rs.sha256&&old?.index===rs.index&&old?.manager===rs.manager&&eq(old?.fragments,rs.fragments)&&eq(existing.rejectedEvidence,row.rejectedEvidence),'既有 V6 片段曾修改或來源不同，須獨立修正：'+s);unchanged++;continue}
    // Do not silently overlap an old importer row or a different V6 selection.
