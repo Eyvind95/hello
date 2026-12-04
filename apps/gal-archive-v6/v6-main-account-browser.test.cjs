@@ -525,7 +525,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
    const [created]=await h.execute('cycles',[{store:'cycles',type:'get',key:cycleId}]),saved=await c.read(h);await refresh();return {result,created,oldCycle:c.effectiveCycle(saved.routes.get(generationId),sequence-1),newCycle:c.effectiveCycle(saved.routes.get(generationId),sequence),cycleId}
   });
   a.equal(cycleDecl.result.cyclesCreated,1);a.equal(cycleDecl.created.title,'第999輪迴');a.deepEqual(cycleDecl.created.managerNames,['Fixture predecessor']);a.deepEqual(cycleDecl.created.messages,[]);a.equal(cycleDecl.created.pilotMessages.length,2);a.equal(cycleDecl.oldCycle,afterAttach.id);a.equal(cycleDecl.newCycle,cycleDecl.cycleId);a.deepEqual(await page.evaluate(id=>records.find(r=>r.id===id),afterAttach.id),afterAttach);
-  await page.locator('button[data-cycle="'+cycleDecl.cycleId+'"]').click();a.match(await page.locator('#content .sectionhead .stat').textContent(),/Fixture predecessor/);
+  await page.locator('button[data-cycle="'+cycleDecl.cycleId+'"]').click();await page.getByText('主角：New fixture hero ／ 負責副駕駛：Fixture predecessor',{exact:true}).waitFor();
   const afterMigrationNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-B'));await afterMigrationNav;
   await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
   a.equal(await page.locator('button[data-cycle]').count(),0);a.doesNotMatch(await page.locator('body').innerText(),/MIGRATED_NEW_EDIT|LEGACY_DO_NOT_READ/);
