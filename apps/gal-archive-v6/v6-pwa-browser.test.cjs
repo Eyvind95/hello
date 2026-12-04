@@ -22,7 +22,7 @@ test('actual V6 transition worker removes legacy cache, never replays HTML or pr
   });
   await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
   const handshake=await p.evaluate(()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=e=>r(e.data);navigator.serviceWorker.controller.postMessage({type:'GAL_ARCHIVE_WORKER_VERSION'},[c.port2])}));
-  a.equal(handshake.version,'gal-archive-v6-online-transition-36');a.equal(handshake.offlineShell,false);
+  a.equal(handshake.version,'gal-archive-v6-online-transition-37');a.equal(handshake.offlineShell,false);
   a.deepEqual(await p.evaluate(()=>caches.keys()),['unrelated-fixture']);
   a.equal(await p.evaluate(async()=> (await (await fetch('data.json')).json()).synthetic),'PRIVATE_BYTES');
   a.equal(await p.evaluate(async()=> (await fetch('missing.js')).status),404);
