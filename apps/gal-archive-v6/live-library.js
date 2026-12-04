@@ -15,7 +15,9 @@ async function parse(bytes){check(bytes.byteLength>0,'持續聊天檔案大小�
  }
  if(data.format==='gal-predecessor-live-cycle-declaration'){
   base(data,data.format);const d=data;
-  check(Object.keys(d).sort().join(',')==='action,canonical,cycleId,cycleNumber,format,generationId,generationSha256,hero,importable,partner,predecessorId,provenance,sequence,turnId,turnSha256,version,worldKey'&&['create','join'].includes(d.action)&&uuid(d.cycleId)&&sha(d.generationSha256)&&uuid(d.turnId)&&sha(d.turnSha256)&&Number.isSafeInteger(d.sequence)&&d.sequence>=1&&typeof d.worldKey==='string'&&/^[A-Za-z0-9_-]{2,128}$/.test(d.worldKey)&&Number.isSafeInteger(d.cycleNumber)&&d.cycleNumber>=1&&typeof d.hero==='string'&&typeof d.partner==='string'&&(d.action==='create'?!!d.hero.trim():d.hero===''&&d.partner===''),'輪迴登記欄位不符');
+  const keys='action,canonical,cycleId,cycleNumber,format,generationId,generationSha256,hero,importable,partner,predecessorId,provenance,sequence,turnId,turnSha256,version,worldKey'.split(',');if(d.action==='personality')keys.push('rangeUtf16','previousPersonality');
+  check(Object.keys(d).sort().join(',')===keys.sort().join(',')&&['create','join','personality'].includes(d.action)&&uuid(d.cycleId)&&sha(d.generationSha256)&&uuid(d.turnId)&&sha(d.turnSha256)&&Number.isSafeInteger(d.sequence)&&d.sequence>=1&&typeof d.worldKey==='string'&&/^[A-Za-z0-9_-]{2,128}$/.test(d.worldKey)&&Number.isSafeInteger(d.cycleNumber)&&d.cycleNumber>=1&&typeof d.hero==='string'&&typeof d.partner==='string'&&(d.action==='create'?!!d.hero.trim():d.hero===''&&d.partner===''),'輪迴登記欄位不符');
+  if(d.action==='personality')check(Array.isArray(d.rangeUtf16)&&d.rangeUtf16.length===2&&d.rangeUtf16.every(Number.isSafeInteger)&&d.rangeUtf16[0]>=0&&d.rangeUtf16[1]>d.rangeUtf16[0]&&typeof d.previousPersonality==='string','人格登記範圍或舊值不符');
   return {data,hash,kind:'cycle-declaration',blob:new Blob([bytes],{type:'application/json'})}
  }
  if(data.format==='gal-predecessor-live-attachment-supplement'){
@@ -59,7 +61,8 @@ function verifyChain(entries){const generations=new Map(),turns=new Map(),supple
  const declarationSlots=new Set(),createdCycles=new Set();
  for(const e of cycleDeclarations){const d=e.data,g=generations.get(d.generationId),t=turns.get(d.generationId)?.[d.sequence-1],tag=t?.data.request.classification,slot=d.generationId+':'+d.sequence;
   check(g&&g.hash===d.generationSha256&&g.data.predecessorId===d.predecessorId&&t&&t.hash===d.turnSha256&&t.data.turnId===d.turnId&&tag?.cycleId===d.cycleId&&!['archive-only','unclassified'].includes(tag.category)&&t.data.request.playerText.trim(),'輪迴登記必須對應原始回合與明確輪迴分類');
-  check(!declarationSlots.has(slot),'同一回合輪迴登記衝突');declarationSlots.add(slot);
+  const key=slot+':'+(d.action==='personality'?'personality':'binding');check(!declarationSlots.has(key),'同一回合輪迴登記衝突');declarationSlots.add(key);
+  if(d.action==='personality'){const s=t.data.request.playerText,[a,b]=d.rangeUtf16;check(tag.category==='pilotMessages'&&tag.story===false&&b<=s.length&&s.slice(a,b).trim()&&!(a>0&&/[\uDC00-\uDFFF]/.test(s[a]))&&!(b<s.length&&/[\uDC00-\uDFFF]/.test(s[b])),'人格登記必須引用玩家完整連續原文範圍');}
   if(d.action==='create'){check(!createdCycles.has(d.cycleId),'輪迴 UUID 重複登記');createdCycles.add(d.cycleId)}
  }
  return {generations,turns,supplements,effective,attachmentRecovery,cycleDeclarations};
