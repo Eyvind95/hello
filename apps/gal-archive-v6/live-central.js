@@ -96,7 +96,47 @@ async function parseFiles(files,guard=()=>{},progress=()=>{}){const entries=[],i
  else{documents.push({hash:await base.digest(bytes),bytes:bytes.length,blob:new Blob([bytes],{type:'application/octet-stream'})})}
  guard();progress(++i,files.length)}return {entries,images,documents}}
 
-async function plan(lease,incoming,choices={}){lease.guard();const [rows]=await lease.execute(zone,[rowRead]),[cycles]=await lease.execute('cycles',[cycleRead]);lease.guard();let c=catalog(rows);const existing=await savedEntries(rows,()=>lease.guard()),byHash=new Map(existing.map(e=>[e.hash,e]));
+// Assistant-reported declarations are proposals. Only central intake's
+// explicit confirmation can create a cycle or append its verified manager.
+function cycleOrdinal(r){
+ const s=String(r.title||''),m=s.match(/第\s*([0-9０-９]+)\s*(?:周目|週目|輪迴|輪目|周|週)/);
+ if(m)return Number(m[1].replace(/[０-９]/g,x=>String(x.charCodeAt(0)-65296)));
+ const z=s.match(/第\s*([零〇一二兩三四五六七八九十百千]+)\s*(?:周目|週目|輪迴|輪目|周|週)/);
+ if(z){const digits={'零':0,'〇':0,'一':1,'二':2,'兩':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};let n=0,p=0;for(const x of z[1]){if(Object.hasOwn(digits,x))p=digits[x];else{const unit={'十':10,'百':100,'千':1000}[x];n+=(p||1)*unit;p=0}}return n+p}
+ const n=Number(r.number);return Number.isSafeInteger(n)&&n>=1?n:null
+}
+function managerNames(r){return [...new Set((r.managerNames?.length?r.managerNames:[r.manager||'']).flatMap(x=>String(x).split(/[、，,;；\r\n]+/)).map(x=>x.trim()).filter(Boolean))]}
+function declarationPlan({chain,c,cycles,worlds,routes,stored,existing,unresolved}){
+ const map=new Map(cycles.map(x=>[x.id,x])),original=new Map(map),known=new Set(['sentinel','adventure','road',...worlds.map(w=>w.id),...cycles.map(x=>x.world)]),seen=new Set(existing.map(e=>e.hash)),changes=new Map(),pending=[],routeUpdates=new Set();
+ const declarations=(chain.cycleDeclarations||[]).filter(e=>!seen.has(e.hash)).sort((a,b)=>(a.data.action==='create'?0:1)-(b.data.action==='create'?0:1)||a.data.sequence-b.data.sequence||a.hash.localeCompare(b.hash));
+ for(const e of declarations){const d=e.data,r=routes.get(d.generationId),person=c.manifest.people.find(x=>x.id===r?.personId);pending.push({hash:e.hash,data:d,personName:person?.name||null});
+  if(unresolved.some(x=>x.generationId===d.generationId))continue;
+  check(person&&!isHeart(person.id)&&['original','supplement'].includes(effectiveScope(r,d.sequence)),'退休茶話會／聊心裡不得登記輪迴');
+  check(known.has(d.worldKey),'輪迴登記世界觀不存在');
+  let cycle=map.get(d.cycleId);const proof={action:d.action,generationId:d.generationId,turnSha256:d.turnSha256,personId:person.id,worldKey:d.worldKey,cycleNumber:d.cycleNumber};
+  const already=cycle?.liveCycleDeclarations?.[e.hash];
+  if(already){check(eq(already,proof)&&cycle.world===d.worldKey&&cycleOrdinal(cycle)===d.cycleNumber,'輪迴登記回讀衝突')}
+  else if(d.action==='create'){
+   check(!cycle,'輪迴 UUID 已存在；不得覆寫，請使用已存在輪迴登記');
+   check(![...map.values()].some(x=>x.world===d.worldKey&&cycleOrdinal(x)===d.cycleNumber),'同世界觀輪迴編號已存在；不得重建');
+   const stamp=chain.turns.get(d.generationId)[d.sequence-1].data.savedAt;
+   cycle={id:d.cycleId,world:d.worldKey,number:d.cycleNumber,title:'第'+d.cycleNumber+'輪迴',hero:d.hero.trim(),partner:d.partner.trim(),manager:person.name,managerNames:[person.name],opening:'',lore:'',notes:'',noteSections:[],personality:'',easterEggs:'',messages:[],events:[],pilotMessages:[],quizLogs:[],gptEvaluations:[],changeLogs:[],casinoLogs:[],realChatLogs:[],rejectedEvents:[],managers:{quiz:'',changes:''},createdAt:stamp,updatedAt:stamp,liveCycleDeclarations:{[e.hash]:proof}};
+   map.set(cycle.id,cycle);changes.set(cycle.id,{id:cycle.id,before:null,after:cycle})
+  }else{
+   check(cycle&&cycle.world===d.worldKey&&cycleOrdinal(cycle)===d.cycleNumber,'接管輪迴 UUID、世界觀或編號不符');
+   const names=managerNames(cycle);if(!names.includes(person.name))names.push(person.name);
+   cycle={...cycle,manager:names.join('、'),managerNames:names,updatedAt:new Date(Math.max(Date.parse(chain.turns.get(d.generationId)[d.sequence-1].data.savedAt), (Date.parse(cycle.updatedAt)||0)+1)).toISOString(),liveCycleDeclarations:{...(cycle.liveCycleDeclarations||{}),[e.hash]:proof}};
+   map.set(cycle.id,cycle);changes.set(cycle.id,{id:cycle.id,before:original.get(cycle.id)||null,after:cycle})
+  }
+  const prior=(r.cycleRanges||[]).find(x=>x.from===d.sequence);check(!prior||prior.cycleId===d.cycleId,'輪迴登記與既有分段衝突');
+  const next={...r,cycleRanges:[...(r.cycleRanges||[]).filter(x=>x.from!==d.sequence),{from:d.sequence,cycleId:d.cycleId}].sort((a,b)=>a.from-b.from)};
+  // An already projected turn must never move to a different cycle.
+  for(const t of chain.turns.get(d.generationId)||[])for(const old of cycles)if(old.liveProjection?.[t.hash])check(effectiveCycle(next,t.data.sequence)===old.id,'輪迴登記會改動已收錄回合；請先人工保全與校正');
+  routes.set(d.generationId,next);if(stored.has(d.generationId)&&!eq(stored.get(d.generationId),next))routeUpdates.add(d.generationId)
+ }
+ return {cycles:[...map.values()],changes:[...changes.values()],pending,routeUpdates}
+}
+async function plan(lease,incoming,choices={}){lease.guard();const [rows]=await lease.execute(zone,[rowRead]),[baseCycles,worlds]=await lease.execute('cycles',[cycleRead,{store:'worlds',type:'all'}]);let cycles=baseCycles;lease.guard();let c=catalog(rows);const existing=await savedEntries(rows,()=>lease.guard()),byHash=new Map(existing.map(e=>[e.hash,e]));
  const skip=new Set(choices.skipGenerationIds||[]),excluded=incoming.entries.filter(e=>skip.has(e.data.generationId)),included=incoming.entries.filter(e=>!skip.has(e.data.generationId));
  const omittedRefs=live.attachmentRefs(excluded),omittedDocuments=live.attachmentRefs(excluded,true);
  for(const e of included)if(!byHash.has(e.hash))byHash.set(e.hash,e);const chain=live.verifyChain([...byHash.values()]),stored=knownRoutes(rows,chain,c),cycleIds=new Set(cycles.map(c=>c.id));
@@ -116,6 +156,7 @@ async function plan(lease,incoming,choices={}){lease.guard();const [rows]=await 
  }
  if(newPeople.length)c=catalog([...rows,...newPeople]);
  const resolution=routePlan({chain,c,existing,routes:stored,choices,cycleIds});
+ const declarations=declarationPlan({chain,c,cycles,worlds,routes:resolution.routes,stored,existing,unresolved:resolution.unresolved});cycles=declarations.cycles;
  for(const route of resolution.routes.values())if(route.teaFrom!==undefined)checkRetirementProjection(chain,cycles,route);
  const references=live.attachmentRefs([...byHash.values()]),docRefs=live.attachmentRefs([...byHash.values()],true);
  const imageRows=new Map();let skippedImages=0;for(const img of incoming.images){const a=references.get(img.hash),omitted=omittedRefs.get(img.hash);if(!a&&omitted&&omitted.bytes===img.bytes&&omitted.mimeType===img.mime){skippedImages++;continue}check(a&&a.bytes===img.bytes&&a.mimeType===img.mime,'圖片未對應已核對回合：'+img.hash);imageRows.set(img.hash,img)}
@@ -132,16 +173,38 @@ async function plan(lease,incoming,choices={}){lease.guard();const [rows]=await 
  }
  const counts=new Map();for(const e of included){const r=resolution.routes.get(e.data.generationId);const k=r.generationId;const x=counts.get(k)||{...r,files:0,turns:0};x.files++;if(e.kind==='turn')x.turns++;counts.set(k,x)}
  for(const r of resolution.routes.values())if(!stored.has(r.generationId)&&!counts.has(r.generationId)&&existing.some(e=>e.data.generationId===r.generationId))counts.set(r.generationId,{...r,files:0,turns:0,legacy:true});
- return {c,cycles,existing,chain,byHash,stored,newPeople,readingOrders:readingOrders(rows,chain),...resolution,imageRows,fileRows,snapshot:metadata(rows),summary:[...counts.values()],incoming:{entries:included,images:[...imageRows.values()],documents:[...fileRows.values()]},skippedFiles:excluded.length,skippedImages,skippedDocuments}
+ return {c,cycles,baseCycles,worlds,choices:structuredClone(choices),declarations,existing,chain,byHash,stored,newPeople,readingOrders:readingOrders(rows,chain),...resolution,imageRows,fileRows,snapshot:metadata(rows),summary:[...counts.values()],incoming:{entries:included,images:[...imageRows.values()],documents:[...fileRows.values()]},skippedFiles:excluded.length,skippedImages,skippedDocuments}
 }
-async function commit(lease,p){check(p.unresolved.length===0,'請先確認全部未知人物／分類');lease.guard();const outcome=await lease.atomicUpdate(zone,[rowRead],([rows])=>{check(eq(metadata(rows),p.snapshot),'本機館藏已變更，請重新核對');const byKey=new Map(rows.map(r=>[r.hash,r])),writes=[];let added=0,images=0,routes=0,documents=0;
+async function commit(lease,p){
+ check(p.unresolved.length===0,'請先確認全部未知人物／分類');lease.guard();
+ if(p.declarations?.pending.length){
+  check(lease.withLiveIntake,'瀏覽器未提供安全輪迴登記鎖');
+  return lease.withLiveIntake(async h=>{
+   const fresh=await plan(h,p.incoming,p.choices);
+   check(eq(fresh.snapshot,p.snapshot)&&eq(fresh.declarations.pending,p.declarations.pending)&&eq(fresh.declarations.changes,p.declarations.changes)&&eq([...fresh.routes],[...p.routes])&&fresh.unresolved.length===0,'輪迴登記預覽後變更，請重新核對');
+   const changes=fresh.declarations.changes;
+   if(changes.length){
+    const out=await h.atomicUpdate('cycles',[cycleRead,{store:'worlds',type:'all'}],([current,worlds])=>{
+     check(eq(current,fresh.baseCycles)&&eq(worlds,fresh.worlds),'輪迴或世界觀已變更，取消登記');
+     return {writes:changes.map(x=>({store:'cycles',type:x.before?'put':'add',value:x.after})),result:changes.map(x=>x.after)}
+    });
+    const saved=await h.execute('cycles',changes.map(x=>({store:'cycles',type:'get',key:x.id})));check(eq(saved,out.result),'輪迴登記已寫入但回讀不符，請重新核對')
+   }
+   // Cross-zone storage cannot transact both databases at once. The exact
+   // declaration proof in each cycle makes a partial commit retryable.
+   const result=await commitRaw(h,fresh);return {...result,cycleDeclarations:fresh.declarations.pending.length,cyclesCreated:changes.filter(x=>!x.before).length}
+  })
+ }
+ return commitRaw(lease,p)
+}
+async function commitRaw(lease,p){check(p.unresolved.length===0,'請先確認全部未知人物／分類');lease.guard();const outcome=await lease.atomicUpdate(zone,[rowRead],([rows])=>{check(eq(metadata(rows),p.snapshot),'本機館藏已變更，請重新核對');const byKey=new Map(rows.map(r=>[r.hash,r])),writes=[];let added=0,images=0,routes=0,documents=0;
   for(const person of p.newPeople||[]){check(!byKey.has(person.hash),'新人館位已存在');writes.push({store:'raw',type:'add',value:person})}
   for(const e of p.byHash.values()){const r=p.routes.get(e.data.generationId),old=byKey.get(e.hash);check(r.personId&&r.scope,'世代分類缺失');if(old){check(old.liveRecord===true&&old.personId===r.personId&&old.liveKind===e.kind,'原件已綁定其他用途');continue}writes.push({store:'raw',type:'add',value:{hash:e.hash,liveRecord:true,liveKind:e.kind,personId:r.personId,predecessorId:e.data.predecessorId,generationId:e.data.generationId,blob:e.blob}});added++}
-  for(const r of p.routes.values()){const key=routeKey(r.generationId),old=byKey.get(key);if(old){check(old.liveRoute===true&&eq(old.route,r),'世代分類已存在且不符');continue}writes.push({store:'raw',type:'add',value:{hash:key,liveRoute:true,route:r}});routes++}
+  for(const r of p.routes.values()){const key=routeKey(r.generationId),old=byKey.get(key);if(old){check(old.liveRoute===true,'世代分類鍵衝突');if(eq(old.route,r))continue;check(p.declarations?.routeUpdates.has(r.generationId)&&eq(old.route,p.stored.get(r.generationId)),'世代分類已存在且不符');writes.push({store:'raw',type:'put',value:{hash:key,liveRoute:true,route:r}});routes++;continue}writes.push({store:'raw',type:'add',value:{hash:key,liveRoute:true,route:r}});routes++}
   for(const [hash,img] of p.imageRows){const key=imageKey(hash),old=byKey.get(key);if(old){check(old.liveImage===true&&old.imageSha256===hash&&old.mimeType===img.mime&&old.blob?.size===img.bytes,'既有圖片鍵衝突');continue}writes.push({store:'raw',type:'add',value:{hash:key,liveImage:true,imageSha256:hash,mimeType:img.mime,blob:img.blob}});images++}
   for(const [hash,doc] of p.fileRows){const key=fileKey(hash),old=byKey.get(key);if(old){check(old.liveFile===true&&old.fileSha256===hash&&old.blob?.size===doc.bytes,'既有文件鍵衝突');continue}writes.push({store:'raw',type:'add',value:{hash:key,liveFile:true,fileSha256:hash,blob:doc.blob}});documents++}
   return {writes,result:{added,images,routes,...(p.fileRows.size?{documents}:{}),...(p.newPeople?.length?{people:p.newPeople.length}:{})}}});
- lease.guard();const final=await plan(lease,{entries:[],images:[]});check(final.unresolved.length===0&&[...p.byHash.keys()].every(h=>final.byHash.has(h)),'保存後世代回讀不符');for(const person of p.newPeople||[]){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:person.hash}]);lease.guard();check(eq(r,person)&&final.c.manifest.people.some(x=>x.id===person.person.id),'新人館位保存後回讀不符')}for(const [hash,img] of p.imageRows){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:imageKey(hash)}]);lease.guard();check(r?.blob instanceof Blob&&await base.digest(new Uint8Array(await r.blob.arrayBuffer()))===hash,'保存後圖片回讀不符')}for(const [hash,doc] of p.fileRows){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:fileKey(hash)}]);lease.guard();check(r?.liveFile===true&&r.fileSha256===hash&&r.blob instanceof Blob&&r.blob.size===doc.bytes&&await base.digest(new Uint8Array(await r.blob.arrayBuffer()))===hash,'保存後文件回讀不符')}return outcome.result}
+ lease.guard();const final=await plan(lease,{entries:[],images:[]});check(final.unresolved.length===0&&[...p.byHash.keys()].every(h=>final.byHash.has(h)),'保存後世代回讀不符');for(const r of p.routes.values())check(eq(final.stored.get(r.generationId),r),'輪迴／世代分類保存後回讀不符');for(const person of p.newPeople||[]){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:person.hash}]);lease.guard();check(eq(r,person)&&final.c.manifest.people.some(x=>x.id===person.person.id),'新人館位保存後回讀不符')}for(const [hash,img] of p.imageRows){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:imageKey(hash)}]);lease.guard();check(r?.blob instanceof Blob&&await base.digest(new Uint8Array(await r.blob.arrayBuffer()))===hash,'保存後圖片回讀不符')}for(const [hash,doc] of p.fileRows){const [r]=await lease.execute(zone,[{store:'raw',type:'get',key:fileKey(hash)}]);lease.guard();check(r?.liveFile===true&&r.fileSha256===hash&&r.blob instanceof Blob&&r.blob.size===doc.bytes&&await base.digest(new Uint8Array(await r.blob.arrayBuffer()))===hash,'保存後文件回讀不符')}return outcome.result}
 async function read(lease){return plan(lease,{entries:[],images:[]})}
 function hasWhif(text){return splitWhif(text).kind!=='plain'}
 // Recognize explicit archival substitution markers, not ordinary short or bracketed dialogue.
