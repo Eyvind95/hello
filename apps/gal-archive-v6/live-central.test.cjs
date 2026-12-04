@@ -242,3 +242,17 @@ test('saved unprojected generation can be split with no original rewrite and unr
  const p=await core.plan(lease,await parse(g,t1,t2));await core.commit(lease,p);const before=rows.get(t2.hash);
  const fresh=await core.setTeaFrom(lease,g.generationId,2);a.equal(fresh.stored.get(g.generationId).teaFrom,2);a.equal(core.scopeTurns(fresh,g.generationId,'original').length,1);a.equal(core.scopeTurns(fresh,g.generationId,'tea').length,1);a.deepEqual(rows.get(t2.hash),before);
 });
+
+test('attachment recovery links exact pending slot without rewriting the original chain, and rejects missing bytes and conflicts',async()=>{
+ const {lease,rows,cycles}=fixtureLease(),g=gen('p1','tea-p1'),doc=Buffer.from('exact recovered\r\nTXT'),pending={role:'user',ordinal:0,status:'pending',reason:'inbox unavailable',fileName:'原始.txt',mimeType:'text/plain'},t1=turn(g,1,null,'original','reply',[pending]),t2=turn(g,2,t1,'next','next reply');
+ const original=await parse(g,t1,t2);await core.commit(lease,await core.plan(lease,original));const before=structuredClone(cycles.get('cy'));
+ const data={format:'gal-predecessor-live-attachment-supplement',version:1,canonical:false,importable:false,provenance:'attachment-recovery',predecessorId:g.predecessorId,generationId:g.generationId,generationSha256:g.hash,sequence:1,turnId:t1.data.turnId,turnSha256:t1.hash,attachment:{role:'user',ordinal:0,status:'saved',sha256:hash(doc),bytes:doc.length,mimeType:'text/plain',fileName:'原始.txt'},source:{fileId:'file_fixture',driveFileId:'fixture-drive-id',method:'exact-file-id-drive-inbox-readback'}};
+ const only=await parse(buf(data));await a.rejects(core.plan(lease,only),/缺少實際原件/);
+ const input=await core.parseFiles([file(buf(data),'recovery.json'),file(doc,hash(doc)+'.attachment')]);const p=await core.plan(lease,input);a.equal(p.unresolved.length,0);a.deepEqual(await core.commit(lease,p),{added:1,images:0,routes:0,documents:1});
+ const saved=await core.read(lease),view=core.readingView(saved,g.generationId),raw=saved.chain.turns.get(g.generationId);
+ a.deepEqual(raw[0].data.request.attachments,[pending]);a.equal(raw[0].hash,t1.hash);a.equal(raw[1].hash,t2.hash);a.equal(raw[1].data.previousSha256,t1.hash);a.equal(view[0].effectiveAttachments[0].sha256,hash(doc));a.equal(view[0].effectiveAttachments[0].recoverySha256,hash(buf(data)));a.equal(view[0].attachmentSupplements.length,1);a.equal(view[1].attachmentSupplements.length,0);
+ const files=await live.readFiles(lease,view);a.deepEqual(Buffer.from(await files.get(hash(doc)).arrayBuffer()),doc);a.deepEqual(cycles.get('cy'),before);a.deepEqual(await core.commit(lease,await core.plan(lease,input)),{added:0,images:0,routes:0,documents:0});
+ for(const patch of [{turnSha256:'0'.repeat(64)},{generationSha256:'0'.repeat(64)},{attachment:{...data.attachment,ordinal:1}},{attachment:{...data.attachment,fileName:'other.txt'}},{source:{...data.source,fileId:'file_other'}}])await a.rejects(core.plan(lease,await parse(buf({...data,...patch}))),/歷史附件補件/);
+ const fresh=fixtureLease(),combined=await core.parseFiles([file(buf(data),'recovery.json'),file(doc,hash(doc)+'.attachment'),file(t1.bytes,'turn.json'),file(t2.bytes,'turn2.json'),file(g.bytes,'generation.json')]);const skipped=await core.plan(fresh.lease,combined,{skipGenerationIds:[g.generationId]});a.equal(skipped.skippedDocuments,1);a.equal(skipped.fileRows.size,0);
+ const row=rows.get('live-file:'+hash(doc));rows.set(row.hash,{...row,blob:new Blob([Buffer.alloc(doc.length)])});await a.rejects(live.readFiles(lease,view),/回讀不符/);
+});
