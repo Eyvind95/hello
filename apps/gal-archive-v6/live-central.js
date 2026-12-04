@@ -17,7 +17,7 @@ function readingOrders(rows,chain){
  return out;
 }
 function readingView(p,id,mode='history'){
- const original=(p.chain.turns.get(id)||[]).map(e=>({...e,classificationSupplement:p.chain.effective?.get(e.hash)||null})),record=p.readingOrders?.get(id),byHash=new Map(original.map(e=>[e.hash,e]));
+ const original=(p.chain.turns.get(id)||[]).map(e=>{const attachmentSupplements=p.chain.attachmentRecovery?.get(e.hash)||[];return {...e,classificationSupplement:p.chain.effective?.get(e.hash)||null,attachmentSupplements,effectiveAttachments:e.data.request.attachments.map(a=>{const s=attachmentSupplements.find(x=>x.data.attachment.role===a.role&&x.data.attachment.ordinal===a.ordinal);return s?{...s.data.attachment,recoverySha256:s.hash}:a})}}),record=p.readingOrders?.get(id),byHash=new Map(original.map(e=>[e.hash,e]));
  if(mode==='saved')return original.map(e=>({...e,historyNote:record?.notes?.[e.hash]||e.data.request.historicalPosition?.reason||null}));
  const order=record?[...record.order]:[],notes={...(record?.notes||{})},covered=new Set(order);
  for(const e of original){
@@ -121,6 +121,15 @@ async function plan(lease,incoming,choices={}){lease.guard();const [rows]=await 
  const imageRows=new Map();let skippedImages=0;for(const img of incoming.images){const a=references.get(img.hash),omitted=omittedRefs.get(img.hash);if(!a&&omitted&&omitted.bytes===img.bytes&&omitted.mimeType===img.mime){skippedImages++;continue}check(a&&a.bytes===img.bytes&&a.mimeType===img.mime,'圖片未對應已核對回合：'+img.hash);imageRows.set(img.hash,img)}
  const fileRows=new Map();let skippedDocuments=0;for(const doc of incoming.documents||[]){const a=docRefs.get(doc.hash),omitted=omittedDocuments.get(doc.hash);if(!a&&omitted&&omitted.bytes===doc.bytes){skippedDocuments++;continue}check(a&&a.bytes===doc.bytes,'文件未對應已核對回合：'+doc.hash);fileRows.set(doc.hash,doc)}
 
+ // A new recovery reference must have the exact original bytes in this plan or an already verified local blob.
+ const priorHashes=new Set(existing.map(e=>e.hash)),verifiedRecoveryBlobs=new Set();
+ for(const e of included.filter(e=>e.kind==='attachment'&&!priorHashes.has(e.hash))){
+  const a=e.data.attachment,doc=live.isDocument(a),key=doc?fileKey(a.sha256):imageKey(a.sha256);if(verifiedRecoveryBlobs.has(key))continue;
+  const old=rows.find(r=>r.hash===key),candidate=(doc?fileRows:imageRows).get(a.sha256);
+  if(old){check((doc?old.liveFile===true&&old.fileSha256===a.sha256:old.liveImage===true&&old.imageSha256===a.sha256&&old.mimeType===a.mimeType)&&old.blob instanceof Blob&&old.blob.size===a.bytes&&await base.digest(new Uint8Array(await old.blob.arrayBuffer()))===a.sha256,'歷史附件補件的既有原件回讀不符');lease.guard()}
+  else check(candidate&&candidate.bytes===a.bytes,'歷史附件補件缺少實際原件：'+a.sha256);
+  verifiedRecoveryBlobs.add(key)
+ }
  const counts=new Map();for(const e of included){const r=resolution.routes.get(e.data.generationId);const k=r.generationId;const x=counts.get(k)||{...r,files:0,turns:0};x.files++;if(e.kind==='turn')x.turns++;counts.set(k,x)}
  for(const r of resolution.routes.values())if(!stored.has(r.generationId)&&!counts.has(r.generationId)&&existing.some(e=>e.data.generationId===r.generationId))counts.set(r.generationId,{...r,files:0,turns:0,legacy:true});
  return {c,cycles,existing,chain,byHash,stored,newPeople,readingOrders:readingOrders(rows,chain),...resolution,imageRows,fileRows,snapshot:metadata(rows),summary:[...counts.values()],incoming:{entries:included,images:[...imageRows.values()],documents:[...fileRows.values()]},skippedFiles:excluded.length,skippedImages,skippedDocuments}

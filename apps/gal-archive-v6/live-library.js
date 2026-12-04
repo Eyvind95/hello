@@ -7,11 +7,18 @@ const documentMime=m=>typeof m==='string'&&m.length<=120&&/^[a-z0-9][a-z0-9!#$&^
 const isDocument=a=>Object.hasOwn(a,'fileName')&&!imageMimes.includes(a.mimeType);
 const categories=Object.freeze(['pilotMessages','quizLogs','gptEvaluations','casinoLogs','realChatLogs','easterEggs','rejectedEvents','unclassified','archive-only']);
 function validateClassification(v){check(v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===3&&['category','story','cycleId'].every(k=>Object.hasOwn(v,k))&&categories.includes(v.category)&&typeof v.story==='boolean'&&(v.cycleId===null||uuid(v.cycleId)),'持續聊天分類格式不符');check(v.category!=='archive-only'||!v.story&&v.cycleId===null,'私人原件不可綁定劇情');check(v.category!=='unclassified'||!v.story,'待分類回合不可聲稱劇情');return v}
-function attachmentRefs(entries,documents=false){const map=new Map();for(const e of entries)if(e.kind==='turn')for(const a of e.data.request.attachments)if(a.status==='saved'&&isDocument(a)===documents){const old=map.get(a.sha256);check(!old||old.bytes===a.bytes&&(documents||old.mimeType===a.mimeType),'附件參照衝突');map.set(a.sha256,a)}return map}
+function attachmentRefs(entries,documents=false){const map=new Map();for(const e of entries)for(const a of e.kind==='turn'?(e.effectiveAttachments||e.data.request.attachments):e.kind==='attachment'?[e.data.attachment]:[])if(a.status==='saved'&&isDocument(a)===documents){const old=map.get(a.sha256);check(!old||old.bytes===a.bytes&&(documents||old.mimeType===a.mimeType),'附件參照衝突');map.set(a.sha256,a)}return map}
 
-function base(d,format){check(d?.format===format&&d.version===1&&d.canonical===false&&d.importable===false&&d.provenance==='assistant-self-recorded'&&uuid(d.generationId)&&typeof d.predecessorId==='string'&&d.predecessorId.length>0&&d.predecessorId.length<=160,'持續聊天原件身分不符')}
+function base(d,format,provenance='assistant-self-recorded'){check(d?.format===format&&d.version===1&&d.canonical===false&&d.importable===false&&d.provenance===provenance&&uuid(d.generationId)&&typeof d.predecessorId==='string'&&d.predecessorId.length>0&&d.predecessorId.length<=160,'持續聊天原件身分不符')}
 async function parse(bytes){check(bytes.byteLength>0,'持續聊天檔案大小不符');const data=core.parse(bytes),hash=await core.digest(bytes);if(data.format==='gal-predecessor-live-generation'){
  base(data,data.format);check(time(data.createdAt)&&(data.parentGenerationId===null&&data.parentTurnSha256===null||uuid(data.parentGenerationId)&&sha(data.parentTurnSha256)&&data.parentGenerationId!==data.generationId),'世代接續欄位不符');return {data,hash,kind:'generation',blob:new Blob([bytes],{type:'application/json'})}
+ }
+ if(data.format==='gal-predecessor-live-attachment-supplement'){
+  base(data,data.format,'attachment-recovery');const a=data.attachment,s=data.source;
+  check(sha(data.generationSha256)&&uuid(data.turnId)&&sha(data.turnSha256)&&Number.isSafeInteger(data.sequence)&&data.sequence>0&&a&&['user','assistant'].includes(a.role)&&Number.isSafeInteger(a.ordinal)&&a.ordinal>=0&&a.status==='saved'&&sha(a.sha256)&&Number.isSafeInteger(a.bytes)&&a.bytes>0,'歷史附件補件欄位不符');
+  const doc=isDocument(a);check(Object.keys(a).length===(doc?7:6)&&(doc?documentName(a.fileName)&&documentMime(a.mimeType):imageMimes.includes(a.mimeType)&&!Object.hasOwn(a,'fileName')),'歷史附件補件參照不符');
+  check(s&&typeof s.fileId==='string'&&s.fileId.startsWith('file_')&&typeof s.driveFileId==='string'&&s.driveFileId.trim()&&s.method==='exact-file-id-drive-inbox-readback','歷史附件補件缺少來源證據');
+  return {data,hash,kind:'attachment',blob:new Blob([bytes],{type:'application/json'})}
  }
  if(data.format==='gal-predecessor-live-classification-supplement'){
   base(data,data.format);check(sha(data.generationSha256)&&uuid(data.batchId)&&Number.isSafeInteger(data.sequence)&&data.sequence>0&&(data.sequence===1?data.previousSha256===null:sha(data.previousSha256))&&time(data.savedAt)&&Array.isArray(data.entries)&&data.entries.length>0&&data.entries.length<=200,'歷史分類補件格式不符');
@@ -28,7 +35,7 @@ async function parse(bytes){check(bytes.byteLength>0,'持續聊天檔案大小�
 
  return {data,hash,kind:'turn',blob:new Blob([bytes],{type:'application/json'})}
 }
-function verifyChain(entries){const generations=new Map(),turns=new Map(),supplements=new Map(),effective=new Map(),ids=new Set(),batchIds=new Set();for(const e of entries){const d=e.data;if(e.kind==='generation'){check(!generations.has(d.generationId),'世代 UUID 重複或衝突');generations.set(d.generationId,e)}else if(e.kind==='classification'){check(!batchIds.has(d.batchId),'分類補件 UUID 重複');batchIds.add(d.batchId);const list=supplements.get(d.generationId)||[];list.push(e);supplements.set(d.generationId,list)}else{check(!ids.has(d.turnId),'回合 UUID 重複或衝突');ids.add(d.turnId);const list=turns.get(d.generationId)||[];list.push(e);turns.set(d.generationId,list)}}
+function verifyChain(entries){const generations=new Map(),turns=new Map(),supplements=new Map(),effective=new Map(),attachmentRecovery=new Map(),recoveryEntries=[],ids=new Set(),batchIds=new Set();for(const e of entries){const d=e.data;if(e.kind==='generation'){check(!generations.has(d.generationId),'世代 UUID 重複或衝突');generations.set(d.generationId,e)}else if(e.kind==='attachment'){recoveryEntries.push(e)}else if(e.kind==='classification'){check(!batchIds.has(d.batchId),'分類補件 UUID 重複');batchIds.add(d.batchId);const list=supplements.get(d.generationId)||[];list.push(e);supplements.set(d.generationId,list)}else{check(!ids.has(d.turnId),'回合 UUID 重複或衝突');ids.add(d.turnId);const list=turns.get(d.generationId)||[];list.push(e);turns.set(d.generationId,list)}}
  for(const [id,list] of turns){const g=generations.get(id);check(g,'缺少世代原件');list.sort((a,b)=>a.data.sequence-b.data.sequence);for(let i=0;i<list.length;i++){const e=list[i],d=e.data;check(d.predecessorId===g.data.predecessorId&&d.generationSha256===g.hash&&d.sequence===i+1&&d.previousSha256===(i?list[i-1].hash:null),'世代或回合雜湊鏈斷裂');check(i===0?d.previousReplyObservation===null:!d.previousReplyObservation||d.previousReplyObservation.turnId===list[i-1].data.turnId,'上回合觀測身分不符')}}
  for(const [id,g] of generations){const seen=new Set([id]);let p=g;while(p.data.parentGenerationId!==null){const parent=generations.get(p.data.parentGenerationId);check(parent&&!seen.has(parent.data.generationId)&&parent.data.predecessorId===g.data.predecessorId&&(turns.get(parent.data.generationId)||[]).some(t=>t.hash===p.data.parentTurnSha256),'父世代缺失、循環或接續錨點不符');seen.add(parent.data.generationId);p=parent}}
  for(const [id,list] of supplements){
@@ -37,7 +44,14 @@ function verifyChain(entries){const generations=new Map(),turns=new Map(),supple
    for(const r of d.entries){const t=ts[r.sequence-1];check(t&&t.hash===r.turnSha256,'分類補件與原始回合 SHA-256 不符');const old=effective.get(t.hash);check(r.previousRevisionSha256===(old?.revisionSha256||null),'分類修訂版本衝突');const prior=old?.classification||t.data.request.classification||null;check(!prior||['category','story','cycleId'].some(k=>r.classification[k]!==prior[k]),'分類補件未變更分類');effective.set(t.hash,{classification:r.classification,revisionSha256:e.hash,reason:r.reason,batchSequence:d.sequence})}
   }
  }
- return {generations,turns,supplements,effective};
+ for(const e of recoveryEntries){
+  const d=e.data,g=generations.get(d.generationId),t=turns.get(d.generationId)?.[d.sequence-1],a=d.attachment;
+  check(g&&g.hash===d.generationSha256&&g.data.predecessorId===d.predecessorId&&t&&t.hash===d.turnSha256&&t.data.turnId===d.turnId,'歷史附件補件與原始世代或回合 SHA-256 不符');
+  const p=t.data.request.attachments.find(x=>x.role===a.role&&x.ordinal===a.ordinal);
+  check(p?.status==='pending'&&(!Object.hasOwn(p,'fileName')||p.fileName===a.fileName)&&(!Object.hasOwn(p,'mimeType')||p.mimeType===a.mimeType),'歷史附件補件必須精確對應原始待補欄位');
+  const list=attachmentRecovery.get(t.hash)||[];check(!list.some(x=>x.data.attachment.role===a.role&&x.data.attachment.ordinal===a.ordinal),'歷史附件補件重複或衝突');list.push(e);attachmentRecovery.set(t.hash,list)
+ }
+ return {generations,turns,supplements,effective,attachmentRecovery};
 }
 async function read(lease,personId){const [rows]=await lease.execute('predecessor-raw',[{store:'raw',type:'all'}]);lease.guard();const entries=[];for(const r of rows.filter(x=>x.liveRecord===true&&x.personId===personId)){const e=await parse(new Uint8Array(await r.blob.arrayBuffer()));lease.guard();check(e.hash===r.hash&&e.kind===r.liveKind,'本機持續聊天回讀不符');entries.push(e)}return entries}
 async function add(lease,personId,files){check(typeof personId==='string'&&personId&&files.length,'缺少人物或原件');lease.guard();const incoming=[];for(const bytes of files)incoming.push(await parse(bytes));const existing=await read(lease,personId),byHash=new Map(existing.map(e=>[e.hash,e]));for(const e of incoming)byHash.set(e.hash,e);check(new Set([...byHash.values()].map(e=>e.data.predecessorId)).size===1,'同一人物不可混入不同的持續聊天身分');verifyChain([...byHash.values()]);lease.guard();
