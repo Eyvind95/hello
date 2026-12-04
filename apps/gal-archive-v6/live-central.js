@@ -348,5 +348,31 @@ async function setTeaFrom(lease,generationId,from){
 async function cycleEvidence(lease,cycleId){lease.guard();const [keys]=await lease.execute(zone,[{store:'raw',type:'keys'}]);lease.guard();const routeKeys=keys.filter(k=>typeof k==='string'&&k.startsWith('live-route:'));if(!routeKeys.length)return [];const routes=await lease.execute(zone,routeKeys.map(key=>({store:'raw',type:'get',key})));lease.guard();if(!routes.some(r=>r?.liveRoute===true&&(r.route?.cycleId===cycleId||r.route?.cycleRanges?.some(b=>b.cycleId===cycleId))))return [];
  const p=await read(lease),out=[];for(const g of p.ordered){const r=p.routes.get(g.data.generationId);if(!r||!['original','supplement'].includes(r.scope))continue;for(const e of readingView(p,r.generationId))if(effectiveCycle(r,e.data.sequence)===cycleId)out.push({...e,route:{...r,cycleId},personName:p.c.manifest.people.find(x=>x.id===r.personId)?.name||r.personId})}return out
 }
-return Object.freeze({parseFiles,plan,commit,read,routePlan,routeKey,orderKey,readingView,editReadingOrder,cycleEvidence,hasWhif,splitWhif,storySplit,tagOf,effectiveScope,scopeTurns,scopeMatches,effectiveCycle,projectionPlan,applyProjection,setCycleFrom,setTeaFrom});
+// Read-only attachment view: use the original turn plus independently verified
+// recovery references, never the stale copy embedded in projected text rows.
+const attachmentSections=new Set(['pilotMessages','quizLogs','gptEvaluations','casinoLogs','realChatLogs','rejectedEvents','easterEggs']);
+function sectionAttachmentGroups(cycle,entries,section){
+ if(!attachmentSections.has(section))return [];
+ const out=[],seen=new Set();
+ for(const e of entries){
+  const d=e.data,l=cycle.liveProjection?.[e.hash];
+  if(seen.has(e.hash)||!l||l.sourceSha256!==e.hash||l.generationId!==d.generationId||l.turnId!==d.turnId||l.sequence!==d.sequence||!['original','supplement'].includes(effectiveScope(e.route,d.sequence))||effectiveCycle(e.route,d.sequence)!==cycle.id)continue;
+  const ids=l.rows?.[section];if(!Array.isArray(ids)||!ids.length)continue;
+  const rows=section==='easterEggs'?[]:(cycle[section]||[]).filter(r=>ids.includes(r.id));
+  if(section==='easterEggs'){if(!ids.includes('【持續聊天彩蛋討論｜'+e.hash+'】')||typeof cycle.easterEggs!=='string'||!cycle.easterEggs.includes('【持續聊天彩蛋討論｜'+e.hash+'】'))continue}
+  else if(!rows.length)continue;
+  seen.add(e.hash);
+  for(const role of ['user','assistant']){
+   const attachments=(e.effectiveAttachments||d.request.attachments||[]).filter(a=>a.role===role);
+   if(!attachments.length)continue;
+   const field=role==='user'?'playerText':'assistantText',rowRole=role==='user'?'me':'ai';
+   // A linked or deleted text row may not carry the source field. Keep the
+   // original attachment in a separately labelled source panel in that case.
+   const owned=rows.filter(r=>r.sourceLiveSha256===e.hash&&r.sourceLiveGenerationId===d.generationId&&r.sourceLiveTurnId===d.turnId&&r.sourceLiveField===field&&r.sourceLiveRole===role&&r.role===rowRole);
+   out.push({hash:e.hash,generationId:d.generationId,turnId:d.turnId,sequence:d.sequence,role,rowId:owned.length===1?owned[0].id:null,attachments})
+  }
+ }
+ return out
+}
+return Object.freeze({sectionAttachmentGroups,parseFiles,plan,commit,read,routePlan,routeKey,orderKey,readingView,editReadingOrder,cycleEvidence,hasWhif,splitWhif,storySplit,tagOf,effectiveScope,scopeTurns,scopeMatches,effectiveCycle,projectionPlan,applyProjection,setCycleFrom,setTeaFrom});
 });
