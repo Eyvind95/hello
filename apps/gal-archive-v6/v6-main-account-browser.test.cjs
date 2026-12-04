@@ -36,8 +36,8 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
-  a.deepEqual(coreRequests,['?v=643']);a.equal(await page.evaluate(()=>GalArchiveV6AccountLocal.release),'V6.4.3');
-  a.match(await page.title(),/V6\.4\.3/);a.match(await page.locator('h1').innerText(),/V6\.4\.3/);
+  a.deepEqual(coreRequests,['?v=644']);a.equal(await page.evaluate(()=>GalArchiveV6AccountLocal.release),'V6.4.4');
+  a.match(await page.title(),/V6\.4\.4/);a.match(await page.locator('h1').innerText(),/V6\.4\.4/);
   a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
   a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/離線館藏尚未開放/);
   // Actual click navigation, not just visible anchors. Auth must persist across galleries.
@@ -47,7 +47,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
    a.equal(await page.locator('.gallery-nav a').count(),dest.endsWith('live-central.html')?5:4);if(dest.endsWith('live-central.html'))a.equal(await page.locator('#liveBack').isVisible(),true);
-   a.equal(await page.locator('.gallery-version').innerText(),'V6.4.3');
+   a.equal(await page.locator('.gallery-version').innerText(),'V6.4.4');
    a.equal(await page.locator('body').evaluate(e=>getComputedStyle(e).getPropertyValue('--bg').trim()),'#0b1020');
    const originalViewport=page.viewportSize();
    await page.setViewportSize({width:390,height:844});
@@ -520,11 +520,11 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
    const h=archiveScopedLease,c=GalArchiveV6LiveCentral,b=GalArchiveV6,p=await c.read(h),g=p.ordered.find(e=>e.data.predecessorId==='live-person'),generationId=g.data.generationId,old=p.chain.turns.get(generationId).at(-1),cycleId=crypto.randomUUID(),turnId=crypto.randomUUID(),shared={version:1,canonical:false,importable:false,provenance:'assistant-self-recorded',predecessorId:'live-person',generationId},sequence=old.data.sequence+1,worldKey=current().world;
    const bytes=new TextEncoder().encode(JSON.stringify({...shared,format:'gal-predecessor-live-turn',turnId,generationSha256:g.hash,sequence,previousSha256:old.hash,previousReplyObservation:null,savedAt:'2026-01-01T00:03:00Z',replyState:'prepared-not-delivery-verified',request:{turnId,previousSha256:old.hash,playerText:'New fixture cycle',assistantText:'fixture opening',attachments:[],classification:{category:'pilotMessages',story:false,cycleId}}}));
    const declaration={...shared,format:'gal-predecessor-live-cycle-declaration',generationSha256:g.hash,turnId,turnSha256:await b.digest(bytes),sequence,action:'create',cycleId,worldKey,cycleNumber:999,hero:'New fixture hero',partner:''};
-   const incoming=await c.parseFiles([new File([bytes],'turn.json'),new File([JSON.stringify(declaration)],'cycle-declaration.json')]),plan=await c.plan(h,incoming),before=await h.execute('cycles',[{store:'cycles',type:'get',key:cycleId}]);if(before[0])throw Error('preview unexpectedly wrote cycle');
+   const incoming=await c.parseFiles([new File([bytes],'turn.json'),new File([JSON.stringify(declaration)],'cycle-declaration.json'),new File([JSON.stringify({...declaration,action:'personality',hero:'',rangeUtf16:[0,'New fixture cycle'.length],previousPersonality:''})],'personality-declaration.json')]),plan=await c.plan(h,incoming),before=await h.execute('cycles',[{store:'cycles',type:'get',key:cycleId}]);if(before[0])throw Error('preview unexpectedly wrote cycle');
    const expected=c.projectionPlan(plan,{cycleIds:[cycleId]});const result=await c.commit(h,plan);await c.applyProjection(h,expected);
    const [created]=await h.execute('cycles',[{store:'cycles',type:'get',key:cycleId}]),saved=await c.read(h);await refresh();return {result,created,oldCycle:c.effectiveCycle(saved.routes.get(generationId),sequence-1),newCycle:c.effectiveCycle(saved.routes.get(generationId),sequence),cycleId}
   });
-  a.equal(cycleDecl.result.cyclesCreated,1);a.equal(cycleDecl.created.title,'第999輪迴');a.deepEqual(cycleDecl.created.managerNames,['Fixture predecessor']);a.deepEqual(cycleDecl.created.messages,[]);a.equal(cycleDecl.created.pilotMessages.length,2);a.equal(cycleDecl.oldCycle,afterAttach.id);a.equal(cycleDecl.newCycle,cycleDecl.cycleId);a.deepEqual(await page.evaluate(id=>records.find(r=>r.id===id),afterAttach.id),afterAttach);
+  a.equal(cycleDecl.result.cyclesCreated,1);a.equal(cycleDecl.created.title,'第999輪迴');a.equal(cycleDecl.created.personality,'New fixture cycle');a.deepEqual(cycleDecl.created.managerNames,['Fixture predecessor']);a.deepEqual(cycleDecl.created.messages,[]);a.equal(cycleDecl.created.pilotMessages.length,2);a.equal(cycleDecl.oldCycle,afterAttach.id);a.equal(cycleDecl.newCycle,cycleDecl.cycleId);a.deepEqual(await page.evaluate(id=>records.find(r=>r.id===id),afterAttach.id),afterAttach);
   await page.locator('button[data-cycle="'+cycleDecl.cycleId+'"]').click();await page.getByText('主角：New fixture hero ／ 負責副駕駛：Fixture predecessor',{exact:true}).waitFor();
   const afterMigrationNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-B'));await afterMigrationNav;
   await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));

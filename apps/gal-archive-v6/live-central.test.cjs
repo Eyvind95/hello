@@ -308,7 +308,7 @@ test('personality declaration uses exact player slice, preserves old turns and f
  function tag(x){x.data.request.classification={category:'pilotMessages',story:false,cycleId:id};x.bytes=buf(x.data);x.hash=hash(x.bytes);return x}
  const t1=tag(turn(g,1,null,'Open a new cycle','opening')),t2=tag(turn(g,2,t1,'Set official card:\n種族：狼\n屬性：水  \n技能：冰錐','reply'));
  const d={...self,format:'gal-predecessor-live-cycle-declaration',predecessorId:g.predecessorId,generationId:g.generationId,generationSha256:g.hash,sequence:1,turnId:t1.data.turnId,turnSha256:t1.hash,action:'create',cycleId:id,worldKey:'adventure',cycleNumber:7,hero:'Fixture',partner:''};
- const card=t2.data.request.playerText.slice(19);const start=t2.data.request.playerText.indexOf('種族：');
+ const start=t2.data.request.playerText.indexOf('種族：');
  const update={...d,action:'personality',hero:'',sequence:2,turnId:t2.data.turnId,turnSha256:t2.hash,rangeUtf16:[start,t2.data.request.playerText.length],previousPersonality:''};
  const incoming=await parse(g,t1,t2,buf(d),buf(update)),plan=await core.plan(lease,incoming);
  a.equal(cycles.has(id),false);a.equal(plan.declarations.pending[1].personality,t2.data.request.playerText.slice(start));await core.commit(lease,plan);
