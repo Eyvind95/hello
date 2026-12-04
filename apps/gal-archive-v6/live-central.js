@@ -108,13 +108,23 @@ function cycleOrdinal(r){
 function managerNames(r){return [...new Set((r.managerNames?.length?r.managerNames:[r.manager||'']).flatMap(x=>String(x).split(/[、，,;；\r\n]+/)).map(x=>x.trim()).filter(Boolean))]}
 function declarationPlan({chain,c,cycles,worlds,routes,stored,existing,unresolved}){
  const map=new Map(cycles.map(x=>[x.id,x])),original=new Map(map),known=new Set(['sentinel','adventure','road',...worlds.map(w=>w.id),...cycles.map(x=>x.world)]),seen=new Set(existing.map(e=>e.hash)),changes=new Map(),pending=[],routeUpdates=new Set();
- const declarations=(chain.cycleDeclarations||[]).filter(e=>!seen.has(e.hash)).sort((a,b)=>(a.data.action==='create'?0:1)-(b.data.action==='create'?0:1)||a.data.sequence-b.data.sequence||a.hash.localeCompare(b.hash));
+ const priority=d=>d.action==='create'?0:d.action==='join'?1:2;
+ const declarations=(chain.cycleDeclarations||[]).filter(e=>!seen.has(e.hash)).sort((a,b)=>priority(a.data)-priority(b.data)||a.data.sequence-b.data.sequence||a.hash.localeCompare(b.hash));
  for(const e of declarations){const d=e.data,r=routes.get(d.generationId),person=c.manifest.people.find(x=>x.id===r?.personId);pending.push({hash:e.hash,data:d,personName:person?.name||null});
   if(unresolved.some(x=>x.generationId===d.generationId))continue;
   check(person&&!isHeart(person.id)&&['original','supplement'].includes(effectiveScope(r,d.sequence)),'退休茶話會／聊心裡不得登記輪迴');
   check(known.has(d.worldKey),'輪迴登記世界觀不存在');
   const anchor=chain.turns.get(d.generationId)[d.sequence-1],tag=chain.effective.get(anchor.hash)?.classification||anchor.data.request.classification;check(tag?.cycleId===d.cycleId&&!['archive-only','unclassified'].includes(tag.category),'輪迴登記的有效分類已變更，請重新核對');
   let cycle=map.get(d.cycleId);const proof={action:d.action,generationId:d.generationId,turnSha256:d.turnSha256,personId:person.id,worldKey:d.worldKey,cycleNumber:d.cycleNumber};
+  if(d.action==='personality'){
+   check(cycle&&cycle.world===d.worldKey&&cycleOrdinal(cycle)===d.cycleNumber&&managerNames(cycle).includes(person.name)&&effectiveCycle(r,d.sequence)===d.cycleId&&tag.category==='pilotMessages'&&tag.story===false,'人格登記只允許本輪已核定副駕駛及明確玩家設定回合');
+   const value=anchor.data.request.playerText.slice(...d.rangeUtf16),current=cycle.personality??'';Object.assign(proof,{rangeUtf16:d.rangeUtf16,previousPersonality:d.previousPersonality,personality:value});
+   const done=cycle.liveCycleDeclarations?.[e.hash];pending.at(-1).personality=value;pending.at(-1).previousPersonality=d.previousPersonality;
+   if(done){check(eq(done,proof),'人格登記回讀衝突');continue}
+   check(typeof current==='string'&&(current===d.previousPersonality||current===value),'人格欄已有不同內容，請核對舊值，不自動覆寫');
+   cycle={...cycle,personality:value,updatedAt:new Date(Math.max(Date.parse(anchor.data.savedAt),(Date.parse(cycle.updatedAt)||0)+1)).toISOString(),liveCycleDeclarations:{...(cycle.liveCycleDeclarations||{}),[e.hash]:proof}};
+   map.set(cycle.id,cycle);changes.set(cycle.id,{id:cycle.id,before:original.get(cycle.id)||null,after:cycle});continue
+  }
   const already=cycle?.liveCycleDeclarations?.[e.hash];
   if(already){check(eq(already,proof)&&cycle.world===d.worldKey&&cycleOrdinal(cycle)===d.cycleNumber&&managerNames(cycle).includes(person.name),'輪迴登記回讀衝突')}
   else if(d.action==='create'){

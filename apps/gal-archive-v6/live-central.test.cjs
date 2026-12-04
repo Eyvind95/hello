@@ -302,3 +302,23 @@ test('multiple new cycles and the old cycle can be projected in one batch, indep
  await core.commit(lease,plan);const reversed=[...cycles].reverse();cycles.clear();for(const x of reversed)cycles.set(...x);
  await core.applyProjection(lease,expected);for(let i=0;i<ids.length;i++){a.equal(cycles.get(ids[i]).pilotMessages.length,2);a.equal(cycles.get(ids[i]).pilotMessages[0].text,'New fixture '+i);a.deepEqual(cycles.get(ids[i]).messages,[])}a.deepEqual(cycles.get('cy').messages,[{id:'native',text:'原生正史不動'}]);
 });
+
+test('personality declaration uses exact player slice, preserves old turns and fields, and rejects conflicts',async()=>{
+ const {lease,cycles}=fixtureLease(),g=gen('p1','original-p1'),id=uuid();
+ function tag(x){x.data.request.classification={category:'pilotMessages',story:false,cycleId:id};x.bytes=buf(x.data);x.hash=hash(x.bytes);return x}
+ const t1=tag(turn(g,1,null,'Open a new cycle','opening')),t2=tag(turn(g,2,t1,'Set official card:\n種族：狼\n屬性：水  \n技能：冰錐','reply'));
+ const d={...self,format:'gal-predecessor-live-cycle-declaration',predecessorId:g.predecessorId,generationId:g.generationId,generationSha256:g.hash,sequence:1,turnId:t1.data.turnId,turnSha256:t1.hash,action:'create',cycleId:id,worldKey:'adventure',cycleNumber:7,hero:'Fixture',partner:''};
+ const card=t2.data.request.playerText.slice(19);const start=t2.data.request.playerText.indexOf('種族：');
+ const update={...d,action:'personality',hero:'',sequence:2,turnId:t2.data.turnId,turnSha256:t2.hash,rangeUtf16:[start,t2.data.request.playerText.length],previousPersonality:''};
+ const incoming=await parse(g,t1,t2,buf(d),buf(update)),plan=await core.plan(lease,incoming);
+ a.equal(cycles.has(id),false);a.equal(plan.declarations.pending[1].personality,t2.data.request.playerText.slice(start));await core.commit(lease,plan);
+ a.equal(cycles.get(id).personality,t2.data.request.playerText.slice(start));a.deepEqual(cycles.get(id).messages,[]);a.deepEqual(cycles.get(id).managerNames,['First']);a.equal((await core.read(lease)).chain.turns.get(g.generationId)[1].hash,t2.hash);
+ const before=structuredClone(cycles.get(id));await core.commit(lease,await core.plan(lease,incoming));a.deepEqual(cycles.get(id),before);
+ const t3=tag(turn(g,3,t2,'Revised card:\n屬性：冰','reply')),upd={...update,sequence:3,turnId:t3.data.turnId,turnSha256:t3.hash,rangeUtf16:[t3.data.request.playerText.indexOf('屬性'),t3.data.request.playerText.length]};
+ await a.rejects(async()=>core.plan(lease,await parse(t3,buf(upd))),/人格欄已有不同內容/);
+ const good={...upd,previousPersonality:before.personality};await core.commit(lease,await core.plan(lease,await parse(t3,buf(good))));a.equal(cycles.get(id).personality,'屬性：冰');a.equal(cycles.get(id).liveCycleDeclarations[hash(buf(good))].previousPersonality,before.personality);
+ const t4=tag(turn(g,4,t3,'wrong bounds','reply')),bad={...good,sequence:4,turnId:t4.data.turnId,turnSha256:t4.hash,rangeUtf16:[0,99999]};
+ await a.rejects(async()=>core.plan(lease,await parse(t4,buf(bad))),/人格登記/);
+ const foreign=gen('p2','original-p2'),ft=tag(turn(foreign,1,null,'unrelated card','reply')),fd={...good,predecessorId:foreign.predecessorId,generationId:foreign.generationId,generationSha256:foreign.hash,sequence:1,turnId:ft.data.turnId,turnSha256:ft.hash,rangeUtf16:[0,ft.data.request.playerText.length],previousPersonality:'屬性：冰'};
+ await a.rejects(async()=>core.plan(lease,await parse(foreign,ft,buf(fd)),{generations:{[foreign.generationId]:{cycleId:id}}}),/人格登記/);
+});
