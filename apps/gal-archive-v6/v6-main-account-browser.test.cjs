@@ -36,8 +36,8 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   await page.waitForFunction(()=>document.querySelector('#archiveAccountStatus')?.textContent.includes('未登入時'));
   a.equal(await page.locator('.app').isVisible(),false);a.deepEqual(await page.evaluate(()=>__opens),[]);
   await page.evaluate(()=>__emit('owner-A'));await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready');
-  a.deepEqual(coreRequests,['?v=641']);a.equal(await page.evaluate(()=>GalArchiveV6AccountLocal.release),'V6.4.1');
-  a.match(await page.title(),/V6\.4\.1/);a.match(await page.locator('h1').innerText(),/V6\.4\.1/);
+  a.deepEqual(coreRequests,['?v=642']);a.equal(await page.evaluate(()=>GalArchiveV6AccountLocal.release),'V6.4.2');
+  a.match(await page.title(),/V6\.4\.2/);a.match(await page.locator('h1').innerText(),/V6\.4\.2/);
   a.equal(await page.locator('nav[aria-label="三大館區"] a').count(),3);for(const link of await page.locator('nav[aria-label="三大館區"] a').all())a.equal(await link.isVisible(),true);
   a.equal(await page.locator('a[href="./predecessor-chats.html"]').isVisible(),true);a.match(await page.locator('#archiveAccountStatus').textContent(),/離線館藏尚未開放/);
   // Actual click navigation, not just visible anchors. Auth must persist across galleries.
@@ -47,7 +47,7 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
    if(!dest.endsWith('acknowledgements.html')){await page.waitForFunction(()=>document.querySelector('#galleryAuthStatus')?.textContent.includes('已登入'));a.equal(await page.locator('main').isVisible(),true)}
    else a.match(await page.locator('h1').innerText(),/特別感謝/);
    a.equal(await page.locator('.gallery-nav a').count(),dest.endsWith('live-central.html')?5:4);if(dest.endsWith('live-central.html'))a.equal(await page.locator('#liveBack').isVisible(),true);
-   a.equal(await page.locator('.gallery-version').innerText(),'V6.4.1');
+   a.equal(await page.locator('.gallery-version').innerText(),'V6.4.2');
    a.equal(await page.locator('body').evaluate(e=>getComputedStyle(e).getPropertyValue('--bg').trim()),'#0b1020');
    const originalViewport=page.viewportSize();
    await page.setViewportSize({width:390,height:844});
@@ -501,6 +501,20 @@ test('actual main HTML: auth-first scoped text editing, fresh account empty, leg
   },evidenceText);
   await page.locator('button[data-tab="chat"]').click();await page.locator('#cycleLiveEvidence > summary').click();await page.locator('#cycleLiveEvidence details > summary').click();a.equal(await page.locator('#cycleLiveEvidence pre').textContent(),evidenceText);a.match(await page.locator('#cycleLiveEvidence').textContent(),/非原生正史/);a.deepEqual(await page.evaluate(()=>current()),nativeAfter.record);
   await page.locator('button[data-tab="pilotChat"]').click();await page.locator('#cycleLiveEvidence > summary').click();await page.locator('#cycleLiveEvidence details > summary').click();await page.waitForFunction(()=>document.querySelector('#cycleLiveEvidence')?.textContent.includes('LIVE_PILOT_REPLY'));a.match(await page.locator('#cycleLiveEvidence').textContent(),/LIVE_PILOT_REPLY/);a.deepEqual(await page.evaluate(()=>current()),nativeAfter.record);
+  // Seven non-canonical sections read original attachments without copying
+  // blobs into the cycle or attaching GPT images to WHIF canonical text.
+  const originalDoc='ATTACHMENT_ORIGINAL_BYTES',png64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jM6kAAAAASUVORK5CYII=';
+  await page.evaluate(async ({originalDoc,png64})=>{
+   const h=archiveScopedLease,c=GalArchiveV6LiveCentral,b=GalArchiveV6,p=await c.read(h),g=p.ordered.find(e=>e.data.predecessorId==='live-person'),generationId=g.data.generationId,first=p.chain.turns.get(generationId)[0],shared={version:1,canonical:false,importable:false,provenance:'assistant-self-recorded',predecessorId:'live-person',generationId},doc=new TextEncoder().encode(originalDoc),png=Uint8Array.from(atob(png64),c=>c.charCodeAt(0)),docHash=await b.digest(doc),pngHash=await b.digest(png),sections=['pilotMessages','quizLogs','gptEvaluations','casinoLogs','realChatLogs','rejectedEvents','easterEggs'],files=[new File([doc],docHash+'.attachment'),new File([png],'fixture.png')],hashes=[];let previous=first.hash;
+   for(let i=0;i<sections.length;i++){const turnId=crypto.randomUUID(),bytes=new TextEncoder().encode(JSON.stringify({...shared,format:'gal-predecessor-live-turn',turnId,generationSha256:g.hash,sequence:i+2,previousSha256:previous,previousReplyObservation:null,savedAt:'2026-01-01T00:02:00Z',replyState:'prepared-not-delivery-verified',request:{turnId,previousSha256:previous,playerText:'ATTACH_USER_'+i,assistantText:'ATTACH_REPLY_'+i,attachments:[{role:'user',ordinal:0,status:'saved',sha256:pngHash,bytes:png.length,mimeType:'image/png'},{role:'assistant',ordinal:0,status:'saved',sha256:docHash,bytes:doc.length,mimeType:'text/plain',fileName:'original.txt'}]}}));previous=await b.digest(bytes);hashes.push(previous);files.push(new File([bytes],'turn-'+i+'.json'))}
+   const incoming=await c.parseFiles(files);await c.commit(h,await c.plan(h,incoming));for(let i=0;i<sections.length;i++)await c.applyProjection(h,c.projectionPlan(await c.read(h),{cycleIds:[current().id],manual:{hash:hashes[i],section:sections[i]}}));await refresh()
+  },{originalDoc,png64});
+  const afterAttach=await page.evaluate(()=>current());a.deepEqual(afterAttach.messages,nativeAfter.record.messages);a.deepEqual(afterAttach.events,nativeAfter.record.events);
+  for(const [tab,scope] of [['pilotChat','#pilotChatList'],['quiz','#logChat'],['gptReview','#summaryChat'],['casinoLogs','#tabBody'],['pilotChat','#cycleRealChat'],['events','#eventRejectedArchive'],['easterEggs','#tabBody']]){
+   await page.locator('button[data-tab="'+tab+'"]').click();if(scope==='#cycleRealChat')await page.locator('#cycleRealChat > summary').click();
+   const user=page.locator(scope+' [data-live-attachment-role="user"]').first(),assistant=page.locator(scope+' [data-live-attachment-role="assistant"]').first();await user.locator('summary').click();await user.locator('img').waitFor();await assistant.locator('summary').click();const button=assistant.getByRole('button',{name:'下載原始文件'});await button.waitFor();const pending=page.waitForEvent('download');await button.click();const downloaded=await pending;a.equal(downloaded.suggestedFilename(),'original.txt');a.equal(fs.readFileSync(await downloaded.path(),'utf8'),originalDoc);
+  }
+  await page.locator('button[data-tab="chat"]').click();a.equal(await page.locator('[data-live-attachment-group]').count(),0);a.deepEqual(await page.evaluate(()=>current()),afterAttach);
   const afterMigrationNav=page.waitForEvent('framenavigated',f=>f===page.mainFrame());await page.evaluate(()=>__emit('owner-B'));await afterMigrationNav;
   await page.waitForFunction(()=>document.documentElement.dataset.archiveAccount==='ready'&&document.querySelector('#archiveAccountStatus')?.textContent.includes('owner-B'));
   a.equal(await page.locator('button[data-cycle]').count(),0);a.doesNotMatch(await page.locator('body').innerText(),/MIGRATED_NEW_EDIT|LEGACY_DO_NOT_READ/);

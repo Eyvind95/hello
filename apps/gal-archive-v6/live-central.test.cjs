@@ -256,3 +256,17 @@ test('attachment recovery links exact pending slot without rewriting the origina
  const fresh=fixtureLease(),combined=await core.parseFiles([file(buf(data),'recovery.json'),file(doc,hash(doc)+'.attachment'),file(t1.bytes,'turn.json'),file(t2.bytes,'turn2.json'),file(g.bytes,'generation.json')]);const skipped=await core.plan(fresh.lease,combined,{skipGenerationIds:[g.generationId]});a.equal(skipped.skippedDocuments,1);a.equal(skipped.fileRows.size,0);
  const row=rows.get('live-file:'+hash(doc));rows.set(row.hash,{...row,blob:new Blob([Buffer.alloc(doc.length)])});await a.rejects(live.readFiles(lease,view),/回讀不符/);
 });
+
+test('classified attachment views use original effective references and never project to native story or retired routes',async()=>{
+ const {lease,cycles}=fixtureLease(),g=gen('p1','original-p1'),doc=Buffer.from('private source document'),ref={role:'assistant',ordinal:0,status:'saved',sha256:hash(doc),bytes:doc.length,mimeType:'text/plain',fileName:'fixture.txt'},sections=['pilotMessages','quizLogs','gptEvaluations','casinoLogs','realChatLogs','rejectedEvents','easterEggs'],turns=[];
+ for(let i=0;i<sections.length;i++)turns.push(turn(g,i+1,turns.at(-1), 'source '+i,'reply '+i,[{role:'user',ordinal:0,status:'pending',reason:'missing'},ref]));
+ const incoming=await core.parseFiles([file(g.bytes,'gen.json'),...turns.map(t=>file(t.bytes,'turn.json')),file(doc,hash(doc)+'.attachment')]);await core.commit(lease,await core.plan(lease,incoming,{generations:{[g.generationId]:{cycleId:'cy'}}}));
+ for(let i=0;i<sections.length;i++)await core.applyProjection(lease,core.projectionPlan(await core.read(lease),{cycleIds:['cy'],manual:{hash:turns[i].hash,section:sections[i]}}));
+ const cycle=cycles.get('cy'),entries=await core.cycleEvidence(lease,'cy');
+ for(let i=0;i<sections.length;i++){const groups=core.sectionAttachmentGroups(cycle,entries,sections[i]);a.equal(groups.length,2);a.ok(groups.every(x=>x.hash===turns[i].hash));a.equal(groups[0].attachments[0].status,'pending');a.deepEqual(groups[1].attachments,[ref]);a.equal(groups[1].rowId,sections[i]==='easterEggs'?null:cycle[sections[i]].find(r=>r.role==='ai').id)}
+ a.deepEqual(core.sectionAttachmentGroups(cycle,entries,'messages'),[]);a.deepEqual(core.sectionAttachmentGroups(cycle,entries,'events'),[]);a.deepEqual(core.sectionAttachmentGroups({...cycle,id:'other'},entries,'pilotMessages'),[]);
+ a.deepEqual(core.sectionAttachmentGroups(cycle,entries.map(e=>({...e,route:{...e.route,teaFrom:1}})),'pilotMessages'),[]);
+ const recovered={...entries[0].effectiveAttachments[1],role:'user',recoverySha256:'f'.repeat(64)},updated=[{...entries[0],effectiveAttachments:[recovered,ref]},...entries.slice(1)];a.deepEqual(core.sectionAttachmentGroups(cycle,updated,'pilotMessages')[0].attachments,[recovered]);
+ const altered=structuredClone(cycle);altered.pilotMessages[0].sourceLiveField='assistantText';a.equal(core.sectionAttachmentGroups(altered,entries,'pilotMessages')[0].rowId,null);a.deepEqual(core.sectionAttachmentGroups({...cycle,pilotMessages:[]},entries,'pilotMessages'),[]);
+ a.equal((await live.readFiles(lease,[{kind:'turn',effectiveAttachments:[ref]}])).get(ref.sha256).size,doc.length);a.deepEqual(cycle.messages,[{id:'native',text:'原生正史不動'}]);
+});
