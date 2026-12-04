@@ -128,6 +128,14 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    try{return await work(handle)}finally{active=false}
   })
  }
+ async function withLiveIntake(token,work){
+  const {uid}=normalGuard(token);check(globalThis.navigator?.locks?.request&&typeof work==='function','瀏覽器不支援輪迴登記專用鎖');
+  return navigator.locks.request(lockName(uid),{mode:'exclusive'},async()=>{
+   normalGuard(token);let active=true;const guard=()=>{check(active,'輪迴登記工作階段已結束');normalGuard(token);return true};
+   const handle=Object.freeze({uid,guard,execute:(zone,ops)=>{guard();check(['cycles','predecessor-raw'].includes(zone)&&Array.isArray(ops)&&ops.every(o=>['all','get','keys'].includes(o.type)),'登記讀取範圍不符');return executeUnlocked(token,zone,ops)},atomicUpdate:(zone,reads,planner)=>{guard();check(['cycles','predecessor-raw'].includes(zone),'登記寫入範圍不符');return atomicUpdateUnlocked(token,zone,reads,rows=>{const p=planner(rows);check(p.writes.every(w=>zone==='cycles'?['add','put'].includes(w.type)&&w.store==='cycles'&&w.value.liveCycleDeclarations:w.store==='raw'&&(w.type==='put'?w.value.liveRoute===true:w.type==='add'&&(w.value.liveRoute===true||w.value.liveRecord===true||w.value.liveFile===true||w.value.liveImage===true||w.value.localPerson===true))),'輪迴登記寫入範圍不符');return p})}});
+   try{return await work(handle)}finally{active=false}
+  })
+ }
  async function withMigration(token,work){
   const {uid}=assert(token);check(migrationAccess===true&&globalThis.navigator?.locks?.request&&globalThis.localStorage&&typeof work==='function','瀏覽器不支援遷移專用鎖或持久狀態');
   return navigator.locks.request(lockName(uid),{mode:'exclusive'},async()=>{
@@ -145,7 +153,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
  // callback is synchronous; do not pass an async callback.
  function render(token,callback){normalGuard(token);check(typeof callback==='function','缺少畫面更新函式');return callback()}
  function dispose(){if(!disposed){disposed=true;globalThis.removeEventListener?.('storage',migrationStorageEvent);revoke()}}
- return Object.freeze({select,execute,atomicUpdate,withBackup,withCloudRow,withLiveProjection,withMigration,render,assertActive:token=>{normalGuard(token);return true},dispose});
+ return Object.freeze({select,execute,atomicUpdate,withBackup,withCloudRow,withLiveProjection,withLiveIntake,withMigration,render,assertActive:token=>{normalGuard(token);return true},dispose});
 }
 
  // The auth observer calls observe only after its initial identity result.
@@ -164,6 +172,7 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
     withBackup:work=>storage.withBackup(token,work),
     withCloudRow:work=>storage.withCloudRow(token,work),
     withLiveProjection:work=>storage.withLiveProjection(token,work),
+    withLiveIntake:work=>storage.withLiveIntake(token,work),
     render:callback=>storage.render(token,callback)});
   }
   function capture(){check(!disposed&&active?.ready,'帳號尚未完成載入');active.handle.guard();return active.handle}
@@ -1069,5 +1078,5 @@ function create({idb,currentUid,onClear,migrationAccess=false}){
    return {format:'gal-archive-v6-migration-receipt',version:1,manifestSha256,sourceRows,targetRows,alreadyPresent,added,tables,derivedCatalogRows:targetRows-sourceRows,liveSourceMatched:true,backupVerified:true,destinationReadbackVerified:true,complete:true,ownershipProven:false,pointInTimeProven:false,legacyDeleted:false,cloudChanged:false}
   })
  }
-return Object.freeze({release:'V6.4.2',schemas,name,create,createLifecycle,encodeCloudRow,decodeCloudRow,canonical,handovers,inventoryLegacy,probeLegacyCapacity,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
+return Object.freeze({release:'V6.4.3',schemas,name,create,createLifecycle,encodeCloudRow,decodeCloudRow,canonical,handovers,inventoryLegacy,probeLegacyCapacity,preserveLegacy,verifyLegacyPack,decodeLegacyPack,preserveLegacyPage,auditLegacyPages,auditLegacyCollection,saveLegacyCollection,readLegacyCollection,verifySavedLegacyCollection,migrateLegacyCollection,exportScopedBundle,inspectScopedBundle,restoreScopedBundle});
 });

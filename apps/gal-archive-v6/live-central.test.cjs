@@ -8,8 +8,8 @@ const manifest={format:people.FORMAT,version:1,...flags,people:[{id:'p1',name:'F
 people.validate(manifest,heart);
 function fixtureLease(){
  const rows=new Map([['personal-catalog-v1',{hash:'personal-catalog-v1',personalCatalog:true,manifest:structuredClone(manifest),heart:structuredClone(heart)}]]),cycles=new Map([['cy',{id:'cy',world:'sentinel',title:'Fixture cycle',messages:[{id:'native',text:'原生正史不動'}],pilotMessages:[]}]]);let active=true;
- const clone=x=>structuredClone(x),read=(map,o)=>o.type==='all'?[...map.values()].map(clone):o.type==='keys'?[...map.keys()]:clone(map.get(o.key));
- const lease={guard(){if(!active)throw Error('帳號工作階段已變更');return true},async execute(zone,ops){lease.guard();return ops.map(o=>read(zone==='cycles'?cycles:rows,o))},async atomicUpdate(zone,reads,planner){lease.guard();a.ok(['predecessor-raw','cycles'].includes(zone));const map=zone==='cycles'?cycles:rows,p=planner(reads.map(o=>read(map,o))),copy=new Map(map);for(const w of p.writes){a.equal(w.store,zone==='cycles'?'cycles':'raw');a.ok(['add','put'].includes(w.type));const key=zone==='cycles'?w.value.id:w.value.hash;if(w.type==='add'&&copy.has(key))throw Error('duplicate key');copy.set(key,clone(w.value))}map.clear();for(const [k,v] of copy)map.set(k,v);return {result:p.result}},async withLiveProjection(work){return work(lease)}};
+ const worlds=new Map();const clone=x=>structuredClone(x),read=(map,o)=>o.type==='all'?[...map.values()].map(clone):o.type==='keys'?[...map.keys()]:clone(map.get(o.key));
+ const lease={guard(){if(!active)throw Error('帳號工作階段已變更');return true},async execute(zone,ops){lease.guard();return ops.map(o=>read(zone==='cycles'?(o.store==='worlds'?worlds:cycles):rows,o))},async atomicUpdate(zone,reads,planner){lease.guard();a.ok(['predecessor-raw','cycles'].includes(zone));const map=zone==='cycles'?cycles:rows,p=planner(reads.map(o=>read(o.store==='worlds'?worlds:map,o))),copy=new Map(map);for(const w of p.writes){a.equal(w.store,zone==='cycles'?'cycles':'raw');a.ok(['add','put'].includes(w.type));const key=zone==='cycles'?w.value.id:w.value.hash;if(w.type==='add'&&copy.has(key))throw Error('duplicate key');copy.set(key,clone(w.value))}map.clear();for(const [k,v] of copy)map.set(k,v);return {result:p.result}},async withLiveProjection(work){return work(lease)},async withLiveIntake(work){return work(lease)}};
  return {lease,rows,cycles,revoke:()=>active=false}
 }
 function gen(predecessorId,reportedChatId=null,parent=null){const generationId=uuid(),data={...self,format:'gal-predecessor-live-generation',predecessorId,generationId,reportedChatId,parentGenerationId:parent?.generationId||null,parentTurnSha256:parent?.turnHash||null,createdAt:'2026-01-01T00:00:00Z'},bytes=buf(data);return {generationId,predecessorId,bytes,hash:hash(bytes)}}
@@ -269,4 +269,36 @@ test('classified attachment views use original effective references and never pr
  const recovered={...entries[0].effectiveAttachments[1],role:'user',recoverySha256:'f'.repeat(64)},updated=[{...entries[0],effectiveAttachments:[recovered,ref]},...entries.slice(1)];a.deepEqual(core.sectionAttachmentGroups(cycle,updated,'pilotMessages')[0].attachments,[recovered]);
  const altered=structuredClone(cycle);altered.pilotMessages[0].sourceLiveField='assistantText';a.equal(core.sectionAttachmentGroups(altered,entries,'pilotMessages')[0].rowId,null);a.deepEqual(core.sectionAttachmentGroups({...cycle,pilotMessages:[]},entries,'pilotMessages'),[]);
  a.equal((await live.readFiles(lease,[{kind:'turn',effectiveAttachments:[ref]}])).get(ref.sha256).size,doc.length);a.deepEqual(cycle.messages,[{id:'native',text:'原生正史不動'}]);
+});
+
+test('new live cycle declaration creates only an empty cycle, binds exact opening turn, registers manager, and is idempotent',async()=>{
+ const {lease,cycles,rows}=fixtureLease(),g=gen('p1','original-p1'),id=uuid(),old=turn(g,1),start=turn(g,2,old,'explicitly open a new cycle','opening reply');
+ start.data.request.classification={category:'pilotMessages',story:false,cycleId:id};start.bytes=buf(start.data);start.hash=hash(start.bytes);
+ const d={...self,format:'gal-predecessor-live-cycle-declaration',predecessorId:g.predecessorId,generationId:g.generationId,generationSha256:g.hash,turnId:start.data.turnId,turnSha256:start.hash,sequence:2,action:'create',cycleId:id,worldKey:'sentinel',cycleNumber:18,hero:'Fixture hero',partner:''};
+ await core.commit(lease,await core.plan(lease,await parse(g,old),{generations:{[g.generationId]:{cycleId:'cy'}}}));
+ const before=structuredClone(cycles.get('cy')),incoming=await parse(start,buf(d)),p=await core.plan(lease,incoming);a.equal(p.declarations.pending.length,1);a.equal(cycles.has(id),false);a.equal(core.effectiveCycle(p.routes.get(g.generationId),1),'cy');a.equal(core.effectiveCycle(p.routes.get(g.generationId),2),id);
+ const result=await core.commit(lease,p);a.equal(result.cyclesCreated,1);a.equal(result.cycleDeclarations,1);a.deepEqual(cycles.get('cy'),before);a.equal(cycles.get(id).title,'第18輪迴');a.deepEqual(cycles.get(id).managerNames,['First']);a.deepEqual(cycles.get(id).messages,[]);a.equal((await core.read(lease)).chain.turns.get(g.generationId)[1].hash,start.hash);
+ const replay=await core.plan(lease,incoming);a.equal(replay.declarations.pending.length,0);a.deepEqual(await core.commit(lease,replay),{added:0,images:0,routes:0});
+ const j=gen('p2','original-p2'),jt=turn(j,1,null,'explicitly manage existing cycle','reply');jt.data.request.classification={category:'pilotMessages',story:false,cycleId:id};jt.bytes=buf(jt.data);jt.hash=hash(jt.bytes);const jd={...d,action:'join',predecessorId:j.predecessorId,generationId:j.generationId,generationSha256:j.hash,sequence:1,turnId:jt.data.turnId,turnSha256:jt.hash,hero:'',partner:''};
+ await core.commit(lease,await core.plan(lease,await parse(j,jt,buf(jd))));a.deepEqual(cycles.get(id).managerNames,['First','Second']);a.deepEqual(cycles.get(id).messages,[]);
+ for(const change of [{worldKey:'invented-world'},{cycleNumber:0},{turnSha256:'f'.repeat(64)}]){const f=fixtureLease();await a.rejects(async()=>core.plan(f.lease,await parse(g,old,start,buf({...d,...change})),{generations:{[g.generationId]:{cycleId:'cy'}}}),/輪迴登記|世界觀/)}
+ const other=fixtureLease();other.cycles.set('duplicate',{id:'duplicate',world:'sentinel',title:'第十八輪迴'});await a.rejects(core.plan(other.lease,await parse(g,old,start,buf(d))),/編號已存在/);
+ const retired=fixtureLease();await a.rejects(core.plan(retired.lease,await parse(g,old,start,buf(d)),{generations:{[g.generationId]:{teaFrom:1}}}),/退休茶話會/);
+});
+
+test('cycle declaration recovery is retryable across the two stores, and never resurrects an accepted deleted cycle',async()=>{
+ const {lease,cycles,rows}=fixtureLease(),g=gen('p1','original-p1'),id=uuid(),t=turn(g);t.data.request.classification={category:'pilotMessages',story:false,cycleId:id};t.bytes=buf(t.data);t.hash=hash(t.bytes);
+ const d={...self,format:'gal-predecessor-live-cycle-declaration',predecessorId:g.predecessorId,generationId:g.generationId,generationSha256:g.hash,turnId:t.data.turnId,turnSha256:t.hash,sequence:1,action:'create',cycleId:id,worldKey:'adventure',cycleNumber:7,hero:'Fixture hero',partner:''},incoming=await parse(g,t,buf(d)),p=await core.plan(lease,incoming);
+ const update=lease.atomicUpdate;lease.atomicUpdate=async(zone,...args)=>{if(zone==='predecessor-raw')throw Error('simulated storage interruption');return update(zone,...args)};
+ await a.rejects(core.commit(lease,p),/simulated storage interruption/);a.ok(cycles.has(id));a.equal(rows.size,1);
+ lease.atomicUpdate=update;const retry=await core.plan(lease,incoming);a.equal(retry.declarations.changes.length,0);a.equal((await core.commit(lease,retry)).cycleDeclarations,1);a.equal((await core.read(lease)).routes.get(g.generationId).cycleRanges[0].cycleId,id);
+ cycles.delete(id);const replay=await core.plan(lease,incoming);a.equal(replay.declarations.pending.length,0);await core.commit(lease,replay);a.equal(cycles.has(id),false);
+});
+
+test('multiple new cycles and the old cycle can be projected in one batch, independently of record-key order',async()=>{
+ const {lease,cycles}=fixtureLease(),g=gen('p1','original-p1'),old=turn(g,1),ids=[uuid(),uuid()],turns=[old],declarations=[];
+ for(let i=0;i<2;i++){const cycleId=ids[i],x=turn(g,i+2,turns.at(-1),'New fixture '+i,'reply '+i);x.data.request.classification={category:'pilotMessages',story:false,cycleId};x.bytes=buf(x.data);x.hash=hash(x.bytes);turns.push(x);declarations.push(buf({...self,format:'gal-predecessor-live-cycle-declaration',predecessorId:g.predecessorId,generationId:g.generationId,generationSha256:g.hash,turnId:x.data.turnId,turnSha256:x.hash,sequence:i+2,action:'create',cycleId,worldKey:i?'road':'sentinel',cycleNumber:18,hero:'Fixture hero '+i,partner:''}))}
+ const incoming=await parse(g,...turns,...declarations),plan=await core.plan(lease,incoming,{generations:{[g.generationId]:{cycleId:'cy'}}}),expected=core.projectionPlan(plan,{cycleIds:['cy',...ids]});
+ await core.commit(lease,plan);const reversed=[...cycles].reverse();cycles.clear();for(const x of reversed)cycles.set(...x);
+ await core.applyProjection(lease,expected);for(let i=0;i<ids.length;i++){a.equal(cycles.get(ids[i]).pilotMessages.length,2);a.equal(cycles.get(ids[i]).pilotMessages[0].text,'New fixture '+i);a.deepEqual(cycles.get(ids[i]).messages,[])}a.deepEqual(cycles.get('cy').messages,[{id:'native',text:'原生正史不動'}]);
 });
