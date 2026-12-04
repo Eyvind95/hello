@@ -113,9 +113,10 @@ function declarationPlan({chain,c,cycles,worlds,routes,stored,existing,unresolve
   if(unresolved.some(x=>x.generationId===d.generationId))continue;
   check(person&&!isHeart(person.id)&&['original','supplement'].includes(effectiveScope(r,d.sequence)),'退休茶話會／聊心裡不得登記輪迴');
   check(known.has(d.worldKey),'輪迴登記世界觀不存在');
+  const anchor=chain.turns.get(d.generationId)[d.sequence-1],tag=chain.effective.get(anchor.hash)?.classification||anchor.data.request.classification;check(tag?.cycleId===d.cycleId&&!['archive-only','unclassified'].includes(tag.category),'輪迴登記的有效分類已變更，請重新核對');
   let cycle=map.get(d.cycleId);const proof={action:d.action,generationId:d.generationId,turnSha256:d.turnSha256,personId:person.id,worldKey:d.worldKey,cycleNumber:d.cycleNumber};
   const already=cycle?.liveCycleDeclarations?.[e.hash];
-  if(already){check(eq(already,proof)&&cycle.world===d.worldKey&&cycleOrdinal(cycle)===d.cycleNumber,'輪迴登記回讀衝突')}
+  if(already){check(eq(already,proof)&&cycle.world===d.worldKey&&cycleOrdinal(cycle)===d.cycleNumber&&managerNames(cycle).includes(person.name),'輪迴登記回讀衝突')}
   else if(d.action==='create'){
    check(!cycle,'輪迴 UUID 已存在；不得覆寫，請使用已存在輪迴登記');
    check(![...map.values()].some(x=>x.world===d.worldKey&&cycleOrdinal(x)===d.cycleNumber),'同世界觀輪迴編號已存在；不得重建');
@@ -134,7 +135,7 @@ function declarationPlan({chain,c,cycles,worlds,routes,stored,existing,unresolve
   for(const t of chain.turns.get(d.generationId)||[])for(const old of cycles)if(old.liveProjection?.[t.hash])check(effectiveCycle(next,t.data.sequence)===old.id,'輪迴登記會改動已收錄回合；請先人工保全與校正');
   routes.set(d.generationId,next);if(stored.has(d.generationId)&&!eq(stored.get(d.generationId),next))routeUpdates.add(d.generationId)
  }
- return {cycles:[...map.values()],changes:[...changes.values()],pending,routeUpdates}
+ return {cycles:[...map.values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0),changes:[...changes.values()],pending,routeUpdates}
 }
 async function plan(lease,incoming,choices={}){lease.guard();const [rows]=await lease.execute(zone,[rowRead]),[baseCycles,worlds]=await lease.execute('cycles',[cycleRead,{store:'worlds',type:'all'}]);let cycles=baseCycles;lease.guard();let c=catalog(rows);const existing=await savedEntries(rows,()=>lease.guard()),byHash=new Map(existing.map(e=>[e.hash,e]));
  const skip=new Set(choices.skipGenerationIds||[]),excluded=incoming.entries.filter(e=>skip.has(e.data.generationId)),included=incoming.entries.filter(e=>!skip.has(e.data.generationId));
