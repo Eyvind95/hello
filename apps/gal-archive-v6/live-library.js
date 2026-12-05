@@ -15,9 +15,9 @@ async function parse(bytes){check(bytes.byteLength>0,'持續聊天檔案大小�
  }
  if(data.format==='gal-predecessor-live-cycle-declaration'){
   base(data,data.format);const d=data;
-  const keys='action,canonical,cycleId,cycleNumber,format,generationId,generationSha256,hero,importable,partner,predecessorId,provenance,sequence,turnId,turnSha256,version,worldKey'.split(',');if(d.action==='personality')keys.push('rangeUtf16','previousPersonality');
+  const keys='action,canonical,cycleId,cycleNumber,format,generationId,generationSha256,hero,importable,partner,predecessorId,provenance,sequence,turnId,turnSha256,version,worldKey'.split(',');if(d.action==='personality'){keys.push('rangeUtf16');if(Object.hasOwn(d,'previousPersonality'))keys.push('previousPersonality')}
   check(Object.keys(d).sort().join(',')===keys.sort().join(',')&&['create','join','personality'].includes(d.action)&&uuid(d.cycleId)&&sha(d.generationSha256)&&uuid(d.turnId)&&sha(d.turnSha256)&&Number.isSafeInteger(d.sequence)&&d.sequence>=1&&typeof d.worldKey==='string'&&/^[A-Za-z0-9_-]{2,128}$/.test(d.worldKey)&&Number.isSafeInteger(d.cycleNumber)&&d.cycleNumber>=1&&typeof d.hero==='string'&&typeof d.partner==='string'&&(d.action==='create'?!!d.hero.trim():d.hero===''&&d.partner===''),'輪迴登記欄位不符');
-  if(d.action==='personality')check(Array.isArray(d.rangeUtf16)&&d.rangeUtf16.length===2&&d.rangeUtf16.every(Number.isSafeInteger)&&d.rangeUtf16[0]>=0&&d.rangeUtf16[1]>d.rangeUtf16[0]&&typeof d.previousPersonality==='string','人格登記範圍或舊值不符');
+  if(d.action==='personality')check(Array.isArray(d.rangeUtf16)&&d.rangeUtf16.length===2&&d.rangeUtf16.every(Number.isSafeInteger)&&d.rangeUtf16[0]>=0&&d.rangeUtf16[1]>d.rangeUtf16[0]&&(!Object.hasOwn(d,'previousPersonality')||typeof d.previousPersonality==='string'),'人格登記範圍不符');
   return {data,hash,kind:'cycle-declaration',blob:new Blob([bytes],{type:'application/json'})}
  }
  if(data.format==='gal-predecessor-live-attachment-supplement'){
