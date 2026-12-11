@@ -278,6 +278,8 @@
     </div>
   </header>
 
+  <div id="initialConflictNotice" role="status" style="display:none;margin:8px 0 14px;padding:10px 12px;border:1px solid #756534;border-radius:10px;background:#292316;color:#fff0b3;font-size:13px;line-height:1.6"></div>
+
   <div class="row">
     <!-- 左側：新增記帳 + 最常記的 5 筆 + 每週分類餅 -->
     <section class="card">
@@ -608,6 +610,58 @@
     localStorage.setItem(INITIALS_KEY, JSON.stringify(obj));
   }
 
+  // 只把本機真正修改過的期初月份排進待同步清單；離線時也保留。
+  const INITIALS_PENDING_KEY = "ledgerInitials_pending_v1";
+  const INITIALS_CONFLICT_KEY = "ledgerInitials_conflicts_v1";
+  function readInitialJson(key){
+    try{
+      const value = JSON.parse(localStorage.getItem(key) || "{}");
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    }catch(e){ return {}; }
+  }
+  let pendingInitials = readInitialJson(INITIALS_PENDING_KEY);
+
+  function savePendingInitials(){
+    localStorage.setItem(INITIALS_PENDING_KEY, JSON.stringify(pendingInitials));
+  }
+  function markInitialChanged(mk){
+    if(initials[mk] === undefined) return;
+    pendingInitials[mk] = { amount:Number(initials[mk]), stamp:Date.now() };
+    savePendingInitials();
+  }
+  function showInitialConflicts(localIni, cloudIni){
+    const notice = $("#initialConflictNotice");
+    const conflicts = {};
+    for(const [mk,localValue] of Object.entries(localIni)){
+      if(!Object.prototype.hasOwnProperty.call(cloudIni,mk) || pendingInitials[mk]) continue;
+      if(Number(localValue) !== Number(cloudIni[mk])){
+        conflicts[mk] = {
+          local:Number(localValue),
+          cloud:Number(cloudIni[mk]),
+          detectedAt:new Date().toISOString()
+        };
+      }
+    }
+    if(Object.keys(conflicts).length){
+      // 不刪除本機舊值；保留可供人工核對的原始差異。
+      const backups = readInitialJson(INITIALS_CONFLICT_KEY);
+      Object.assign(backups,conflicts);
+      localStorage.setItem(INITIALS_CONFLICT_KEY, JSON.stringify(backups));
+    }
+    if(!notice) return;
+    const items = Object.entries(conflicts);
+    if(!items.length){
+      notice.style.display = "none";
+      notice.textContent = "";
+      return;
+    }
+    notice.textContent =
+      "⚠ 期初數字與雲端不同："
+      + items.map(([mk,v])=>`${mk} 本機 ${v.local}／雲端 ${v.cloud}`).join("；")
+      + "。目前畫面採用雲端數字，本機舊值已另行保留；若要採用本機數字，切到該月份後用「設定期初」明確儲存。";
+    notice.style.display = "block";
+  }
+
   /* ============== 雲端讀寫 ============== */
   async function cloudLoad(){
     if(!CURRENT_UID) return [];
@@ -670,20 +724,30 @@ async function cloudSave(all){
   await batch.commit();
 }
 
-  async function cloudSaveInitials(obj){
+  async function cloudSaveInitials(){
     if(!CURRENT_UID) return;
+    const changes = Object.entries(pendingInitials)
+      .filter(([mk])=>initials[mk] !== undefined);
+    if(!changes.length) return;
 
-    const cur = await colInitials().get();
-    const del = db.batch();
-    cur.forEach(doc=> del.delete(doc.ref));
-    await del.commit();
-
+    // 只更新實際修改過的月份，不再清空 Firestore 的所有期初文件。
     const batch = db.batch();
-    for(const [k,v] of Object.entries(obj)){
-      batch.set(colInitials().doc(k), { amount: Number(v)||0 });
+    for(const [mk,item] of changes){
+      const value = Number(item.amount);
+      if(!Number.isFinite(value)) throw new Error("期初金額格式錯誤：" + mk);
+      batch.set(colInitials().doc(mk), { amount:value }, { merge:true });
     }
     await batch.commit();
-    console.log("④ Firestore 寫入成功");
+
+    // 同步途中若又修改過同一月份，不清除那筆更新的待同步狀態。
+    for(const [mk,item] of changes){
+      if(pendingInitials[mk] && pendingInitials[mk].stamp === item.stamp
+        && pendingInitials[mk].amount === item.amount){
+        delete pendingInitials[mk];
+      }
+    }
+    savePendingInitials();
+    console.log("④ Firestore 期初月份更新成功");
   }
 
   /* ============== 統一存取：雲端優先，失敗退本機 ============== */
@@ -734,11 +798,23 @@ async function loadUnified(){
           : a.date.localeCompare(b.date))
       );
 
-      // initials 也合併，本機優先
-      const mergedIni = {
-        ...cloudIni,
-        ...localIni
-      };
+      // 雲端已有值時以雲端為準；本機僅在明確編輯且尚未同步時優先。
+      // 本機與雲端不同的舊數字會先保全，不直接拿舊本機覆蓋雲端。
+      showInitialConflicts(localIni, cloudIni);
+      const mergedIni = { ...localIni, ...cloudIni };
+      for(const [mk,item] of Object.entries(pendingInitials)){
+        if(item && Number.isFinite(Number(item.amount))){
+          mergedIni[mk] = Number(item.amount);
+        }
+      }
+      // 舊裝置獨有、雲端缺少的月份，仍可跟隨正常同步補進雲端。
+      for(const [mk,value] of Object.entries(localIni)){
+        if(!Object.prototype.hasOwnProperty.call(cloudIni,mk) && !pendingInitials[mk]
+          && Number.isFinite(Number(value))){
+          pendingInitials[mk] = { amount:Number(value), stamp:Date.now() };
+        }
+      }
+      savePendingInitials();
 
       saveLocal(merged);
       saveInitialsLocal(mergedIni);
@@ -752,6 +828,8 @@ async function loadUnified(){
       console.error("雲端讀取失敗：", e);
 
       // 雲端出錯時，不碰本機
+      const notice = $("#initialConflictNotice");
+      if(notice) notice.style.display = "none";
       return {
         list: localList,
         initials: localIni
@@ -778,7 +856,7 @@ async function saveUnified(){
 
   if(CURRENT_UID){
     await cloudSave(entries);
-    await cloudSaveInitials(initials);
+    await cloudSaveInitials();
   }
 }
   /* ============== 狀態與初始化 ============== */
@@ -1056,6 +1134,7 @@ if($("#importBtn") && $("#importFile")){
 
       entries = data.entries;
       initials = data.initials;
+      for(const mk of Object.keys(initials)) markInitialChanged(mk);
 
       // 先存本機
       saveLocal(entries);
@@ -1152,10 +1231,14 @@ if($("#noteSelect") && $("#noteInput")){
       initials[mk] = prevEnd;
     }else{
       const v = prompt(`請輸入 ${y} 年 ${m} 月的期初金額（本錢）：`, "0");
+      // 取消或空白輸入不能被 Number(null) 誤轉成 0 後存進雲端。
+      if(v === null || !String(v).trim()) return;
       const n = Number(v);
-      initials[mk] = Number.isFinite(n) ? round2(n) : 0;
+      if(!Number.isFinite(n)) return;
+      initials[mk] = round2(n);
     }
-    saveUnified();
+    markInitialChanged(mk);
+    saveUnified().catch(err=>console.error("期初同步失敗：", err));
   }
 
   if($("#editInitBtn")){
@@ -1168,6 +1251,7 @@ if($("#noteSelect") && $("#noteInput")){
       if(v === null) return;
       const n = Number(v);
       initials[mk] = Number.isFinite(n) ? round2(n) : cur;
+      markInitialChanged(mk);
       await saveUnified();
       renderWithEnsure();
     });
@@ -1596,6 +1680,7 @@ function buildWeeksOfMonth(y, m){ // m:1~12
         const iRes = await ghReadFile(GH_INITIALS_PATH);
         entries  = base64ToJson(eRes.content);
         initials = base64ToJson(iRes.content);
+        for(const mk of Object.keys(initials)) markInitialChanged(mk);
         await saveUnified();
         renderWithEnsure();
         alert("已從 GitHub 載入 ✅");
