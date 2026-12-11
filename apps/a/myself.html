@@ -756,9 +756,9 @@
     const toUpsert=wanted.filter(it=>!cloudMap.has(it.id)
       || !entryValuesMatch(it,cloudMap.get(it.id)) || deletedIds.has(it.id));
     if(!confirm(
-      "這將以本裝置載入前的明細為準。\\n雲端刪除："+toDelete.length
+      "這將以本裝置載入前的明細為準。\n雲端刪除："+toDelete.length
       +" 筆；新增／更新："+toUpsert.length
-      +" 筆。\\n會先把雲端原始明細保留在本機備份。\\n確認套用？"
+      +" 筆。\n會先把雲端原始明細保留在本機備份。\n確認套用？"
     ))return;
     localStorage.setItem(ENTRY_RECONCILE_BACKUP_KEY,JSON.stringify({
       uid:CURRENT_UID,capturedAt:Date.now(),entries:cloudList
@@ -969,6 +969,7 @@ async function loadUnified(){
   };
 }
 
+let cloudSyncQueue=Promise.resolve();
 async function saveUnified(){
 
   // 保留上一版
@@ -981,8 +982,15 @@ async function saveUnified(){
   saveInitialsLocal(initials);
 
   if(CURRENT_UID){
-    await cloudSave(entries);
-    await cloudSaveInitials();
+    // 同裝置上的連續新增／刪除按順序同步，避免較慢的舊操作蓋回新狀態。
+    const uidAtRequest=CURRENT_UID;
+    const task=cloudSyncQueue.catch(()=>{}).then(async()=>{
+      if(CURRENT_UID!==uidAtRequest)return;
+      await cloudSave(entries);
+      await cloudSaveInitials();
+    });
+    cloudSyncQueue=task;
+    await task;
   }
 }
   /* ============== 狀態與初始化 ============== */
