@@ -279,6 +279,10 @@
   </header>
 
   <div id="initialConflictNotice" role="status" style="display:none;margin:8px 0 14px;padding:10px 12px;border:1px solid #756534;border-radius:10px;background:#292316;color:#fff0b3;font-size:13px;line-height:1.6"></div>
+  <div id="entrySyncNotice" role="status" style="display:none;margin:8px 0 14px;padding:10px 12px;border:1px solid #756534;border-radius:10px;background:#292316;color:#fff0b3;font-size:13px;line-height:1.6">
+    <div id="entrySyncNoticeText"></div>
+    <button id="entryReconcileBtn" type="button" style="margin-top:8px">以此裝置原始明細對齊雲端（需確認）</button>
+  </div>
 
   <div class="row">
     <!-- 左側：新增記帳 + 最常記的 5 筆 + 每週分類餅 -->
@@ -480,6 +484,7 @@
   function userDoc(){ return db.collection("users").doc(CURRENT_UID); }
   function colEntries(){ return userDoc().collection("entries"); }
   function colInitials(){ return userDoc().collection("initials"); }
+  function colEntryDeletions(){ return userDoc().collection("entryDeletions"); }
 
   /* ============== GitHub 一鍵同步（選用） ============== */
   const GH_OWNER = "Eyvind95";
@@ -662,11 +667,128 @@
     notice.style.display = "block";
   }
 
+  /* ============== 明細同步：按 ID 保存新增、刪除及一次性差異修復 ============== */
+  const ENTRY_PENDING_KEY = "ledgerEntryPending_v1";
+  const ENTRY_RECONCILE_KEY = "ledgerEntryReconcile_v1";
+  const ENTRY_RECONCILE_BACKUP_KEY = "ledgerEntryCloudBackupBeforeReconcile_v1";
+  function readEntryJson(key){
+    try{ return JSON.parse(localStorage.getItem(key) || "null"); }
+    catch(e){ return null; }
+  }
+  function cleanPendingMap(value){
+    return value && typeof value==="object" && !Array.isArray(value) ? value : {};
+  }
+  const storedEntryPending=readEntryJson(ENTRY_PENDING_KEY)||{};
+  let pendingEntryUpserts=cleanPendingMap(storedEntryPending.upserts);
+  let pendingEntryDeletes=cleanPendingMap(storedEntryPending.deletes);
+  let replaceEntriesOnNextSync=!!storedEntryPending.replaceAll;
+  function savePendingEntries(){
+    localStorage.setItem(ENTRY_PENDING_KEY,JSON.stringify({
+      upserts:pendingEntryUpserts,
+      deletes:pendingEntryDeletes,
+      replaceAll:replaceEntriesOnNextSync
+    }));
+  }
+  function markEntryUpsert(it,restore=false){
+    if(!it || !it.id)return;
+    delete pendingEntryDeletes[it.id];
+    pendingEntryUpserts[it.id]={entry:{...it},restore:!!restore,token:crypto.randomUUID()};
+    savePendingEntries();
+  }
+  function markEntryDeleted(id){
+    if(!id)return;
+    delete pendingEntryUpserts[id];
+    pendingEntryDeletes[id]={deletedAt:Date.now(),token:crypto.randomUUID()};
+    savePendingEntries();
+  }
+  function requestReplaceEntries(){
+    replaceEntriesOnNextSync=true;
+    savePendingEntries();
+  }
+  function storeReconcileCandidate(localList,cloudList,deletedIds){
+    if(!CURRENT_UID || !localList.length)return;
+    const localIds=new Set(localList.map(it=>it.id));
+    const cloudIds=new Set(cloudList.map(it=>it.id));
+    const cloudOnly=cloudList.filter(it=>it.id && !localIds.has(it.id)
+      && !deletedIds.has(it.id) && !pendingEntryDeletes[it.id]);
+    const localOnly=localList.filter(it=>it.id && !cloudIds.has(it.id)
+      && !deletedIds.has(it.id) && !pendingEntryUpserts[it.id]);
+    if(!cloudOnly.length && !localOnly.length)return;
+    const prior=readEntryJson(ENTRY_RECONCILE_KEY);
+    // 只保留第一次的未合併本機快照；重整不能拿舊雲端資料把它洗掉。
+    if(!prior || prior.uid!==CURRENT_UID){
+      localStorage.setItem(ENTRY_RECONCILE_KEY,JSON.stringify({
+        uid:CURRENT_UID,capturedAt:Date.now(),entries:localList
+      }));
+    }
+  }
+  function updateReconcileNotice(){
+    const box=$("#entrySyncNotice"),label=$("#entrySyncNoticeText");
+    if(!box || !label)return;
+    const snapshot=readEntryJson(ENTRY_RECONCILE_KEY);
+    if(!CURRENT_UID || !snapshot || snapshot.uid!==CURRENT_UID){
+      box.style.display="none";return;
+    }
+    label.textContent="本機與雲端明細不同，載入前的本機完整快照已保留（"
+      + new Date(snapshot.capturedAt).toLocaleString("zh-TW")
+      + "）。目前顯示雲端資料，不會自動刪除或復活交易。如確定原本這台裝置的資料才正確，可按下方按鈕核對差異。";
+    box.style.display="block";
+  }
+  function entryValuesMatch(a,b){
+    return ["id","date","type","amount","category","note","createdAt"]
+      .every(key=>String(a?.[key]??"")===String(b?.[key]??""));
+  }
+  async function applyLocalEntryReconciliation(){
+    const candidate=readEntryJson(ENTRY_RECONCILE_KEY);
+    if(!CURRENT_UID || !candidate || candidate.uid!==CURRENT_UID
+      || !Array.isArray(candidate.entries))return;
+    // 每次按下均重新核對真實雲端，不能拿過期的雲端快照寫回去。
+    const [cloudSnap,deletedSnap]=await Promise.all([
+      colEntries().get({source:"server"}),
+      colEntryDeletions().get({source:"server"})
+    ]);
+    const cloudList=cloudSnap.docs.map(doc=>({id:doc.id,...doc.data()}));
+    const deletedIds=new Set(deletedSnap.docs.map(doc=>doc.id));
+    const wanted=candidate.entries.filter(it=>it&&it.id);
+    const localMap=new Map(wanted.map(it=>[it.id,it]));
+    const cloudMap=new Map(cloudList.map(it=>[it.id,it]));
+    const toDelete=cloudList.filter(it=>!localMap.has(it.id));
+    const toUpsert=wanted.filter(it=>!cloudMap.has(it.id)
+      || !entryValuesMatch(it,cloudMap.get(it.id)) || deletedIds.has(it.id));
+    if(!confirm(
+      "這將以本裝置載入前的明細為準。\\n雲端刪除："+toDelete.length
+      +" 筆；新增／更新："+toUpsert.length
+      +" 筆。\\n會先把雲端原始明細保留在本機備份。\\n確認套用？"
+    ))return;
+    localStorage.setItem(ENTRY_RECONCILE_BACKUP_KEY,JSON.stringify({
+      uid:CURRENT_UID,capturedAt:Date.now(),entries:cloudList
+    }));
+    for(const it of toDelete)markEntryDeleted(it.id);
+    for(const it of toUpsert)markEntryUpsert(it,true);
+    entries=wanted;
+    saveLocal(entries);
+    try{
+      await saveUnified();
+      localStorage.removeItem(ENTRY_RECONCILE_KEY);
+      updateReconcileNotice();
+      renderWithEnsure();
+      alert("本機與雲端明細已依確認的版本對齊。");
+    }catch(err){
+      console.error("同步未完成：",err);
+      alert("雲端同步未完成，修改已留在本機待同步清單："+(err.message||err));
+    }
+  }
+  if($("#entryReconcileBtn")){
+    $("#entryReconcileBtn").addEventListener("click",()=>{
+      applyLocalEntryReconciliation().catch(e=>alert("核對失敗："+(e.message||e)));
+    });
+  }
+
   /* ============== 雲端讀寫 ============== */
   async function cloudLoad(){
     if(!CURRENT_UID) return [];
     const list = [];
-    const snap = await colEntries().get();
+    const snap = await colEntries().get({source:"server"});
     snap.forEach(doc => list.push(doc.data()));
     list.sort((a,b)=>
       (a.date===b.date
@@ -679,49 +801,65 @@
   async function cloudLoadInitials(){
     if(!CURRENT_UID) return {};
     const obj = {};
-    const snap = await colInitials().get();
+    const snap = await colInitials().get({source:"server"});
     snap.forEach(doc => { obj[doc.id] = (doc.data().amount || 0); });
     return obj;
   }
+  async function cloudLoadEntryDeletions(){
+    if(!CURRENT_UID)return {};
+    const result={};
+    const snap=await colEntryDeletions().get({source:"server"});
+    snap.forEach(doc=>{result[doc.id]=doc.data().deletedAt||true;});
+    return result;
+  }
 
 async function cloudSave(all){
-  if(!CURRENT_UID) return;
-
-  if(!Array.isArray(all)) throw new Error("entries 資料格式錯誤");
-
-  const cloudSnap = await colEntries().get();
-  const cloudCount = cloudSnap.size;
-  const localCount = all.length;
-
-  // 防止空本機洗掉雲端
-  if(localCount === 0 && cloudCount > 0){
-    alert("安全保護：本機明細是空的，但雲端有資料，已停止覆蓋。");
-    throw new Error("Blocked empty local data from overwriting cloud entries.");
+  if(!CURRENT_UID)return;
+  if(!Array.isArray(all))throw new Error("entries 格式錯誤");
+  // 明確匯入/清空才按整份檔案算差異；普通保存不得整批刪寫。
+  if(replaceEntriesOnNextSync){
+    const snap=await colEntries().get({source:"server"});
+    const target=new Set(all.map(it=>it.id).filter(Boolean));
+    snap.forEach(doc=>{if(!target.has(doc.id))markEntryDeleted(doc.id);});
+    for(const it of all)markEntryUpsert(it,true);
+    replaceEntriesOnNextSync=false;
+    savePendingEntries();
   }
+  const upserts=Object.entries(pendingEntryUpserts);
+  const deletes=Object.entries(pendingEntryDeletes);
+  if(!upserts.length&&!deletes.length)return;
 
-  const localIds = new Set(all.map(it => it.id).filter(Boolean));
-  const batch = db.batch();
-
-  // 刪除：雲端有、本機沒有的資料
-  cloudSnap.forEach(doc => {
-    if(!localIds.has(doc.id)){
-      batch.delete(doc.ref);
+  const deletedSnap=await colEntryDeletions().get({source:"server"});
+  const deletedIds=new Set(deletedSnap.docs.map(doc=>doc.id));
+  const ops=[];
+  for(const [id,change] of deletes)ops.push({kind:"delete",id,change});
+  for(const [id,change] of upserts){
+    if(!change||!change.entry||!change.entry.id)continue;
+    if(deletedIds.has(id)&&!change.restore)continue;
+    ops.push({kind:"upsert",id,change});
+  }
+  // 一筆操作最多兩次 Firestore 寫入；小批次保留重試能力。
+  for(let i=0;i<ops.length;i+=200){
+    const group=ops.slice(i,i+200);
+    const batch=db.batch();
+    for(const op of group){
+      if(op.kind==="delete"){
+        batch.set(colEntryDeletions().doc(op.id),{
+          deletedAt:op.change.deletedAt||Date.now()
+        },{merge:true});
+        batch.delete(colEntries().doc(op.id));
+      }else{
+        if(op.change.restore)batch.delete(colEntryDeletions().doc(op.id));
+        batch.set(colEntries().doc(op.id),op.change.entry,{merge:true});
+      }
     }
-  });
-
-  // 新增 / 更新
-  for(const it of all){
-    if(!it || !it.id) continue;
-
-    console.log(
-      "③ 準備寫入 Firestore =",
-      JSON.stringify(it)
-    );
-
-    batch.set(colEntries().doc(it.id), it, { merge:true });
+    await batch.commit();
+    for(const op of group){
+      const map=op.kind==="delete"?pendingEntryDeletes:pendingEntryUpserts;
+      if(map[op.id] && map[op.id].token===op.change.token)delete map[op.id];
+    }
+    savePendingEntries();
   }
-
-  await batch.commit();
 }
 
   async function cloudSaveInitials(){
@@ -758,37 +896,23 @@ async function loadUnified(){
 
   if(CURRENT_UID){
     try{
-      const [cloudList, cloudIni] =
-        await Promise.all([cloudLoad(), cloudLoadInitials()]);
-
-      // 雲端 + 本機合併，避免雲端缺資料時把本機資料洗掉
-      const map = new Map();
-
-      // 先放雲端
+      const [cloudList,cloudIni,cloudDeleted]=await Promise.all([
+        cloudLoad(),cloudLoadInitials(),cloudLoadEntryDeletions()
+      ]);
+      const deletedIds=new Set(Object.keys(cloudDeleted));
+      storeReconcileCandidate(localList,cloudList,deletedIds);
+      const map=new Map();
       for(const it of cloudList){
-        if(!it || !it.id) continue;
-        map.set(it.id, it);
+        if(it&&it.id&&!deletedIds.has(it.id))map.set(it.id,it);
       }
-
-      // 再補本機
-      for(const it of localList){
-        if(!it || !it.id) continue;
-
-        const cloudItem = map.get(it.id);
-
-        if(!cloudItem){
-          // 雲端沒有，本機有 → 保留本機
-          map.set(it.id, it);
-        }else{
-          // 同一筆資料時，優先保留 category 有值的版本
-          const localCat = (it.category || "").trim();
-          const cloudCat = (cloudItem.category || "").trim();
-
-          if(localCat && !cloudCat){
-            map.set(it.id, it);
-          }
-        }
+      // 只套用明確還沒同步的本機編輯，不再把任何舊本機資料當作新交易。
+      for(const [id,change] of Object.entries(pendingEntryUpserts)){
+        if(!change||!change.entry)continue;
+        if(deletedIds.has(id)&&!change.restore)continue;
+        map.set(id,change.entry);
       }
+      for(const id of Object.keys(pendingEntryDeletes))map.delete(id);
+      updateReconcileNotice();
 
       const merged = Array.from(map.values());
 
@@ -830,6 +954,8 @@ async function loadUnified(){
       // 雲端出錯時，不碰本機
       const notice = $("#initialConflictNotice");
       if(notice) notice.style.display = "none";
+      const entryNotice = $("#entrySyncNotice");
+      if(entryNotice) entryNotice.style.display = "none";
       return {
         list: localList,
         initials: localIni
@@ -1007,6 +1133,7 @@ if($("#entryForm")){
     };
 
     entries.push(entry);
+    markEntryUpsert(entry);
     console.log("① 新增當下 entry =", JSON.stringify(entry));
     console.log("② push 後 entries 最後一筆 =", JSON.stringify(entries[entries.length - 1]));
 
@@ -1033,6 +1160,7 @@ async function removeEntry(id){
   if(!confirm("確定刪除此筆？")) return;
 
   entries = entries.filter(e => e.id !== id);
+  markEntryDeleted(id);
 
   // 先存本機
   saveLocal(entries);
@@ -1134,6 +1262,7 @@ if($("#importBtn") && $("#importFile")){
 
       entries = data.entries;
       initials = data.initials;
+      requestReplaceEntries();
       for(const mk of Object.keys(initials)) markInitialChanged(mk);
 
       // 先存本機
@@ -1163,6 +1292,7 @@ if($("#clearBtn")){
     ){
       entries = [];
       initials = {};
+      requestReplaceEntries();
 
       // 先存本機
       saveLocal(entries);
@@ -1680,6 +1810,7 @@ function buildWeeksOfMonth(y, m){ // m:1~12
         const iRes = await ghReadFile(GH_INITIALS_PATH);
         entries  = base64ToJson(eRes.content);
         initials = base64ToJson(iRes.content);
+        requestReplaceEntries();
         for(const mk of Object.keys(initials)) markInitialChanged(mk);
         await saveUnified();
         renderWithEnsure();
