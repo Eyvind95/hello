@@ -190,6 +190,62 @@
     height:8px;
     border-radius:50%;
   }
+
+  /* AI / Muse 原始資料檢視層 */
+  .ai-data-view{
+    position:fixed;
+    inset:0;
+    z-index:9999;
+    display:none;
+    background:#0b0b0bf7;
+    color:#fff;
+    overflow:auto;
+    padding:16px;
+  }
+  .ai-data-view.open{ display:block; }
+  .ai-data-shell{
+    max-width:1100px;
+    margin:0 auto;
+    background:#101010;
+    border:1px solid var(--border);
+    border-radius:16px;
+    padding:16px;
+  }
+  .ai-data-head{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:12px;
+    flex-wrap:wrap;
+    margin-bottom:12px;
+  }
+  .ai-data-title{ margin:0; font-size:22px; }
+  .ai-data-meta{
+    color:var(--muted);
+    font-size:13px;
+    line-height:1.6;
+  }
+  .ai-data-warning{
+    margin:10px 0 14px;
+    padding:10px 12px;
+    border:1px solid #665d25;
+    border-radius:10px;
+    background:#2a260e;
+    color:#fff3a6;
+    font-size:13px;
+    line-height:1.6;
+  }
+  .ai-data-json{
+    margin:0;
+    padding:14px;
+    border-radius:12px;
+    background:#050505;
+    border:1px solid var(--border);
+    color:#d8f7d8;
+    font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
+  }
 </style>
 </head>
 <body>
@@ -205,6 +261,7 @@
 
       <button id="editInitBtn" title="設定本月期初">設定期初</button>
       <button id="exportBtn" title="匯出 JSON">匯出</button>
+      <button id="aiViewBtn" title="直接在頁面顯示完整原始 JSON，供 AI / Muse 讀取">AI 資料檢視</button>
       <input id="importFile" type="file" accept="application/json" style="display:none" />
       <button id="importBtn" title="匯入 JSON">匯入</button>
       <button id="clearBtn" title="清空所有資料">清空</button>
@@ -353,6 +410,23 @@
         <tbody id="tbody"></tbody>
       </table>
     </section>
+  </div>
+</div>
+
+<div id="aiDataView" class="ai-data-view" aria-hidden="true">
+  <div class="ai-data-shell">
+    <div class="ai-data-head">
+      <div>
+        <h2 class="ai-data-title">AI 原始資料檢視</h2>
+        <div id="aiDataMeta" class="ai-data-meta"></div>
+      </div>
+      <button id="aiViewCloseBtn" type="button">關閉 AI 資料檢視</button>
+    </div>
+    <div class="ai-data-warning">
+      以下 JSON 為目前記帳本記憶體中的原始資料，結構與 ledger_backup.json 相同。
+      請直接讀取，不要自行補寫、拆分或猜測不存在的交易。2026 年 6 月初資料覆蓋事故前的歷史重建資料，需依另外提供的歷史資料規則解讀。
+    </div>
+    <pre id="aiDataJson" class="ai-data-json"></pre>
   </div>
 </div>
 
@@ -911,6 +985,46 @@ if($("#exportBtn")){
 
     URL.revokeObjectURL(url);
   });
+}
+
+function openAiDataView(){
+  const payload = { entries, initials };
+  const view = $("#aiDataView");
+  const meta = $("#aiDataMeta");
+  const pre = $("#aiDataJson");
+
+  if(!view || !meta || !pre) return;
+
+  const entryCount = Array.isArray(entries) ? entries.length : 0;
+  const initialMonthCount = initials && typeof initials === "object"
+    ? Object.keys(initials).length
+    : 0;
+  const generatedAt = new Date().toISOString();
+
+  meta.textContent =
+    `資料格式：ledger_backup ｜ 明細：${entryCount} 筆 ｜ 期初月份：${initialMonthCount} ｜ 產生時間：${generatedAt}`;
+
+  pre.textContent = JSON.stringify(payload, null, 2);
+  view.classList.add("open");
+  view.setAttribute("aria-hidden","false");
+  document.body.style.overflow = "hidden";
+}
+
+function closeAiDataView(){
+  const view = $("#aiDataView");
+  if(!view) return;
+
+  view.classList.remove("open");
+  view.setAttribute("aria-hidden","true");
+  document.body.style.overflow = "";
+}
+
+if($("#aiViewBtn")){
+  $("#aiViewBtn").addEventListener("click", openAiDataView);
+}
+
+if($("#aiViewCloseBtn")){
+  $("#aiViewCloseBtn").addEventListener("click", closeAiDataView);
 }
 
 if($("#importBtn") && $("#importFile")){
