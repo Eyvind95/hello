@@ -69,7 +69,7 @@ h1{font-size:22px; margin:0;}
 }
 .game .top{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px}
 .game .title{display:flex; align-items:center; gap:8px}
-.game img.icon{width:28px; height:28px; border-radius:6px; object-fit:cover; background:#333}
+.game img.icon, #valley img.icon{width:28px; height:28px; border-radius:6px; object-fit:cover; background:#333}
 .badge{font-size:10px; padding:2px 6px; border-radius:999px; border:1px solid var(--border); color:#ddd}
 
 .g-row{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 8px; border-top:1px dashed #2a2a2a; }
@@ -136,7 +136,6 @@ input[type=checkbox]{accent-color:var(--accent);width:20px;height:20px}
 #hoyoGames{grid-row:span 2}
 #valley{--leaf:#a4edbf; background:linear-gradient(135deg,#152a24f5,#101715ee)}
 #valley h2{display:flex;align-items:center;gap:8px;margin-bottom:0}
-#valley svg{color:var(--leaf)}
 #valley table{width:100%;border-collapse:collapse;table-layout:fixed}
 #valley th{font-size:15px;font-weight:500;text-align:left;padding-left:8px}
 #valley thead th{font-size:14px;color:var(--muted);padding-block:8px}
@@ -298,9 +297,7 @@ input[type=checkbox]{accent-color:var(--accent);width:20px;height:20px}
 
     <section class="card" id="valley">
       <h2>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
-          <path d="M12 21v-7C12 7 16 4 22 4c0 6-3 10-10 10ZM12 17C6 17 2 14 2 8c6 0 10 3 10 9ZM6 21h12"/>
-        </svg>星布穀地
+        <img class="icon" src="valley.webp" alt="" onerror="this.onerror=null;this.src='6.png'">星布穀地
       </h2>
       <table aria-label="星布穀地每日任務">
         <thead><tr>
