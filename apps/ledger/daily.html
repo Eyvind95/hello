@@ -10,7 +10,7 @@
 <link rel="icon" href="6.png">
 <meta name="theme-color" content="#0b0b0b" />
   
-<!-- Firebase v8 compat（不載入 messaging） -->
+<!-- Firebase v8 -->
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
@@ -121,6 +121,63 @@ h1{font-size:22px; margin:0;}
 /* 絕區零體力按鈕色 */
 #zzz_claim { background: rgba(34,197,94,.15); border: 1px solid #22c55e; color: #86efac; }
 #zzz_reset { background: rgba(239,68,68,.15); border: 1px solid #ef4444; color: #fda4af; }
+[hidden]{display:none!important}
+:root{color-scheme:dark}
+button,input[type=checkbox]{cursor:pointer}
+input[type=checkbox]{accent-color:var(--accent);width:20px;height:20px}
+.ck{min-height:34px}
+.header .right{flex-wrap:wrap;max-width:100%}
+#who{overflow-wrap:anywhere;font-size:13px}
+#pendingCount{font-weight:700;font-size:16px;color:var(--accent)}
+#syncNote{color:#ffd29c;font-size:13px}
+.grid{align-items:start}
+@media(min-width:901px){.grid{grid-template-rows:max-content 1fr}}
+.card,.game{min-width:0}
+#hoyoGames{grid-row:span 2}
+#valley{--leaf:#a4edbf; background:linear-gradient(135deg,#152a24f5,#101715ee)}
+#valley h2{display:flex;align-items:center;gap:8px;margin-bottom:0}
+#valley svg{color:var(--leaf)}
+#valley table{width:100%;border-collapse:collapse;table-layout:fixed}
+#valley th{font-size:15px;font-weight:500;text-align:left;padding-left:8px}
+#valley thead th{font-size:14px;color:var(--muted);padding-block:8px}
+#valley thead th[scope]{color:var(--leaf);text-align:center;padding-left:0}
+#valley td{padding:0}
+#valley tbody tr{border-top:1px solid #ffffff18}
+#valley label{display:grid;place-items:center;min-height:44px;cursor:pointer;border-radius:8px}
+#valley label:hover{background:#ffffff09}
+#valley input{accent-color:var(--leaf)}
+#valley tr:has(td:last-child input:checked):has(td:first-of-type input:checked) th{color:var(--muted);text-decoration:line-through}
+#valley .val{font-size:12px;margin-left:4px}
+.cycle{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.cycle .ck{grid-column:2;grid-row:1;white-space:nowrap;font-size:14px}
+.cycle-date{margin-top:3px;color:#bebebe;font-size:13px;font-variant-numeric:tabular-nums}
+.edit-date{border:0;background:transparent;padding:5px 0;min-height:32px;font-size:13px;color:var(--accent);text-align:left}
+.edit-date:hover{text-decoration:underline}
+#schedule{width:min(360px,92vw);background:#171b20;border:1px solid #435055;border-radius:18px;color:white;padding:20px}
+#schedule::backdrop{background:#000a}
+#schedule h2{margin:4px 0 12px;font-size:19px}
+#schedule p{font-size:14px;line-height:1.6}
+#schedule label{display:block;color:#ddd;font-size:14px}
+#schedule input{display:block;width:100%;min-width:0;margin:6px 0 12px;font:inherit;font-size:16px;background:#101416;color:#fff;border:1px solid #495457;border-radius:8px;padding:10px}
+#schedule .actions{display:flex;gap:8px;justify-content:flex-end}
+#schedule .btn{min-height:42px;padding-inline:16px}
+#schedule .save{background:var(--accent);color:#082327;font-weight:bold}
+#clearDate{margin-right:auto;color:#ffb1aa}
+@media(max-width:900px){
+  #valley{grid-row:1}
+  #hoyoGames{grid-row:auto}
+}
+@media(max-width:540px){
+  .container{margin:10px auto;padding:0 8px}
+  .header .right{justify-content:space-between;width:100%}
+  .card,.game{padding:10px}
+  .g-row{padding:6px 2px}
+  .g-row:has([id$="_resin_view"],#zzz_energy_view){flex-direction:column;align-items:flex-start}
+  .g-right{gap:4px}
+  .g-right .pill{padding:6px}
+  .badge{flex-shrink:0}
+  .cycle .ck{font-size:13px;gap:2px}
+}
 </style>
 </head>
 <body>
@@ -128,7 +185,7 @@ h1{font-size:22px; margin:0;}
   <div class="header">
     <div>
       <h1>皮卡每日任務</h1>
-      <div class="muted small">今天（<span id="todayStr"></span>）05:00 作為換日點｜未完成每日：<span id="pendingCount" class="val">0</span> 個</div>
+      <div class="muted small"><span id="todayStr"></span>・05:00 換日　未完成每日：<span id="pendingCount" class="val" aria-live="polite">—</span> 個</div>
     </div>
     <div class="right">
       <span id="who" class="muted">(未登入：僅本機)</span>
@@ -137,9 +194,10 @@ h1{font-size:22px; margin:0;}
     </div>
   </div>
 
+  <div id="syncNote" role="status"></div>
   <div class="grid">
     <!-- 左欄 -->
-    <section class="card">
+    <section class="card" id="hoyoGames">
       <h2>米家三兄弟</h2><div class="sub">原神（台/亞）、崩壞：星穹鐵道、HoyoLAB</div>
 
       <!-- 原神（台服） -->
@@ -149,11 +207,11 @@ h1{font-size:22px; margin:0;}
             <img class="icon" src="a.jpg" onerror="this.src='6.png'">
             <strong>原神・台服</strong>
           </div>
-          <span class="badge">每日＋月更</span>
+          <span class="badge">每日＋週期</span>
         </div>
 
         <div class="g-row">
-          <div class="g-left">樹脂（8 分鐘 +1 ／ Max 200）</div>
+          <div class="g-left">樹脂（8 分鐘 +1 ／ 上限 200）</div>
           <div class="g-right">
             <button class="pill" id="gsTw_resin_minus200">-200</button>
             <button class="pill" id="gsTw_resin_minus10">-10</button>
@@ -170,28 +228,7 @@ h1{font-size:22px; margin:0;}
           <div class="g-right"><label class="ck"><input type="checkbox" id="gsTw_daily"></label></div>
         </div>
 
-        <div class="g-row">
-          <div class="g-left">淵月螺旋（每月 16）</div>
-          <div class="g-right">
-            <span class="small">下次：<span id="gsTw_abyss_next" class="val">--</span></span>
-            <label class="ck"><input type="checkbox" id="gsTw_abyss_done"> 本輪狀態</label>
-          </div>
-        </div>
-
-        <div class="g-row">
-          <div class="g-left">劇詩（每月 1）</div>
-          <div class="g-right">
-            <span class="small">下次：<span id="gsTw_poem_next" class="val">--</span></span>
-            <label class="ck"><input type="checkbox" id="gsTw_poem_done"> 本輪狀態</label>
-          </div>
-        </div>
-
-        <div class="g-row">
-          <div class="g-left">版本更新（42 天）</div>
-          <div class="g-right">
-            <span class="small">下次：<span id="gsTw_ver_next" class="val">--</span></span>
-          </div>
-        </div>
+        <div id="gsTw_cycles"></div>
       </div>
 
       <!-- 原神（亞服） -->
@@ -201,11 +238,11 @@ h1{font-size:22px; margin:0;}
             <img class="icon" src="a.jpg" onerror="this.src='6.png'">
             <strong>原神・亞服</strong>
           </div>
-          <span class="badge">每日＋月更</span>
+          <span class="badge">每日＋週期</span>
         </div>
 
         <div class="g-row">
-          <div class="g-left">樹脂（8 分鐘 +1 ／ Max 200）</div>
+          <div class="g-left">樹脂（8 分鐘 +1 ／ 上限 200）</div>
           <div class="g-right">
             <button class="pill" id="gsAs_resin_minus200">-200</button>
             <button class="pill" id="gsAs_resin_minus10">-10</button>
@@ -222,26 +259,7 @@ h1{font-size:22px; margin:0;}
           <div class="g-right"><label class="ck"><input type="checkbox" id="gsAs_daily"></label></div>
         </div>
 
-        <div class="g-row">
-          <div class="g-left">淵月螺旋（每月 16）</div>
-          <div class="g-right">
-            <span class="small">下次：<span id="gsAs_abyss_next" class="val">--</span></span>
-            <label class="ck"><input type="checkbox" id="gsAs_abyss_done"> 本輪狀態</label>
-          </div>
-        </div>
-
-        <div class="g-row">
-          <div class="g-left">劇詩（每月 1）</div>
-          <div class="g-right">
-            <span class="small">下次：<span id="gsAs_poem_next" class="val">--</span></span>
-            <label class="ck"><input type="checkbox" id="gsAs_poem_done"> 本輪狀態</label>
-          </div>
-        </div>
-
-        <div class="g-row">
-          <div class="g-left">版本更新（42 天）</div>
-          <div class="g-right"><span class="small">下次：<span id="gsAs_ver_next" class="val">--</span></span></div>
-        </div>
+        <div id="gsAs_cycles"></div>
       </div>
 
       <!-- 崩壞：星穹鐵道 -->
@@ -251,7 +269,7 @@ h1{font-size:22px; margin:0;}
             <img class="icon" src="b.jpg" onerror="this.src='6.png'">
             <strong>崩壞：星穹鐵道</strong>
           </div>
-          <span class="badge">每日＋多個 42 天檔期</span>
+          <span class="badge">每日＋週期</span>
         </div>
 
         <div class="g-row">
@@ -259,42 +277,7 @@ h1{font-size:22px; margin:0;}
           <div class="g-right"><label class="ck"><input type="checkbox" id="hsr_daily"></label></div>
         </div>
 
-        <div class="g-row">
-          <div class="g-left">混沌回憶（42 天）</div>
-          <div class="g-right">
-            <span class="small">下次：<span id="hsr_mem_next" class="val">--</span></span>
-            <label class="ck"><input type="checkbox" id="hsr_mem_done"> 本輪狀態</label>
-          </div>
-        </div>
-
-        <div class="g-row">
-          <div class="g-left">虛構敘事（42 天）</div>
-          <div class="g-right">
-            <span class="small">下次：<span id="hsr_pure_next" class="val">--</span></span>
-            <label class="ck"><input type="checkbox" id="hsr_pure_done"> 本輪狀態</label>
-          </div>
-        </div>
-
-        <div class="g-row">
-          <div class="g-left">末日幻影（42 天）</div>
-          <div class="g-right">
-            <span class="small">下次：<span id="hsr_ape_next" class="val">--</span></span>
-            <label class="ck"><input type="checkbox" id="hsr_ape_done"> 本輪狀態</label>
-          </div>
-        </div>
-
-        <div class="g-row">
-          <div class="g-left">異相仲裁（42 天）</div>
-          <div class="g-right">
-            <span class="small">下次：<span id="hsr_arbi_next" class="val">--</span></span>
-            <label class="ck"><input type="checkbox" id="hsr_arbi_done"> 本輪狀態</label>
-          </div>
-        </div>
-
-        <div class="g-row">
-          <div class="g-left">版本更新（42 天）</div>
-          <div class="g-right"><span class="small">下次：<span id="hsr_ver_next" class="val">--</span></span></div>
-        </div>
+        <div id="hsr_cycles"></div>
       </div>
 
       <!-- HoyoLAB -->
@@ -313,9 +296,25 @@ h1{font-size:22px; margin:0;}
       </div>
     </section>
 
+    <section class="card" id="valley">
+      <h2>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
+          <path d="M12 21v-7C12 7 16 4 22 4c0 6-3 10-10 10ZM12 17C6 17 2 14 2 8c6 0 10 3 10 9ZM6 21h12"/>
+        </svg>星布穀地
+      </h2>
+      <table aria-label="星布穀地每日任務">
+        <thead><tr>
+          <th>每日項目</th>
+          <th scope="col">禾夏<span class="val" id="hexia_progress"></span></th>
+          <th scope="col">塔法<span class="val" id="tafa_progress"></span></th>
+        </tr></thead>
+        <tbody id="valleyTasks"></tbody>
+      </table>
+    </section>
+
     <!-- 右欄 -->
     <section class="card">
-      <h2>其他</h2><div class="sub">絕區零、貓咪大戰爭、Pokémon GO、Pokémon Sleep、動物餐廳、諾提里森、新世界狂歡</div>
+      <h2>其他</h2><div class="sub">絕區零、貓咪大戰爭、Pokémon Sleep、諾提里森、新世界狂歡</div>
 
       <!-- 絕區零 -->
       <div class="game" id="zzz">
@@ -350,7 +349,7 @@ h1{font-size:22px; margin:0;}
             <img class="icon" src="e.jpg" onerror="this.src='6.png'">
             <strong>貓咪大戰爭</strong>
           </div>
-          <span class="badge">週末限定</span>
+          <span class="badge">每日＋週末關卡</span>
         </div>
 
         <div class="g-row">
@@ -358,30 +357,12 @@ h1{font-size:22px; margin:0;}
           <div class="g-right"><label class="ck"><input type="checkbox" id="cats_daily"></label></div>
         </div>
 
-        <div class="g-row" id="cats_weekend_row">
+        <div class="g-row" id="cats_weekend_row" hidden>
           <div class="g-left">週末關卡（六、日）</div>
-          <div class="g-right"><label class="ck"><input type="checkbox" id="cats_weekend"></label><span class="small">週末 05:00 重置</span></div>
+          <div class="g-right"><label class="ck"><input type="checkbox" id="cats_weekend"></label><span class="small">六、日 05:00 重置</span></div>
         </div>
       </div>
 
-      <!-- Pokémon GO -->
-      <div class="game" id="pogo">
-        <div class="top">
-          <div class="title">
-            <img class="icon" src="f.jpg" onerror="this.src='6.png'">
-            <strong>Pokémon GO</strong>
-          </div>
-          <span class="badge">每日</span>
-        </div>
-        <div class="g-row">
-          <div class="g-left">轉一個補給站</div>
-          <div class="g-right"><label class="ck"><input type="checkbox" id="pogo_spin"></label></div>
-        </div>
-        <div class="g-row">
-          <div class="g-left">捉一隻寶可夢</div>
-          <div class="g-right"><label class="ck"><input type="checkbox" id="pogo_catch"></label></div>
-        </div>
-      </div>
       <!-- Pokémon Sleep -->
        <div class="game" id="psleep">
         <div class="top">
@@ -399,22 +380,6 @@ h1{font-size:22px; margin:0;}
   </div>
 </div>
 
-<!-- 動物餐廳 -->
-<div class="game" id="animal">
-  <div class="top">
-    <div class="title">
-      <img class="icon" src="j.png" onerror="this.src='6.png'">
-      <strong>動物餐廳</strong>
-    </div>
-    <span class="badge">04:00／14:00／21:00</span>
-  </div>
-  <div class="g-row">
-    <div class="g-left">每日</div>
-    <div class="g-right">
-      <label class="ck"><input type="checkbox" id="animal_daily"></label>
-    </div>
-  </div>
-</div>
       <!-- 諾提里森 -->
       <div class="game" id="noti">
         <div class="top">
@@ -456,16 +421,28 @@ h1{font-size:22px; margin:0;}
     </section>
   </div>
 
-  <div class="footer-note">※ 晚上 20:00 與 22:00 若尚有「每日」未打勾，會在前端提醒（需在網頁前景開著）。</div>
+  <div class="footer-note">未完成每日包含當餐與開放中的週末關卡，另列的週期任務不計入。</div>
 </div>
 
-<!-- 下面接 Script（見第 2 段） -->
+<dialog id="schedule" aria-labelledby="scheduleTitle">
+  <form id="scheduleForm">
+    <div class="small" id="scheduleGame"></div>
+    <h2 id="scheduleTitle"></h2>
+    <label>下次更新日期<input id="nextDate" type="date" required></label>
+    <label>更新時間（本機時間）<input id="nextTime" type="time" required></label>
+    <p class="muted" id="scheduleHint"></p>
+    <div class="actions">
+      <button type="button" class="btn" id="clearDate">清除</button>
+      <button type="button" class="btn" id="cancelDate">取消</button>
+      <button type="submit" class="btn save">儲存</button>
+    </div>
+  </form>
+</dialog>
 <script>
 /* =========================
    小工具 & 日期函式（數值時間戳版本）
    ========================= */
 const $  = sel => document.querySelector(sel);
-const $$ = sel => Array.from(document.querySelectorAll(sel));
 const y2 = n => String(n).padStart(2,'0');
 const ymd = d => `${d.getFullYear()}-${y2(d.getMonth()+1)}-${y2(d.getDate())}`;
 
@@ -474,43 +451,15 @@ const toLocal5AM = (d=new Date()) => new Date(d.getFullYear(), d.getMonth(), d.g
 
 function addDays(d, n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
 function fmtDate(d){ if(d==null) return '--'; const x=(d instanceof Date)?d:new Date(d); return ymd(x); }
-function inWeekend(d=new Date()){ const w=d.getDay(); return (w===0||w===6); }
-
-// 方便運算：回傳「某年月日 05:00」的數值時間戳
-function tsAt5(y, m/*0-based*/, d){ return +new Date(y, m, d, 5, 0, 0, 0); }
-// 今天 05:00 的數值時間戳
-function now5ts(now=new Date()){ return tsAt5(now.getFullYear(), now.getMonth(), now.getDate()); }
-
-/* —— 淵月（每月 16 號 05:00）→ 回傳 number —— */
-function nextAbyssBase(from = new Date()) {
-  const base5 = now5ts(from);
-  const y = from.getFullYear(), m = from.getMonth();
-  const this16 = tsAt5(y, m, 16);
-  const next16 = tsAt5(y, m+1, 16);
-  return (this16 > base5) ? this16 : next16; // number
+function inWeekend(now = new Date()){
+  const taskDay = now < toLocal5AM(now) ? addDays(now,-1) : now;
+  return [0,6].includes(taskDay.getDay());
 }
-function nextAbyssAfter(now = new Date()) { return nextAbyssBase(now); }
 
-/* —— 劇詩（每月 1 號 05:00）→ 回傳 number —— */
-function nextMonth1After(now = new Date()){
-  const base5 = now5ts(now);
+function nextMonthly(day, now){
   const y = now.getFullYear(), m = now.getMonth();
-  const this1 = tsAt5(y, m, 1);
-  const next1 = tsAt5(y, m+1, 1);
-  return (this1 > base5) ? this1 : next1;    // number
-}
-
-/* —— 42 天週期（推到今天 05:00 之後）→ 回傳 number —— */
-function next42(from){
-  const start = (from instanceof Date) ? +from : Number(from);
-  const base5 = now5ts(new Date());
-  if (!Number.isFinite(start)) return base5;
-  // 以 from 的「當地日子」組 05:00，然後每次加 42 天直到超過今天 05:00
-  const f = new Date(start);
-  let cur = tsAt5(f.getFullYear(), f.getMonth(), f.getDate());
-  const STEP = 42 * 24 * 60 * 60 * 1000;
-  while (cur <= base5) cur += STEP;
-  return cur; // number
+  const current = new Date(y, m, day, 5);
+  return now < current ? +current : +new Date(y, m+1, day, 5);
 }
 
 /* —— 「今天」的日鍵：以 05:00 為分日界 —— */
@@ -528,59 +477,66 @@ function normalizeLastToKey(last){
   return null;
 }
 
-/* —— 以「天數」把 next 一路推到今天(05:00)之後 → 回傳 number —— */
-function advanceByDaysUntilFuture(nextDate, periodDays){
-  if (!nextDate || !periodDays) return Number(nextDate) || null;
-  const base5 = now5ts(new Date());
-  let cur = (nextDate instanceof Date) ? +nextDate : Number(nextDate);
-  if (!Number.isFinite(cur)) return base5;
-  // 以 cur 當地日子重設到 05:00
-  const d = new Date(cur);
-  cur = tsAt5(d.getFullYear(), d.getMonth(), d.getDate());
-  const STEP = periodDays * 24 * 60 * 60 * 1000;
-  while (cur <= base5) cur += STEP;
-  return cur; // number
+const accounts = {hexia:'禾夏', tafa:'塔法'};
+const valleyTasks = {
+  login:'上線', fertilizer:'用肥料', plant:'種菜', wood:'砍樹',
+  water:'澆花', friendship:'友鄰好感', explore:'星嶼探索'
+};
+const genshin = [
+  {key:'abyss', name:'淵月螺旋', day:16},
+  {key:'poem', name:'劇詩', day:1},
+  {key:'crisis', name:'幽境危戰'},
+  {key:'ver', name:'版本更新'}
+];
+const cycles = {
+  gsTw:genshin, gsAs:genshin,
+  hsr:[
+    {key:'mem', name:'混沌回憶'}, {key:'pure', name:'虛構敘事'},
+    {key:'ape', name:'末日幻影'}, {key:'arbi', name:'異相仲裁'},
+    {key:'ver', name:'版本更新'}
+  ]
+};
+const games = {gsTw:'原神・台服', gsAs:'原神・亞服', hsr:'崩壞：星穹鐵道'};
+
+function defaultState(){
+  const daily = () => ({last:null});
+  const resin = () => ({val:160,last:Date.now()});
+  const state = {
+    gsTw:{resin:resin(),daily:daily()},
+    gsAs:{resin:resin(),daily:daily()},
+    hsr:{daily:daily()},
+    valley:{},
+    hoyo:{daily:daily()},
+    zzz:{daily:daily(),energy:240},
+    cats:{daily:daily(),weekend:daily()},
+    psleep:{meal:daily()},
+    noti:{daily:daily()},
+    nsfw:{daily:daily(),ticket:0},
+    meta:{}
+  };
+  for(const id of Object.keys(accounts)){
+    state.valley[id] = Object.fromEntries(Object.keys(valleyTasks).map(key => [key, daily()]));
+  }
+  for(const [id,list] of Object.entries(cycles)){
+    for(const {key,day} of list){
+      state[id][key] = {next:day ? nextMonthly(day,new Date()) : null, done:false};
+    }
+  }
+  return state;
 }
 
-/* =========================
-   預設狀態（依你提供的結構）
-   ========================= */
-function defaultState(){
-  const today = new Date();
-  const baseAbyss = nextAbyssAfter(today);   // number
-  const basePoem  = nextMonth1After(today);  // number
-  return {
-    gsTw:{ resin:{ val:160, last: Date.now() }, daily:{ last:null },
-           abyss:{ next:+baseAbyss, done:false },
-           poem:{  next:+basePoem,  done:false },
-           ver:{   next:+next42(today) } },
-    gsAs:{ resin:{ val:160, last: Date.now() }, daily:{ last:null },
-           abyss:{ next:+baseAbyss, done:false },
-           poem:{  next:+basePoem,  done:false },
-           ver:{   next:+next42(today) } },
-hsr:{
-  daily:{ last:null },
-
-  // 重要：不要用 'YYYY-MM-DD' 字串（UTC 會飄），用數字建構 + 鎖 05:00
-  mem:  { next:+new Date(2026, 2,  2, 5, 0, 0, 0), done:false }, // 混沌回憶  2026/03/02 05:00
-  pure: { next:+new Date(2026, 1, 16, 5, 0, 0, 0), done:false }, // 虛構敘事  2026/02/16 05:00
-  ape:  { next:+new Date(2026, 1,  2, 5, 0, 0, 0), done:false }, // 末日幻影  2026/02/02 05:00
-  arbi: { next:+new Date(2026, 1, 13, 5, 0, 0, 0), done:false }, // 異相仲裁  2026/02/13 05:00
-  ver: { next:+new Date(2026, 1, 13, 5, 0, 0, 0), done:false }, // 版本更新  2026/02/13 05:00
-
-  // ver 你前面已經在處理 42 天版本錨點了，這裡保留你現有的寫法即可
-  // ver: { next: +next42(HSR_VER_BASE) },
-},
-    hoyo:{ daily:{ last:null } },
-    zzz: { daily:{ last:null }, energy:240 },
-    cats:{ daily:{ last:null }, weekend:{ last:null } },
-    pogo:{ spin:{ last:null }, catch:{ last:null } },
-    psleep:{ meal:{ last:null } },
-    animal:{ daily:{ last:null } },
-    noti:{ daily:{ last:null } },
-    nsfw:{ daily:{ last:null }, ticket:0 },
-    meta:{ lastReset: null }
-  };
+function loadState(raw){
+  const state = deepMergeDefaults(defaultState(), raw || {});
+  // 舊版 next 是自動推估值。保留本輪勾選，只有使用者確認過的日期能觸發重置。
+  for(const [id,list] of Object.entries(cycles)){
+    for(const {key,day} of list){
+      const entry = state[id][key];
+      if(!day && entry.manual !== true) entry.next = null;
+    }
+  }
+  delete state.pogo;
+  delete state.animal;
+  return state;
 }
 
 /* =========================
@@ -601,11 +557,17 @@ const firebaseConfig = {
   messagingSenderId: "105770576221",
   appId: "1:105770576221:web:dd3a57ce4e051bda91a0b4"
 };
-if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-const db = firebase.firestore();
-let CURRENT_UID = null;
-const googleProvider = new firebase.auth.GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+let db = null, CURRENT_UID = null, googleProvider = null;
+try{
+  if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+  db = firebase.firestore();
+  googleProvider = new firebase.auth.GoogleAuthProvider();
+  googleProvider.setCustomParameters({ prompt:'select_account' });
+}catch(e){
+  db = null;
+  $('#btnLogin').hidden = true;
+  $('#syncNote').textContent = '雲端服務無法載入，目前僅使用本機紀錄。';
+}
 
 function userDoc(){ return db.collection('daily').doc(CURRENT_UID); }
 
@@ -648,6 +610,7 @@ async function ensureNotificationPermission() {
 
 /** 寫 token 至 /daily/<uid>/tokens/<token>，避免重複寫入 */
 async function upsertTokenToFirestore(uid, token) {
+  if (uid !== CURRENT_UID) return;
   const docRef = userDoc().collection('tokens').doc(token);
   await docRef.set({
     token,
@@ -710,32 +673,28 @@ async function bindTokenRefresh(reg, uid) {
   });
 }
 
-/** 與登入流程串接 */
-firebase.auth().onAuthStateChanged(async (user) => {
-  CURRENT_UID = user ? user.uid : null;
-  if (typeof updateLoginUI === 'function') updateLoginUI(user);
-
+async function startNotifications(user){
   if (!user || !messaging) return;
-
-  try {
+  try{
     const reg = await ensureSW();
-    await ensurePushToken(reg, user.uid);
-    await bindTokenRefresh(reg, user.uid);
-  } catch (e) {
-    console.error('[FCM] 初始化失敗：', e);
-  }
-});
-
-// 可選：登出時清理本機快取（不刪雲端，保留裝置清單）
-async function clearLocalFcmCacheOnSignOut() {
-  localStorage.removeItem('fcm-token');
+    await ensurePushToken(reg,user.uid);
+    await bindTokenRefresh(reg,user.uid);
+  }catch(e){ console.error('[FCM] 初始化失敗：', e); }
 }
 
 /* =========================
    雲端讀寫
    ========================= */
-async function cloudLoad(){ if(!CURRENT_UID) return null; const snap=await userDoc().get(); return snap.exists ? snap.data() : null; }
-async function cloudSave(state){ if(!CURRENT_UID) return; await userDoc().set(state, { merge:true }); }
+async function cloudSave(data){
+  if (!CURRENT_UID) return;
+  try{
+    await userDoc().set(data, {merge:true});
+    $('#syncNote').textContent = '';
+  }catch(e){
+    $('#syncNote').textContent = '雲端同步失敗，請先保留這台裝置的本機紀錄。';
+    console.error('cloudSave',e);
+  }
+}
 
 /* =========================
    深度合併/序列化工具
@@ -748,20 +707,6 @@ function deepMergeDefaults(def, cur){
   for (const k of Object.keys(def)){ out[k] = deepMergeDefaults(def[k], cur[k]); }
   return out;
 }
-function normalizeForSave(s){
-  const j = JSON.parse(JSON.stringify(s));
-  const fix = (node)=>{
-    if(!node || typeof node!=='object') return;
-    for(const k in node){
-      const v = node[k];
-      if(v instanceof Date){ node[k]=+v; }
-      else if(v && typeof v==='object'){ fix(v); }
-    }
-  };
-  fix(j);
-  return j;
-}
-
 /* =========================
    樹脂自動回復（你原本的邏輯，略加防呆）
    ========================= */
@@ -771,7 +716,7 @@ function tickResinAutoOne(node){
     if (!node || typeof node!=='object') return;
     if (!Number.isFinite(node.val)) node.val = 0;
     if (typeof node.last!=='number'){ const t=Date.parse(node.last); node.last = Number.isFinite(t)?t:now; }
-    if (node.val >= 200){ node.val=200; node.last=now; return; }
+    if (node.val >= 200){ node.val=200; return; }
     const mins = Math.floor((now - node.last)/60000);
     if (mins < 8) return;
     const add = Math.floor(mins / 8);
@@ -793,139 +738,6 @@ function etaTo200(resin){
     const remain=200-resin.val, mins=remain*8, h=Math.floor(mins/60), m=mins%60;
     return `${h}小時${m}分`;
   }catch(e){ return '-'; }
-}
-/* ===== 共用：限制/更新/重繪 ===== */
-function clampResin(v){ return Math.max(0, Math.min(200, v|0)); }
-
-function renderResin(which){ // which: 'gsTw' | 'gsAs'
-  const r = STATE[which].resin;
-  const viewId = `#${which}_resin_view`;
-  const etaId  = `#${which}_resin_eta`;
-  const v = (r && Number.isFinite(r.val)) ? r.val : 0;
-  const show = document.querySelector(viewId);
-  const eta  = document.querySelector(etaId);
-  if (show) show.textContent = v;
-  if (eta)  eta.textContent  = etaTo200(STATE[which].resin);
-}
-
-function setResin(which, value){
-  const r = STATE[which].resin;
-  r.val  = clampResin(value);
-  r.last = Date.now();         // 以現在當作最新變動點
-  renderResin(which);
-  // 有存檔函式就叫它（沒有也不會壞）
-  if (typeof saveStateDebounced === 'function') saveStateDebounced();
-}
-
-function addResin(which, delta){
-  const r = STATE[which].resin;
-  setResin(which, (Number.isFinite(r.val) ? r.val : 0) + delta);
-}
-
-/* ===== 事件綁定：台服 ===== */
-// 選 A：-200
-const twMinus200 = document.querySelector('#gsTw_resin_minus200');
-if (twMinus200) twMinus200.addEventListener('click', ()=> addResin('gsTw', -200));
-
-/* ===== 事件綁定：亞服 ===== */
-// 選 A：-200
-const asMinus200 = document.querySelector('#gsAs_resin_minus200');
-if (asMinus200) asMinus200.addEventListener('click', () => addResin('gsAs', -200));
-
-/* =========================
-   週期刷新（唯一來源）
-   ========================= */
-function refreshCyclesOnOne(obj, kind){
-  let changed = false;
-  const todayK = dayKey();
-
-  if (kind==='daily' || kind==='spin' || kind==='catch' || kind==='weekend'){
-    if (kind === 'triple'){
-  const tk = tripleMealKey();
-  const lk = normalizeLastToTripleKey(obj.last);
-  if (lk && lk !== tk){
-    obj.last = null;
-    changed = true;
-  }
-}
-    const lk = normalizeLastToKey(obj.last);
-    if (lk && lk !== todayK){ obj.last = null; changed = true; }
-  }
-
-if (kind === 'abyss'){ // 淵月螺旋：以「今天」直接取下一個 1/16
-  if (obj){
-    const future = nextAbyssAfter(new Date());
-    if (!obj.next || +future !== +new Date(obj.next)){
-      obj.done = false;
-      obj.next = +future;
-      changed  = true;
-    }
-  }
-}
-
-if (kind === 'poem'){ // 劇詩：以「今天」直接取下一個每月 1 日
-  if (obj){
-    const future = nextMonth1After(new Date());
-    if (!obj.next || +future !== +new Date(obj.next)){
-      obj.done = false;
-      obj.next = +future;
-      changed  = true;
-    }
-  }
-}
-if (kind === 'ver'){
-  if (obj && obj.next){
-    const cur    = new Date(obj.next);
-    const future = advanceByDaysUntilFuture(cur, 42);
-    if (+future !== +cur){ if ('done' in obj) obj.done = false; obj.next = +future; changed = true; }
-  }
-}
-if (kind === 'hsr42'){
-  if (obj && obj.next){
-    const nextAt      = new Date(obj.next);
-    const boundary    = toLocal5AM(nextAt);     // 到期日 05:00
-    const earlyBound  = addDays(boundary, -1);  // 提前一天 05:00
-    const today5      = toLocal5AM(new Date());
-    if (today5 >= earlyBound){
-      const future = advanceByDaysUntilFuture(nextAt, 42);
-      if (+future !== +nextAt){ if ('done' in obj) obj.done = false; obj.next = +future; changed = true; }
-    }
-  }
-}  
-  return changed;
-}
-function refreshAllCycles(STATE){
-  let changed = false;
-  for (const k of ['gsTw','gsAs']){
-    const g = STATE[k]; if(!g) continue;
-    if (g.daily) changed = refreshCyclesOnOne(g.daily,'daily') || changed;
-    if (g.abyss) changed = refreshCyclesOnOne(g.abyss,'abyss') || changed;
-    if (g.poem)  changed = refreshCyclesOnOne(g.poem,'poem')   || changed;
-    if (g.ver)   changed = refreshCyclesOnOne(g.ver,'ver')     || changed;
-  }
-  if (STATE.hsr){
-    const h=STATE.hsr;
-    if (h.daily) changed = refreshCyclesOnOne(h.daily,'daily') || changed;
-    for (const key of ['mem','pure','ape','arbi']){
-      if (h[key]) changed = refreshCyclesOnOne(h[key],'hsr42') || changed;
-    }
-    if (h.ver) changed = refreshCyclesOnOne(h.ver,'ver') || changed;
-  }
-  if (STATE.hoyo?.daily) changed = refreshCyclesOnOne(STATE.hoyo.daily,'daily') || changed;
-  if (STATE.zzz?.daily)  changed = refreshCyclesOnOne(STATE.zzz.daily,'daily')  || changed;
-  if (STATE.cats){
-    if (STATE.cats.daily)   changed = refreshCyclesOnOne(STATE.cats.daily,'daily')   || changed;
-    if (STATE.cats.weekend) changed = refreshCyclesOnOne(STATE.cats.weekend,'weekend') || changed;
-  }
-  if (STATE.pogo){
-    if (STATE.pogo.spin)  changed = refreshCyclesOnOne(STATE.pogo.spin,'spin')  || changed;
-    if (STATE.pogo.catch) changed = refreshCyclesOnOne(STATE.pogo.catch,'catch')|| changed;
-  }
-  if (STATE.psleep?.meal) changed = refreshCyclesOnOne(STATE.psleep.meal,'triple') || changed;
-  if (STATE.animal?.daily) changed = refreshCyclesOnOne(STATE.animal.daily,'triple') || changed;
-  if (STATE.noti?.daily) changed = refreshCyclesOnOne(STATE.noti.daily,'daily') || changed;
-  if (STATE.nsfw?.daily) changed = refreshCyclesOnOne(STATE.nsfw.daily,'daily') || changed;
-  return changed;
 }
 function tripleMealKey(now = new Date()){
   const y = now.getFullYear();
@@ -952,145 +764,170 @@ function normalizeLastToTripleKey(last){
   if (last instanceof Date) return tripleMealKey(last);
   return null;
 }
-/* =========================
-   Pending：單一定義（UI + Firestore 回報）
-   ========================= */
-async function renderPending(){
-  const arr = [
-    STATE.gsTw.daily, STATE.gsAs.daily, STATE.hsr.daily, STATE.hoyo.daily, STATE.zzz.daily,
-    STATE.cats.daily, STATE.pogo.spin, STATE.pogo.catch, STATE.noti.daily, STATE.nsfw.daily
-  ];
-  const cnt = arr.filter(x => !x?.last).length;
-  const tk = tripleMealKey();
-
-  if (normalizeLastToTripleKey(STATE.psleep.meal.last) !== tk){
-    cnt++;
+// 勾選、計數與提醒共用同一份當前任務清單。週期任務另計。
+function dailyTasks(now){
+  const tasks = ['gsTw','gsAs','hsr','hoyo','zzz','cats','noti','nsfw']
+    .map(id => ({id:id+'_daily', model:STATE[id].daily}));
+  for(const account of Object.keys(accounts)){
+    for(const key of Object.keys(valleyTasks)){
+      tasks.push({id:account+'_'+key, model:STATE.valley[account][key]});
+    }
   }
+  tasks.push({id:'psleep_meal',model:STATE.psleep.meal,meal:true});
+  if (inWeekend(now)) tasks.push({id:'cats_weekend',model:STATE.cats.weekend});
+  return tasks;
+}
 
-  if (normalizeLastToTripleKey(STATE.animal.daily.last) !== tk){
-    cnt++;
+function renderDaily(now){
+  const today = dayKey(now), slot = tripleMealKey(now);
+  $('#todayStr').textContent = today;
+  $('#cats_weekend_row').hidden = !inWeekend(now);
+  const tasks = dailyTasks(now);
+  let pending = 0;
+  for(const {id, model, meal} of tasks){
+    const box = document.getElementById(id);
+    const done = meal ? normalizeLastToTripleKey(model.last) === slot
+                      : normalizeLastToKey(model.last) === today;
+    if (!done) {
+      pending++;
+      model.last = null;
+    }
+    box.checked = done;
+    box.onchange = () => {
+      model.last = !box.checked ? null : meal ? tripleMealKey() : Date.now();
+      refresh();
+    };
   }
-  $("#pendingCount").textContent = cnt;
+  for (const id of Object.keys(accounts)){
+    const count = Object.values(STATE.valley[id]).filter(item => item.last).length;
+    $('#'+id+'_progress').textContent = count + '/' + Object.keys(valleyTasks).length;
+  }
+  $('#pendingCount').textContent = pending;
+  STATE.meta.pendingCount = pending;
+  STATE.meta.dayToken = today;
+}
 
-  if (CURRENT_UID){
-    try{
-      const dayToken = ymd(new Date());
-      await userDoc().set({ meta:{ pendingCount:cnt, dayToken } }, { merge:true });
-    }catch(e){ console.error('[renderPending] Firestore 寫入失敗：', e); }
+function buildTables(){
+  $('#valleyTasks').innerHTML = Object.entries(valleyTasks).map(([key, name]) =>
+    `<tr><th scope="row">${name}</th>` +
+      Object.entries(accounts).map(([id, account]) =>
+        `<td><label><input type="checkbox" id="${id}_${key}" aria-label="${account}・${name}"></label></td>`
+      ).join('') + '</tr>'
+  ).join('');
+  for(const box of document.querySelectorAll('.game input[type=checkbox]')){
+    const game = box.closest('.game').querySelector('strong').textContent;
+    const item = box.closest('.g-row').querySelector('.g-left').textContent;
+    box.setAttribute('aria-label',game+'・'+item);
+  }
+  for(const [id,list] of Object.entries(cycles)){
+    $('#'+id+'_cycles').innerHTML = list.map(({key,name,day}) => {
+      const base = id+'_'+key;
+      const title = games[id]+'・'+name;
+      const date = day ? `<span class="cycle-date" id="${base}_next"></span>`
+        : `<button type="button" class="edit-date" id="${base}_next" aria-label="${title}下次更新時間"></button>`;
+      const done = key === 'ver' ? '' :
+        `<label class="ck"><input type="checkbox" id="${base}_done" aria-label="${title}本輪完成">本輪完成</label>`;
+      return `<div class="g-row cycle"><div class="g-left">${name}${day ? '（每月 '+day+' 日）' : ''}<br>${date}</div>${done}</div>`;
+    }).join('');
+    for(const item of list){
+      if(!item.day) $('#'+id+'_'+item.key+'_next').onclick = () => editSchedule(id,item);
+    }
   }
 }
 
-/* =========================
-   UI 綁定（沿用你原本的）
-   ========================= */
-function setText(id, txt){ const el=$(id.startsWith('#')?id:('#'+id)); if(el) el.textContent=txt; }
+const schedule = $('#schedule');
+const dateInput = $('#nextDate'), timeInput = $('#nextTime');
+const hm = d => y2(d.getHours()) + ':' + y2(d.getMinutes());
+$('#cancelDate').onclick = () => schedule.close();
+dateInput.oninput = timeInput.oninput = () => timeInput.setCustomValidity('');
 
-async function persist(){
-  saveLocal(STATE);
-  if (CURRENT_UID){
-    try{
-      const clean = normalizeForSave(STATE);
-      await cloudSave(clean);
-    }catch(e){ console.error('persist', e); }
+function editSchedule(id,{key,name}){
+  refresh();
+  const entry = STATE[id][key];
+  const next = entry.next ? new Date(entry.next) : null;
+  $('#scheduleGame').textContent = games[id];
+  $('#scheduleTitle').textContent = name;
+  $('#scheduleHint').textContent = key === 'ver'
+    ? '更新時間到後，日期會回到待設定。'
+    : '修改日期會保留本輪勾選。到期時會取消勾選，等待你設定下一輪。';
+  dateInput.min = ymd(new Date());
+  dateInput.value = next ? ymd(next) : '';
+  timeInput.value = next ? hm(next) : '05:00';
+  timeInput.setCustomValidity('');
+  $('#clearDate').hidden = !next;
+  function save(value){
+    // 編輯期間若剛好跨過原定時間，先結算舊的一輪。
+    refresh();
+    entry.next = value;
+    entry.manual = true;
+    schedule.close();
+    refresh();
   }
-}
-
-function bindDailyCheckbox(idPath, model){
-  const el=document.getElementById(idPath); if(!el) return;
-  el.checked = !!model.last;
-  el.onchange = async ()=>{
-    model.last = el.checked ? Date.now() : null;
-    await persist();
-    renderPending();
+  $('#clearDate').onclick = () => save(null);
+  $('#scheduleForm').onsubmit = e => {
+    e.preventDefault();
+    const next = +new Date(dateInput.value+'T'+timeInput.value);
+    if(!Number.isFinite(next) || next <= Date.now()){
+      timeInput.setCustomValidity('請選擇未來的更新時間。');
+      timeInput.reportValidity();
+      return;
+    }
+    save(next);
   };
-}
-function bindSpin(id, model){
-  const el=document.getElementById(id); if(!el) return;
-  el.checked = !!model.last;
-  el.onchange = async ()=>{ model.last = el.checked ? Date.now() : null; await persist(); renderPending(); };
-}
-function bindPoGo(idCatch, idSpin){ bindSpin(idSpin, STATE.pogo.spin); bindSpin(idCatch, STATE.pogo.catch); }
-
-function bindGenshinOne(prefix, node){
-  const v = id => document.getElementById(prefix+'_'+id);
-  const view=v('resin_view'), eta=v('resin_eta');
-  function paintResin(){ view.textContent = node.resin.val; eta.textContent = etaTo200(node.resin); }
-  v('resin_minus10').onclick = async ()=>{ node.resin.val=Math.max(0,node.resin.val-10); node.resin.last=Date.now(); paintResin(); await persist(); };
-  v('resin_minus1' ).onclick = async ()=>{ node.resin.val=Math.max(0,node.resin.val-1 ); node.resin.last=Date.now(); paintResin(); await persist(); };
-  v('resin_plus1'  ).onclick = async ()=>{ node.resin.val=Math.min(200,node.resin.val+1 ); node.resin.last=Date.now(); paintResin(); await persist(); };
-  v('resin_plus10' ).onclick = async ()=>{ node.resin.val=Math.min(200,node.resin.val+10); node.resin.last=Date.now(); paintResin(); await persist(); };
-  paintResin();
-
-  bindDailyCheckbox(prefix+"_daily", node.daily);
-
-  setText(prefix+"_abyss_next", fmtDate(node.abyss.next));
-  const ckA=v('abyss_done'); if(ckA){ ckA.checked=!!node.abyss.done; ckA.onchange=async ()=>{ node.abyss.done=ckA.checked; await persist(); }; }
-
-  setText(prefix+"_poem_next", fmtDate(node.poem.next));
-  const ckP=v('poem_done'); if(ckP){ ckP.checked=!!node.poem.done; ckP.onchange=async ()=>{ node.poem.done=ckP.checked; await persist(); }; }
-
-  setText(prefix+"_ver_next", fmtDate(node.ver.next));
+  schedule.showModal();
 }
 
-function bindHSR(){
-  bindDailyCheckbox("hsr_daily", STATE.hsr.daily);
-  function one(key, labelId, ckId){
-    setText(labelId, fmtDate(STATE.hsr[key].next));
-    const ck = document.getElementById(ckId);
-    if(!ck) return;
-    ck.checked = !!STATE.hsr[key].done;
-    ck.onchange = async ()=>{ STATE.hsr[key].done = ck.checked; await persist(); };
+function renderCycles(now){
+  for(const [id,list] of Object.entries(cycles)){
+    for(const {key,day} of list){
+      const entry = STATE[id][key];
+      if(day){
+        const future = nextMonthly(day,now);
+        if(+new Date(entry.next) !== future){
+          entry.done = false;
+          entry.next = future;
+        }
+      }else if(entry.next && entry.next <= +now){
+        entry.done = false;
+        entry.next = null;
+      }
+      const base = '#'+id+'_'+key;
+      const next = entry.next && new Date(entry.next);
+      $(base+'_next').textContent = next
+        ? (day ? '下次 ' : '') + fmtDate(next)+' '+hm(next)+(day ? '' : ' · 更改')
+        : '待設定 · 設定日期';
+      const box = $(base+'_done');
+      if(box){
+        box.checked = !!entry.done;
+        box.onchange = () => { entry.done = box.checked; refresh(); };
+      }
+    }
   }
-  one('mem',"hsr_mem_next","hsr_mem_done");
-  one('pure',"hsr_pure_next","hsr_pure_done");
-  one('ape',"hsr_ape_next","hsr_ape_done");
-  one('arbi',"hsr_arbi_next","hsr_arbi_done");
-  setText("hsr_ver_next", fmtDate(STATE.hsr.ver.next));
 }
 
-function bindHoyo(){ bindDailyCheckbox("hoyo_daily", STATE.hoyo.daily); }
+function bindResin(id){
+  const node = STATE[id].resin;
+  const get = key => $('#'+id+'_resin_'+key);
+  get('view').textContent = node.val;
+  get('eta').textContent = etaTo200(node);
+  for(const delta of [-200,-10,-1,1,10]){
+    get((delta < 0 ? 'minus' : 'plus')+Math.abs(delta)).onclick = () => {
+      node.val = Math.max(0,Math.min(200,node.val+delta));
+      node.last = Date.now();
+      bindResin(id);
+      persist();
+    };
+  }
+}
+
 function bindZZZ(){
-  bindDailyCheckbox("zzz_daily", STATE.zzz.daily);
   const view=$("#zzz_energy_view");
   function paint(){ view.textContent = STATE.zzz.energy; }
   paint();
   $("#zzz_claim").onclick = async ()=>{ STATE.zzz.energy = Math.min(STATE.zzz.energy+80, 960); if(STATE.zzz.energy>=960) STATE.zzz.energy=240; paint(); await persist(); };
   $("#zzz_reset").onclick = async ()=>{ STATE.zzz.energy = 240; paint(); await persist(); };
 }
-function toggleWeekendRow(){ const row=$("#cats_weekend_row"); if(row) row.style.display = inWeekend() ? "" : "none"; }
-function bindCats(){
-  bindDailyCheckbox("cats_daily", STATE.cats.daily);
-  toggleWeekendRow();
-  const ck=$("#cats_weekend");
-  if(ck){ ck.checked=!!STATE.cats.weekend.last; ck.onchange=async ()=>{ STATE.cats.weekend.last=ck.checked?Date.now():null; await persist(); }; }
-}
-function bindPoGoAll(){ bindPoGo("pogo_catch","pogo_spin"); }
-function bindTripleCheckbox(idPath, model){
-  const el = document.getElementById(idPath);
-  if(!el) return;
-
-  const tk = tripleMealKey();
-  const lk = normalizeLastToTripleKey(model.last);
-
-  el.checked = lk === tk;
-
-  el.onchange = async ()=>{
-    model.last = el.checked ? tripleMealKey() : null;
-    await persist();
-    renderPending();
-  };
-}
-
-function bindPSleep(){
-  bindTripleCheckbox("psleep_meal", STATE.psleep.meal);
-}
-
-function bindAnimal(){
-  bindTripleCheckbox("animal_daily", STATE.animal.daily);
-}
-function bindNoti(){ bindDailyCheckbox("noti_daily", STATE.noti.daily); }
 function bindNSFW(){
-  bindDailyCheckbox("nsfw_daily", STATE.nsfw.daily);
   const ctr=$("#nsfw_ticket_ctr"), inc=$("#nsfw_ticket_inc");
   const paint=()=>{ ctr.textContent = `${STATE.nsfw.ticket} / 3`; };
   paint();
@@ -1109,105 +946,105 @@ function colorizePlusMinus(){
   });
 }
 
-function render(){
-  const now = new Date();
-  $("#todayStr").textContent = ymd(now);
-  tickResinAuto();
-  bindGenshinOne("gsTw", STATE.gsTw);
-  bindGenshinOne("gsAs", STATE.gsAs);
-  bindHSR(); bindHoyo(); bindZZZ(); bindCats(); bindPoGoAll(); bindPSleep(); bindAnimal(); bindNoti(); bindNSFW();
-  renderPending();
-  colorizePlusMinus();
-  setInterval(tickResinAuto, 60*1000);
-}
+let STATE = loadState(loadLocal());
+let saved = structuredClone(STATE);
+let lastMinute = null;
 
-async function refreshAndRenderOnce(){
-  const changed = refreshAllCycles(STATE);
-  if (changed){ try{ await persist(); }catch(e){ console.warn('persist after refresh failed', e); } }
-  render();
-}
-
-/* =========================
-   啟動
-   ========================= */
-let STATE = null;
-
-(async function bootstrap(){
-  // PWA 快取 SW（另行共存）
-  if ('serviceWorker' in navigator){
-    navigator.serviceWorker.register('./sw.js').catch(()=>{});
-  }
-
-  // 載入狀態 → 合併預設 → 刷新 → 存 → 渲染
-const local = loadLocal();
-STATE = deepMergeDefaults(defaultState(), local||{});
-
-// ★這裡套用延期（第一次啟動就處理）
-if (applyHsrDelayIfNeeded(STATE)) {
-  saveLocal(STATE);
-}
-
-await refreshAndRenderOnce();
-
-  // Auth 後再試取雲端
-  firebase.auth().onAuthStateChanged(async (user)=>{
-    CURRENT_UID = user ? user.uid : null;
-    updateLoginUI(user);
-    try{
-      if (user){
-        const cloud = await cloudLoad();
-　　　if (cloud && Object.keys(cloud).length > 0){
-  　　　STATE = deepMergeDefaults(defaultState(), cloud);
-　　　}else{
-  　　　STATE = deepMergeDefaults(defaultState(), STATE || loadLocal() || {});
-}
-        if (applyHsrDelayIfNeeded(STATE)) {
-  saveLocal(STATE);
-}
-      }else{
-        STATE = deepMergeDefaults(defaultState(), loadLocal() || {});
-      }
-      await refreshAndRenderOnce();
-    }catch(e){ console.error(e); }
-  });
-
-  // 回到前景與每小時巡檢
-  document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible') refreshAndRenderOnce(); });
-  setInterval(refreshAndRenderOnce, 60*60*1000);
-})();
-// ===== HSR 4.0 延期：把既有 localStorage 的 HSR 42天錨點整包平移 =====
-function applyHsrDelayIfNeeded(state) {
-  if (!state || !state.hsr) return false;
-
-  // 目標：4.0 版本更新錨點（本地時間 2026/02/13 05:00）
-  const TARGET_VER_BASE = +new Date(2026, 1, 13, 5, 0, 0, 0); // 注意：month 1 = 2月
-
-  // 防止重複套用（用 meta 做一次性標記）
-  state.meta = state.meta || {};
-  const MARK = "hsr_ver_base_20260213_0500_applied";
-  if (state.meta[MARK]) return false;
-
-  const h = state.hsr;
-
-  // 找舊錨點：用 ver.next 當基準（你頁面顯示「版本更新(42天)」那個）
-  const oldBase = h.ver && typeof h.ver.next === "number" ? h.ver.next : null;
-  if (!oldBase) return false;
-
-  // 只在「舊的比新的早」時才平移（避免你已手動改過還被再推一次）
-  const delta = TARGET_VER_BASE - oldBase;
-  if (!(delta > 0 && delta < 60 * 24 * 60 * 60 * 1000)) return false; // 只接受 0~60天內的合理延期
-
-  // 同步平移這幾個 42天項目
-  const keys = ["mem", "pure", "ape", "arbi", "ver"];
-  for (const k of keys) {
-    if (h[k] && typeof h[k].next === "number") {
-      h[k].next += delta;
+// Firestore 合併只送變動欄位，避免在其他裝置勾每日時蓋掉新排程。
+function changes(before, after){
+  const patch = {};
+  for(const [key,value] of Object.entries(after)){
+    if(value && typeof value === 'object' && !Array.isArray(value)){
+      const diff = changes(before?.[key],value);
+      if(Object.keys(diff).length) patch[key] = diff;
+    }else if(value !== before?.[key]){
+      patch[key] = value;
     }
   }
-
-  state.meta[MARK] = Date.now();
-  return true;
+  return patch;
 }
+
+function applyPatch(state, patch){
+  for(const [key,value] of Object.entries(patch)){
+    if(value && typeof value === 'object' && state[key]) applyPatch(state[key],value);
+    else state[key] = value;
+  }
+}
+
+function persist(forceLocal = false){
+  const patch = changes(saved,STATE);
+  const changed = Object.keys(patch).length > 0;
+  if(!changed && !forceLocal) return;
+  if(patch.meta || patch.valley || patch.psleep || patch.cats ||
+      Object.values(patch).some(v => v?.daily)){
+    patch.meta = {...patch.meta, pendingCount:STATE.meta.pendingCount, dayToken:STATE.meta.dayToken};
+  }
+  saved = structuredClone(STATE);
+  try{ saveLocal(STATE); }
+  catch(e){ $('#syncNote').textContent = '無法儲存到本機，請檢查瀏覽器儲存空間。'; }
+  if(changed && CURRENT_UID) return cloudSave(patch);
+}
+
+function refresh(forceLocal = false){
+  const now = new Date();
+  lastMinute = Math.floor(+now/60000);
+  tickResinAuto();
+  bindResin('gsTw');
+  bindResin('gsAs');
+  bindZZZ();
+  bindNSFW();
+  renderDaily(now);
+  renderCycles(now);
+  persist(forceLocal);
+}
+
+buildTables();
+colorizePlusMinus();
+refresh(true);
+const initialLocal = structuredClone(STATE);
+if(db){
+  let authVersion = 0;
+  firebase.auth().onAuthStateChanged(async user => {
+    const version = ++authVersion;
+    CURRENT_UID = null;
+    updateLoginUI(user);
+    if(!user) return;
+    const beforeLoad = version === 1 ? initialLocal : structuredClone(STATE);
+    try{
+      const snap = await db.collection('daily').doc(user.uid).get();
+      if(version !== authVersion) return;
+      const localChanges = changes(beforeLoad, STATE);
+      const cloud = snap.exists ? snap.data() : null;
+      if(schedule.open) schedule.close();
+      if(cloud && Object.keys(cloud).length){
+        // 載入期間的手動操作不能被較早的雲端快照蓋掉。
+        STATE = loadState(cloud);
+        saved = structuredClone(cloud);
+        applyPatch(STATE,localChanges);
+      }else{
+        saved = {};
+      }
+      CURRENT_UID = user.uid;
+      $('#syncNote').textContent = '';
+      refresh(true);
+      startNotifications(user);
+    }catch(e){
+      $('#syncNote').textContent = '無法讀取雲端紀錄，目前僅使用本機。';
+      console.error('load daily',e);
+    }
+  });
+}
+
+// 對齊分鐘邊界，回到前景立即補算。只在啟動時建立一次計時器。
+function scheduleRefresh(){
+  setTimeout(() => {
+    if(!document.hidden && Math.floor(Date.now()/60000) !== lastMinute) refresh();
+    scheduleRefresh();
+  },60000-Date.now()%60000);
+}
+scheduleRefresh();
+document.addEventListener('visibilitychange', () => { if(!document.hidden) refresh(); });
+window.addEventListener('pageshow', e => { if(e.persisted) refresh(); });
 /* =========================
    登入 UI
    ========================= */
