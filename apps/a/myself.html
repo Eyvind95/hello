@@ -303,7 +303,7 @@
         <div id="swatches" class="choices"></div>
         <input type="color" id="categoryColor" aria-label="自訂分類顏色" />
         <input type="text" id="hexColor" maxlength="7" aria-label="分類色碼" pattern="#[a-fA-F0-9]{6}" title="請輸入 # 加上六位十六進位色碼" />
-        <small>同帳戶的同名分類沿用最新配色</small>
+        <small>銀行同名分類沿用最新配色</small>
       </div>
       <label id="customNote" hidden>自訂備註<input id="noteInput" placeholder="請輸入備註" /></label>
       <p id="transferHint" hidden>互轉只調整兩邊餘額，不計入收入或支出。刪除時會同時撤銷兩邊的變動。</p>
@@ -1087,17 +1087,17 @@ const categoryOf = it => {
   return accountOf(it)==="bank" ? name || "其他" : walletColors.has(name) ? name : "其他";
 };
 let mode = "wallet", detail = "wallet";
-let colors = {wallet:new Map(walletColors), bank:new Map()};
+const colors = {wallet:walletColors, bank:new Map()};
 function refreshColors(){
-  colors = {wallet:new Map(walletColors), bank:new Map()};
-  const stamps = {wallet:new Map(),bank:new Map()};
+  colors.bank.clear();
+  const stamps = new Map();
   for(const it of entries){
-    if(it.type!=="expense") continue;
-    const a=accountOf(it), c=categoryOf(it), t=Number(it.createdAt)||0;
-    if(!colors[a].has(c)) colors[a].set(c,swatches[colors[a].size % swatches.length]);
-    if(isColor(it.categoryColor) && t >= (stamps[a].get(c) || 0)){
-      colors[a].set(c,it.categoryColor);
-      stamps[a].set(c,t);
+    if(it.type!=="expense" || accountOf(it)!=="bank") continue;
+    const c=categoryOf(it), t=Number(it.createdAt)||0;
+    if(!colors.bank.has(c)) colors.bank.set(c,swatches[colors.bank.size % swatches.length]);
+    if(isColor(it.categoryColor) && t >= (stamps.get(c) || 0)){
+      colors.bank.set(c,it.categoryColor);
+      stamps.set(c,t);
     }
   }
   $("#bankNames").replaceChildren(...Array.from(colors.bank.keys(),name=>new Option(name,name)));
@@ -1114,7 +1114,6 @@ function syncForm(){
   const moving = mode==="transfer", spending = !moving && $("#type").value==="expense";
   const bank = mode==="bank" && spending, wallet = mode==="wallet" && spending;
   const food = wallet && chosenCategory()==="吃";
-  const showColor = spending && (bank || !!chosenCategory());
   $("#typeField").hidden=moving;
   $("#transferHint").hidden=$("#directionField").hidden=!moving;
   $("#bankField").hidden=!bank;
@@ -1127,12 +1126,12 @@ function syncForm(){
     radio.disabled=!food;
     if(!food) radio.checked=false;
   }
-  $("#colorArea").hidden=$("#hexColor").disabled=!showColor;
+  $("#colorArea").hidden=$("#categoryColor").disabled=$("#hexColor").disabled=!bank;
   $("#addBtn").textContent=moving ? "確認互轉" : "加入";
   $("#frequent").hidden=mode!=="wallet";
   $(".compose").dataset.mode=mode;
   for(const btn of $$("#accountSwitch button")) btn.setAttribute("aria-pressed",String(btn.dataset.mode===mode));
-  if(showColor) paintChoice(colors[mode].get(chosenCategory()) || swatches[colors.bank.size % swatches.length]);
+  if(bank) paintChoice(colors.bank.get(chosenCategory()) || swatches[colors.bank.size % swatches.length]);
 }
 $("#foodOptions").innerHTML = foods.map(name =>
   '<label><input type="radio" name="food" value="'+name+'"><span>'+name+'</span></label>'
@@ -1219,7 +1218,7 @@ $("#entryForm").addEventListener("submit",e=>{
   const item={account,date,type,amount,category,note};
   if(type==="transfer") item.toAccount=other(account);
   if(type==="expense"){
-    item.categoryColor=$("#categoryColor").value;
+    if(account==="bank") item.categoryColor=$("#categoryColor").value;
     if(account==="wallet" && category==="吃") item.subCategory=$("#foodOptions input:checked").value;
   }
   addEntry(item);
@@ -1629,7 +1628,7 @@ function renderFrequentPairs(list){
         return;
       }
       const copy={account:"wallet",date:ymdLocal(new Date()),type:"expense",amount:row.amount,
-        category:row.category,categoryColor:colors.wallet.get(row.category),note:""};
+        category:row.category,note:""};
       if(row.subCategory) copy.subCategory=row.subCategory;
       addEntry(copy);
     };
