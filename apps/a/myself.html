@@ -34,6 +34,8 @@
   header{margin-bottom:14px}
   .muted,small,dt,label,.opening,.form-line,.balance span,p,th{color:var(--muted);font-size:13px}
   #fbWho{margin-left:auto;overflow-wrap:anywhere}
+  #fbLoginBtn{color:#101318;background:var(--wallet);font-weight:700}
+  #fbLoginBtn:disabled{opacity:.65;cursor:wait}
   .spacer{flex:1}
   .period{gap:4px}
   button,input,select,.tools summary{font:inherit;border:1px solid var(--border);border-radius:9px;padding:8px 12px;color:inherit;background:#24272e;min-width:0}
@@ -116,7 +118,7 @@
     .card{padding:14px}
     .pair{grid-template-columns:1fr;gap:0}
     .distribution{grid-template-columns:40% minmax(0,1fr)}
-    #fbWho{margin:0;flex:1 1 55%}
+    #fbWho{margin:0;flex:1 1 115px;min-width:0}
     .tools{gap:6px}
     #rangeHint{width:100%}
     .seg button{padding:8px}
@@ -231,8 +233,9 @@
       <button id="nextMonth" aria-label="下一個月">›</button>
     </div>
     <span id="fbWho" class="muted" role="status">載入登入服務…</span>
-    <button id="fbLoginBtn" style="display:none">登入</button>
-    <button id="fbLogoutBtn" style="display:none">登出</button>
+    <button id="fbLoginBtn" type="button" disabled>Google 登入</button>
+    <button id="fbRetryBtn" type="button" hidden>重試</button>
+    <button id="fbLogoutBtn" type="button" hidden>登出</button>
   </header>
   <div class="tools">
     <span class="muted" id="rangeHint"></span>
@@ -400,7 +403,7 @@
    =========================== */
 
 (() => {
-  const BUILD = "v14-fast-login";
+  const BUILD = "v15-google-login";
   console.log("Build:", BUILD);
 
   /* ============== Firebase（沿用你的專案設定） ============== */
@@ -426,12 +429,6 @@
     });
     sdk.addEventListener("error",()=>resolve(false));
   });
-
-  function isStandaloneLike () {
-    return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
-        || window.navigator.standalone === true
-        || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  }
 
   function userDoc(){ return db.collection("users").doc(CURRENT_UID); }
   function colEntries(){ return userDoc().collection("entries"); }
@@ -982,32 +979,58 @@ if(dateEl && monthPicker){
 }
 
   /* ============== Google 登入 / 登出 ============== */
+  const loginBtn=$("#fbLoginBtn"), retryBtn=$("#fbRetryBtn"), who=$("#fbWho");
+  let loginBusy=false, loginTimer, deferredGuest=false;
+  function showSlowLogin(){
+    retryBtn.hidden=false;
+    who.textContent=loginBusy ? "Google 登入尚未完成" :
+      googleProvider ? "帳號確認較慢，可手動登入" : "登入服務載入較慢";
+  }
+  retryBtn.onclick=()=>{
+    if(($("#amount").value || $("#noteInput").value || $("#bankCategory").value) &&
+       !confirm("重試會重新載入頁面，尚未加入的內容會消失。繼續嗎？"))return;
+    location.reload();
+  };
   async function googleLogin(){
+    if(loginBusy || CURRENT_UID || !googleProvider)return;
+    loginBusy=true;
+    const guestWasReady=!$("#addBtn").disabled;
+    $("#addBtn").disabled=true;
+    loginBtn.disabled=true;
+    retryBtn.hidden=true;
+    clearTimeout(loginTimer);
+    who.textContent="請在 Google 視窗選擇帳號…";
+    loginTimer=setTimeout(showSlowLogin,12000);
+    let message="";
     try{
-      if(isStandaloneLike()){
-        await firebase.auth().signInWithRedirect(googleProvider);
-        return;
-      }
+      // 直接由點擊開啟視窗，不等自動登入回報。只有瀏覽器攔截時才提供轉址。
       await firebase.auth().signInWithPopup(googleProvider);
     }catch(e){
-      const code = e.code || "";
-      const needRedirect = [
-        "auth/operation-not-supported-in-this-environment",
-        "auth/popup-blocked",
-        "auth/popup-closed-by-user",
-        "auth/cancelled-popup-request"
-      ];
-      if(needRedirect.includes(code)){
-        try{
-          await firebase.auth().signInWithRedirect(googleProvider);
-          return;
-        }catch(err2){
-          alert("改用 Redirect 仍失敗：\n" + (err2.message || err2));
+      if(CURRENT_UID)return;
+      if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment"].includes(e.code)){
+        message="瀏覽器無法開啟登入視窗";
+        if(confirm("瀏覽器無法開啟登入視窗。要改用本頁跳轉到 Google 登入嗎？未加入的內容會消失。")){
+          try{
+            await firebase.auth().signInWithRedirect(googleProvider);
+          }catch(err){message="跳轉登入失敗（"+(err.code || "請重試")+"）";}
         }
-      }else if(code === "auth/unauthorized-domain"){
-        alert("此網域未加入 Firebase 允許清單：\nFirebase > Authentication > Settings > Authorized domains\n加入 eyvind95.github.io");
+      }else if(["auth/popup-closed-by-user","auth/cancelled-popup-request"].includes(e.code)){
+        message="已取消登入";
       }else{
-        alert("Google 登入失敗：\n" + (e.message || e));
+        message="Google 登入失敗（"+(e.code || "請重試")+"）";
+      }
+    }finally{
+      clearTimeout(loginTimer);
+      loginBusy=false;
+      loginBtn.disabled=false;
+      if(!CURRENT_UID){
+        if(deferredGuest && message)await onAccountChanged(null);
+        if(CURRENT_UID)return;
+        if(guestWasReady)$("#addBtn").disabled=false;
+        who.textContent=message || "確認帳號中…";
+        retryBtn.hidden=!!loadVersion && !message;
+        if(!loadVersion)loginTimer=setTimeout(showSlowLogin,6000);
+        if(loadVersion)who.textContent+=" · 僅存本機";
       }
     }
   }
@@ -1025,30 +1048,36 @@ if(dateEl && monthPicker){
   }
   lockLedger(true);
   $(".compose").inert=false; // 可先填草稿，身分未確認前禁止送出
-  const slowLogin=setTimeout(()=>{
-    if(!loadVersion) $("#fbWho").textContent="登入較慢，可先填寫，確認帳號後再加入";
-  },6000);
+  loginTimer=setTimeout(showSlowLogin,6000);
   function loginFailed(err){
-    clearTimeout(slowLogin);
+    clearTimeout(loginTimer);
     console.error("登入服務連線失敗",err);
-    $("#fbWho").textContent="無法確認帳號，請確認網路後重新整理";
+    who.textContent=googleProvider ? "無法確認帳號，請重試" : "登入服務載入失敗";
+    retryBtn.hidden=false;
     lockLedger(true);
   }
   $("#authSdk").addEventListener("error",loginFailed);
   $("#authSdk").addEventListener("load",()=>{
     try{
       if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
-      $("#fbWho").textContent="確認帳號中，可先填寫…";
       googleProvider=new firebase.auth.GoogleAuthProvider();
       googleProvider.setCustomParameters({prompt:"select_account"});
       const auth=firebase.auth();
+      // SDK 已就緒即可手動登入，帳本仍須等待身分確認。
+      loginBtn.disabled=false;
+      who.textContent="確認帳號中，可先填寫…";
+      clearTimeout(loginTimer);
+      loginTimer=setTimeout(showSlowLogin,6000);
       auth.onAuthStateChanged(onAccountChanged,loginFailed);
       auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});
     }catch(e){loginFailed(e);}
   });
 
   async function onAccountChanged(user){
-    clearTimeout(slowLogin);
+    // 手動登入時，自動驗證可能先回傳匿名狀態。等使用者完成或取消再開放記帳。
+    if(!user && loginBusy && !loadVersion){deferredGuest=true;return;}
+    deferredGuest=false;
+    if(user || !loginBusy)clearTimeout(loginTimer);
     const version=++loadVersion;
     lockLedger(true);
     refreshing=!!user;
@@ -1111,16 +1140,11 @@ if(dateEl && monthPicker){
   }
 
   function updateLoginUI(user){
-    if(!$("#fbWho")) return;
-    if(user){
-      $("#fbWho").textContent = `已登入：${user.email || "Google 帳號"}`;
-      if($("#fbLoginBtn")) $("#fbLoginBtn").style.display="none";
-      if($("#fbLogoutBtn")) $("#fbLogoutBtn").style.display="";
-    }else{
-      $("#fbWho").textContent = "(未登入：匿名模式，僅本裝置)";
-      if($("#fbLoginBtn")) $("#fbLoginBtn").style.display="";
-      if($("#fbLogoutBtn")) $("#fbLogoutBtn").style.display="none";
-    }
+    loginBtn.hidden=!!user;
+    $("#fbLogoutBtn").hidden=!user;
+    retryBtn.hidden=true;
+    if(user) who.textContent="已登入："+(user.email || "Google 帳號");
+    else if(!loginBusy) who.textContent="未登入，僅存本機";
   }
 
 /* ============== 帳戶與分類 ============== */
@@ -1872,7 +1896,7 @@ function renderFrequentPairs(list){
   }
 
   /* Google 登入/登出按鈕 */
-  if($("#fbLoginBtn")) $("#fbLoginBtn").addEventListener("click", googleLogin);
+  loginBtn.addEventListener("click",googleLogin);
   if($("#fbLogoutBtn")) $("#fbLogoutBtn").addEventListener("click", googleLogout);
 
 
