@@ -10,10 +10,14 @@
 <link rel="apple-touch-icon" href="6.png" />
 <link rel="manifest" href="https://eyvind95.github.io/hello/apps/a/myself.webmanifest" />
 
-<!-- Firebase v8 compat（穩定） -->
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+<!-- 先載入介面。Auth 就緒即開始確認身分，不必等 Firestore。 -->
+<link rel="preconnect" href="https://www.gstatic.com" />
+<link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
+<link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin />
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
+<script defer src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script defer id="authSdk" src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script defer id="firestoreSdk" src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
 
 <style>
   :root{color-scheme:dark;--wallet:#6be2c6;--bank:#b9a5ff;--border:#363940;--muted:#b6bac4;--ok:#78e0b1;--danger:#ff937e}
@@ -55,6 +59,7 @@
   label{display:grid;gap:5px;min-width:0}
   label input,label select,#addBtn{width:100%;height:44px;font-size:16px;color:white}
   input,select{background:#111419}
+  #addBtn:disabled{opacity:.55;cursor:wait}
   #addBtn{grid-column:-2/-1;grid-row:1;color:#101318}
   .form-line,#customNote,#transferHint{grid-column:1/-1}
   .choices{gap:7px}
@@ -225,7 +230,7 @@
       <input type="month" id="monthPicker" aria-label="選擇月份" />
       <button id="nextMonth" aria-label="下一個月">›</button>
     </div>
-    <span id="fbWho" class="muted" role="status">正在載入…</span>
+    <span id="fbWho" class="muted" role="status">載入登入服務…</span>
     <button id="fbLoginBtn" style="display:none">登入</button>
     <button id="fbLogoutBtn" style="display:none">登出</button>
   </header>
@@ -293,7 +298,7 @@
           <option value="custom">請輸入備註</option>
         </select>
       </label>
-      <button id="addBtn" type="submit">加入</button>
+      <button id="addBtn" type="submit" disabled>加入</button>
       <div id="foodArea" class="form-line" hidden>
         <span>吃的細項</span>
         <div id="foodOptions" class="choices"></div>
@@ -395,7 +400,7 @@
    =========================== */
 
 (() => {
-  const BUILD = "v13-wallet-bank";
+  const BUILD = "v14-fast-login";
   console.log("Build:", BUILD);
 
   /* ============== Firebase（沿用你的專案設定） ============== */
@@ -408,22 +413,19 @@
     appId: "1:105770576221:web:4256dca5ec54b7cf91a0b4"
   };
 
-  function initFirebaseApp(){
-    if(!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-  }
-  if(!window.firebase?.auth || !window.firebase?.firestore){
-    document.getElementById("fbWho").textContent="Firebase 未載入，請確認網路再重新整理。";
-    return;
-  }
-  initFirebaseApp();
-
-  /* ============== Firestore 與 UID ============== */
-  let db = firebase.firestore();
+  let db, googleProvider;
   let CURRENT_UID = null;
-  const googleProvider = new firebase.auth.GoogleAuthProvider();
-  googleProvider.setCustomParameters({ prompt: "select_account" });
-
-  firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});
+  // defer 保留 SDK 順序。個別監聽完成事件，不等背景圖或其他 SDK。
+  const firestoreReady = new Promise(resolve=>{
+    const sdk=document.getElementById("firestoreSdk");
+    sdk.addEventListener("load",()=>{
+      try{
+        db=firebase.firestore();
+        resolve(true);
+      }catch(e){ console.error("Firestore 初始化失敗",e); resolve(false); }
+    });
+    sdk.addEventListener("error",()=>resolve(false));
+  });
 
   function isStandaloneLike () {
     return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
@@ -503,10 +505,8 @@
   const ledgerKey = key=>key+storageSuffix;
   const INITIALS_KEY = "ledgerInitials_v1";
 
-  const fmtMoney = (n) =>
-    new Intl.NumberFormat("zh-Hant-TW", { style: "currency", currency: "TWD" })
-      .format(Number(n)||0);
-
+  const moneyFormat = new Intl.NumberFormat("zh-Hant-TW", {style:"currency", currency:"TWD"});
+  const fmtMoney = n => moneyFormat.format(Number(n)||0);
 
   // ✅ 全程用本地 00:00，避免 UTC 偏移
   const toDate = (s) => {
@@ -734,11 +734,7 @@
     const list = [];
     const snap = await colEntries().get({source:"server"});
     snap.forEach(doc => list.push(doc.data()));
-    list.sort((a,b)=>
-      (a.date===b.date
-        ? (a.createdAt||0)-(b.createdAt||0)
-        : a.date.localeCompare(b.date))
-    );
+    // 待同步的交易合併後再一起排序。
     return list;
   }
 
@@ -839,15 +835,12 @@ async function cloudSave(all){
     console.log("④ Firestore 期初月份更新成功");
   }
 
-  /* ============== 統一存取：雲端優先，失敗退本機 ============== */
-
-async function loadUnified(){
-  const version=loadVersion;
-  const localList = loadLocal();
-  const localIni  = loadInitialsLocal();
-
+  /* ============== 背景讀取與合併 ============== */
+async function loadUnified(localList,localIni,version){
   if(CURRENT_UID){
     try{
+      if(!(await firestoreReady))throw new Error("Firestore 未載入");
+      if(version!==loadVersion)return;
       const [cloudList,cloudIni,cloudDeleted]=await Promise.all([
         cloudLoad(),cloudLoadInitials(),cloudLoadEntryDeletions()
       ]);
@@ -903,6 +896,7 @@ async function loadUnified(){
       };
 
     }catch(e){
+      if(version!==loadVersion)return;
       console.error("雲端讀取失敗：", e);
 
       // 雲端出錯時，不碰本機
@@ -911,8 +905,9 @@ async function loadUnified(){
       const entryNotice = $("#entrySyncNotice");
       if(entryNotice) entryNotice.style.display = "none";
       return {
-        offline:true, denied:e.code==="permission-denied", list: localList,
-        initials: localIni
+        offline:true, denied:e.code==="permission-denied",
+        // 讀取期間使用者可能已經新增交易。
+        list: entries.length ? entries : localList, initials: localIni
       };
     }
   }
@@ -935,7 +930,8 @@ async function saveUnified(){
   saveLocal(entries);
   saveInitialsLocal(initials);
 
-  if(CURRENT_UID){
+  if(CURRENT_UID && !refreshing){
+    if(!db)throw new Error("Firestore 未載入");
     // 同裝置上的連續新增／刪除按順序同步，避免較慢的舊操作蓋回新狀態。
     const uidAtRequest=CURRENT_UID,version=loadVersion;
     const task=cloudSyncQueue.catch(()=>{}).then(async()=>{
@@ -1019,41 +1015,100 @@ if(dateEl && monthPicker){
   async function googleLogout(){
     await firebase.auth().signOut();
   }
-  let loadVersion=0;
+  let loadVersion=0, refreshing=false;
   function lockLedger(value){
-    for(const el of $$(".compose,#accounts,.transactions,#importBtn,#clearBtn,#ghLoadBtn,#aiViewBtn,#exportBtn,#ghSaveBtn")){
+    // 同步期間只開放新增，取得完整帳本後才開放匯入、清空、刪除及期初調整。
+    for(const el of $$("#accounts,.transactions,#importBtn,#clearBtn,#ghLoadBtn,#aiViewBtn,#exportBtn,#ghSaveBtn")){
       el.inert=value;
     }
+    $("#addBtn").disabled=value;
   }
   lockLedger(true);
-  firebase.auth().onAuthStateChanged(async (user)=>{
+  $(".compose").inert=false; // 可先填草稿，身分未確認前禁止送出
+  const slowLogin=setTimeout(()=>{
+    if(!loadVersion) $("#fbWho").textContent="登入較慢，可先填寫，確認帳號後再加入";
+  },6000);
+  function loginFailed(err){
+    clearTimeout(slowLogin);
+    console.error("登入服務連線失敗",err);
+    $("#fbWho").textContent="無法確認帳號，請確認網路後重新整理";
+    lockLedger(true);
+  }
+  $("#authSdk").addEventListener("error",loginFailed);
+  $("#authSdk").addEventListener("load",()=>{
+    try{
+      if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
+      $("#fbWho").textContent="確認帳號中，可先填寫…";
+      googleProvider=new firebase.auth.GoogleAuthProvider();
+      googleProvider.setCustomParameters({prompt:"select_account"});
+      const auth=firebase.auth();
+      auth.onAuthStateChanged(onAccountChanged,loginFailed);
+      auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});
+    }catch(e){loginFailed(e);}
+  });
+
+  async function onAccountChanged(user){
+    clearTimeout(slowLogin);
     const version=++loadVersion;
     lockLedger(true);
+    refreshing=!!user;
     $("#initialDialog").close();
     closeAiDataView();
     CURRENT_UID=user?.uid || null;
-    const knownStorage=selectLedgerStorage(CURRENT_UID);
-    $("#entryForm").reset();
-    $("#date").value=ymdLocal(new Date());
-    $("#noteSelect").onchange();
-    $("#entrySyncNotice").style.display=$("#initialConflictNotice").style.display="none";
-    $("#aiDataJson").textContent="";
-    entries=[]; initials={};
-    $("#saveStatus").textContent="載入中…";
-    render();
     updateLoginUI(user);
-    const loaded=await loadUnified();
+    if(version>1){
+      $("#entryForm").reset();
+      $("#date").value=ymdLocal(new Date());
+      $("#noteSelect").onchange();
+    }
+    $("#entrySyncNotice").style.display=$("#initialConflictNotice").style.display="none";
+    $("#initialConflictNotice").textContent=$("#entrySyncNoticeText").textContent="";
+    $("#aiDataJson").textContent=$("#aiDataMeta").textContent="";
+    $("#initialAmount").value="";
+    const status=$("#saveStatus");
+    status.className="";
+    status.textContent="";
+    entries=[]; initials={};
+    if(version>1){render();syncForm();}
+    let knownStorage, localList, localIni;
+    try{
+      knownStorage=selectLedgerStorage(CURRENT_UID);
+      localList=loadLocal();
+      localIni=loadInitialsLocal();
+      if(!Array.isArray(localList) || !localIni || typeof localIni!=="object")throw new Error("本機帳本格式異常");
+    }catch(err){
+      console.error("無法讀取本機帳本",err);
+      status.className="warn";
+      status.textContent="無法讀取本機帳本，請確認瀏覽器允許儲存資料";
+      return;
+    }
+    // 先比對帳號再開放本機帳本，未標明歸屬的舊資料仍走原本的核對流程。
+    const preview=user && knownStorage && !replaceEntriesOnNextSync &&
+      (localList.length || Object.keys(localIni).length);
+    if(user){
+      status.textContent=preview ? "顯示本機帳本，正在同步…" : "正在讀取雲端帳本…";
+      if(preview){
+        entries=localList.slice(); // 保留原始快照供雲端差異核對
+        initials=localIni;
+        render();
+        $("#addBtn").disabled=false;
+      }
+    }
+    const loaded=await loadUnified(localList,localIni,version);
     if(version!==loadVersion)return;
-    $("#saveStatus").className=loaded.offline ? "warn" : "";
-    $("#saveStatus").textContent=loaded.denied ? "雲端拒絕讀取，目前使用本機資料" :
-      loaded.offline ? "目前使用本機資料" : "";
+    refreshing=false;
+    status.className=loaded.offline ? "warn" : "";
+    if(loaded.offline){
+      status.textContent=loaded.denied ? "雲端拒絕讀取，目前使用本機資料" :
+        !db ? "同步服務未載入，目前使用本機資料，請重新整理" :
+        hasPending() ? "已存本機，等待同步" : "目前使用本機資料";
+    }else status.textContent="";
     entries=loaded.list;
     initials=loaded.initials;
-    render();
-    syncForm();
     lockLedger(false);
     if(user && knownStorage && !replaceEntriesOnNextSync && !loaded.offline && hasPending()) persistChange();
-  });
+    else render();
+  }
 
   function updateLoginUI(user){
     if(!$("#fbWho")) return;
@@ -1174,15 +1229,15 @@ function hasPending(){
   return Object.keys(pendingEntryUpserts).length || Object.keys(pendingEntryDeletes).length || Object.keys(pendingInitials).length;
 }
 window.addEventListener("online",()=>{
-  if(CURRENT_UID && !$(".compose").inert && !replaceEntriesOnNextSync && hasPending()) persistChange();
+  if(CURRENT_UID && !refreshing && !replaceEntriesOnNextSync && hasPending()) persistChange();
 });
 function persistChange(){
   const status=$("#saveStatus");
   const uid=CURRENT_UID,version=loadVersion;
   status.className="";
-  status.textContent=uid ? "同步中…" : "僅存本機";
+  status.textContent=refreshing ? "已存本機，等待同步" : uid ? "同步中…" : "僅存本機";
   saveUnified().then(()=>{
-    if(uid && version===loadVersion && !hasPending()){
+    if(uid && !refreshing && version===loadVersion && !hasPending()){
       status.className="";
       status.textContent="已同步";
     }
@@ -1197,6 +1252,7 @@ function persistChange(){
   render();
 }
 function addEntry(fields){
+  if($("#addBtn").disabled)return;
   const entry={...fields,id:crypto.randomUUID(),createdAt:Date.now()};
   markEntryUpsert(entry);
   entries.push(entry);
@@ -1207,6 +1263,7 @@ function addEntry(fields){
 
 $("#entryForm").addEventListener("submit",e=>{
   e.preventDefault();
+  if($("#addBtn").disabled)return;
   const date=$("#date").value;
   const amount=round2(Number($("#amount").value));
   const type=mode==="transfer" ? "transfer" : $("#type").value;
