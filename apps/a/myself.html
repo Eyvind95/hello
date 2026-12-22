@@ -15,9 +15,10 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
 <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin />
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
-<script defer src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
-<script defer id="authSdk" src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
-<script defer id="firestoreSdk" src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+<link rel="preconnect" href="https://eyvind95-182f0.firebaseapp.com" />
+<link rel="preconnect" href="https://apis.google.com" />
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js" />
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js" />
 
 <style>
   :root{color-scheme:dark;--wallet:#6be2c6;--bank:#b9a5ff;--border:#363940;--muted:#b6bac4;--ok:#78e0b1;--danger:#ff937e}
@@ -35,7 +36,7 @@
   .muted,small,dt,label,.opening,.form-line,.balance span,p,th{color:var(--muted);font-size:13px}
   #fbWho{margin-left:auto;overflow-wrap:anywhere}
   #fbLoginBtn{color:#101318;background:var(--wallet);font-weight:700}
-  #fbLoginBtn:disabled{opacity:.65;cursor:wait}
+  #fbLoginBtn:disabled,#fbRedirectBtn:disabled{opacity:.65;cursor:wait}
   .spacer{flex:1}
   .period{gap:4px}
   button,input,select,.tools summary{font:inherit;border:1px solid var(--border);border-radius:9px;padding:8px 12px;color:inherit;background:#24272e;min-width:0}
@@ -118,7 +119,8 @@
     .card{padding:14px}
     .pair{grid-template-columns:1fr;gap:0}
     .distribution{grid-template-columns:40% minmax(0,1fr)}
-    #fbWho{margin:0;flex:1 1 115px;min-width:0}
+    #fbWho{margin:0;flex:1 1 125px;min-width:0}
+    header:has(#fbLoginBtn:not([hidden])) #fbWho{flex-basis:100%}
     .tools{gap:6px}
     #rangeHint{width:100%}
     .seg button{padding:8px}
@@ -234,6 +236,7 @@
     </div>
     <span id="fbWho" class="muted" role="status">載入登入服務…</span>
     <button id="fbLoginBtn" type="button" disabled>Google 登入</button>
+    <button id="fbRedirectBtn" type="button" disabled title="不開新視窗，直接在本頁登入 Google">本頁登入</button>
     <button id="fbRetryBtn" type="button" hidden>重試</button>
     <button id="fbLogoutBtn" type="button" hidden>登出</button>
   </header>
@@ -403,7 +406,7 @@
    =========================== */
 
 (() => {
-  const BUILD = "v15-google-login";
+  const BUILD = "v16-google-auth";
   console.log("Build:", BUILD);
 
   /* ============== Firebase（沿用你的專案設定） ============== */
@@ -416,24 +419,20 @@
     appId: "1:105770576221:web:4256dca5ec54b7cf91a0b4"
   };
 
-  let db, googleProvider;
+  const sdkURL="https://www.gstatic.com/firebasejs/13.5.1/";
+  const appReady=import(sdkURL+"firebase-app.js").then(sdk=>sdk.initializeApp(firebaseConfig));
+  let auth, authSDK, googleProvider, db, fs;
   let CURRENT_UID = null;
-  // defer 保留 SDK 順序。個別監聽完成事件，不等背景圖或其他 SDK。
-  const firestoreReady = new Promise(resolve=>{
-    const sdk=document.getElementById("firestoreSdk");
-    sdk.addEventListener("load",()=>{
-      try{
-        db=firebase.firestore();
-        resolve(true);
-      }catch(e){ console.error("Firestore 初始化失敗",e); resolve(false); }
-    });
-    sdk.addEventListener("error",()=>resolve(false));
-  });
-
-  function userDoc(){ return db.collection("users").doc(CURRENT_UID); }
-  function colEntries(){ return userDoc().collection("entries"); }
-  function colInitials(){ return userDoc().collection("initials"); }
-  function colEntryDeletions(){ return userDoc().collection("entryDeletions"); }
+  // Firestore 與驗證分開載入。維持同一 Firebase 專案、使用者路徑和伺服器讀取。
+  const firestoreReady=Promise.all([appReady,import(sdkURL+"firebase-firestore.js")])
+    .then(([app,sdk])=>{
+      fs=sdk;
+      db=fs.getFirestore(app);
+      return true;
+    }).catch(e=>{console.error("Firestore 初始化失敗",e);return false;});
+  function colEntries(){return fs.collection(db,"users",CURRENT_UID,"entries");}
+  function colInitials(){return fs.collection(db,"users",CURRENT_UID,"initials");}
+  function colEntryDeletions(){return fs.collection(db,"users",CURRENT_UID,"entryDeletions");}
 
   /* ============== GitHub 一鍵同步（選用） ============== */
   const GH_OWNER = "Eyvind95";
@@ -681,8 +680,8 @@
       || !Array.isArray(candidate.entries))return;
     // 每次按下均重新核對真實雲端，不能拿過期的雲端快照寫回去。
     const [cloudSnap,deletedSnap]=await Promise.all([
-      colEntries().get({source:"server"}),
-      colEntryDeletions().get({source:"server"})
+      fs.getDocsFromServer(colEntries()),
+      fs.getDocsFromServer(colEntryDeletions())
     ]);
     if(version!==loadVersion)return;
     const cloudList=cloudSnap.docs.map(doc=>({id:doc.id,...doc.data()}));
@@ -729,7 +728,7 @@
   async function cloudLoad(){
     if(!CURRENT_UID) return [];
     const list = [];
-    const snap = await colEntries().get({source:"server"});
+    const snap = await fs.getDocsFromServer(colEntries());
     snap.forEach(doc => list.push(doc.data()));
     // 待同步的交易合併後再一起排序。
     return list;
@@ -738,14 +737,14 @@
   async function cloudLoadInitials(){
     if(!CURRENT_UID) return {};
     const obj = {};
-    const snap = await colInitials().get({source:"server"});
+    const snap = await fs.getDocsFromServer(colInitials());
     snap.forEach(doc => { obj[doc.id] = (doc.data().amount || 0); });
     return obj;
   }
   async function cloudLoadEntryDeletions(){
     if(!CURRENT_UID)return {};
     const result={};
-    const snap=await colEntryDeletions().get({source:"server"});
+    const snap=await fs.getDocsFromServer(colEntryDeletions());
     snap.forEach(doc=>{result[doc.id]=doc.data().deletedAt||true;});
     return result;
   }
@@ -756,7 +755,7 @@ async function cloudSave(all){
   if(!Array.isArray(all))throw new Error("entries 格式錯誤");
   // 明確匯入/清空才按整份檔案算差異；普通保存不得整批刪寫。
   if(replaceEntriesOnNextSync){
-    const snap=await colEntries().get({source:"server"});
+    const snap=await fs.getDocsFromServer(colEntries());
     if(version!==loadVersion)return;
     const target=new Set(all.map(it=>it.id).filter(Boolean));
     snap.forEach(doc=>{if(normalWallet(doc.data()) && !target.has(doc.id))markEntryDeleted(doc.id);});
@@ -769,7 +768,7 @@ async function cloudSave(all){
   if(!upserts.length&&!deletes.length)return;
 
   const dest=colEntries(), tombstones=colEntryDeletions();
-  const deletedSnap=await tombstones.get({source:"server"});
+  const deletedSnap=await fs.getDocsFromServer(tombstones);
   if(version!==loadVersion)return;
   const deletedIds=new Set(deletedSnap.docs.map(doc=>doc.id));
   const ops=[];
@@ -782,16 +781,16 @@ async function cloudSave(all){
   // 一筆操作最多兩次 Firestore 寫入；小批次保留重試能力。
   for(let i=0;i<ops.length;i+=200){
     const group=ops.slice(i,i+200);
-    const batch=db.batch();
+    const batch=fs.writeBatch(db);
     for(const op of group){
       if(op.kind==="delete"){
-        batch.set(tombstones.doc(op.id),{
+        batch.set(fs.doc(tombstones,op.id),{
           deletedAt:op.change.deletedAt||Date.now()
         },{merge:true});
-        batch.delete(dest.doc(op.id));
+        batch.delete(fs.doc(dest,op.id));
       }else{
-        if(op.change.restore)batch.delete(tombstones.doc(op.id));
-        batch.set(dest.doc(op.id),op.change.entry,{merge:true});
+        if(op.change.restore)batch.delete(fs.doc(tombstones,op.id));
+        batch.set(fs.doc(dest,op.id),op.change.entry,{merge:true});
       }
     }
     await batch.commit();
@@ -811,12 +810,12 @@ async function cloudSave(all){
     if(!changes.length) return;
 
     // 只更新實際修改過的月份，不再清空 Firestore 的所有期初文件。
-    const batch = db.batch();
+    const batch = fs.writeBatch(db);
     for(const [mk,item] of changes){
-      if(item.deleted){batch.delete(colInitials().doc(mk)); continue;}
+      if(item.deleted){batch.delete(fs.doc(colInitials(),mk)); continue;}
       const value = Number(item.amount);
       if(!Number.isFinite(value)) throw new Error("期初金額格式錯誤：" + mk);
-      batch.set(colInitials().doc(mk), { amount:value }, { merge:true });
+      batch.set(fs.doc(colInitials(),mk), { amount:value }, { merge:true });
     }
     await batch.commit();
 
@@ -979,64 +978,74 @@ if(dateEl && monthPicker){
 }
 
   /* ============== Google 登入 / 登出 ============== */
-  const loginBtn=$("#fbLoginBtn"), retryBtn=$("#fbRetryBtn"), who=$("#fbWho");
-  let loginBusy=false, loginTimer, deferredGuest=false;
+  const loginBtn=$("#fbLoginBtn"), redirectBtn=$("#fbRedirectBtn");
+  const retryBtn=$("#fbRetryBtn"), who=$("#fbWho");
+  const redirectKey="ledgerGoogleRedirect_v1";
+  let loginBusy=false, loginTimer, deferredGuest=false, redirectNotice="";
+  function enableLogin(enabled){
+    loginBtn.disabled=redirectBtn.disabled=!enabled;
+  }
   function showSlowLogin(){
     retryBtn.hidden=false;
     who.textContent=loginBusy ? "Google 登入尚未完成" :
-      googleProvider ? "帳號確認較慢，可手動登入" : "登入服務載入較慢";
+      !googleProvider ? "登入服務載入較慢" : loginBtn.disabled ? "登入結果尚未收到，請重試" : "帳號確認較慢，可手動登入";
   }
-  retryBtn.onclick=()=>{
-    if(($("#amount").value || $("#noteInput").value || $("#bankCategory").value) &&
-       !confirm("重試會重新載入頁面，尚未加入的內容會消失。繼續嗎？"))return;
-    location.reload();
-  };
-  async function googleLogin(){
+  function confirmNavigation(){
+    return !($("#amount").value || $("#noteInput").value || $("#bankCategory").value) ||
+      confirm("即將離開本頁，尚未加入的內容會消失。繼續嗎？");
+  }
+  retryBtn.onclick=()=>{if(confirmNavigation())location.reload();};
+  function loginError(e){
+    switch(e.code){
+      case "auth/popup-blocked":
+      case "auth/operation-not-supported-in-this-environment":return "視窗被擋，請按「本頁登入」";
+      case "auth/popup-closed-by-user":
+      case "auth/cancelled-popup-request":return "已取消登入";
+      case "auth/network-request-failed":return "登入連線失敗，請換網路或改用本頁登入";
+      case "auth/web-storage-unsupported":return "瀏覽器無法儲存登入狀態，請用 Chrome 開啟";
+      case "auth/unauthorized-domain":return "目前網址未獲 Firebase 授權";
+      default:return "Google 登入失敗（"+(e.code || "請重試")+"）";
+    }
+  }
+  async function googleLogin(redirect){
     if(loginBusy || CURRENT_UID || !googleProvider)return;
+    if(redirect && !confirmNavigation())return;
     loginBusy=true;
     const guestWasReady=!$("#addBtn").disabled;
     $("#addBtn").disabled=true;
-    loginBtn.disabled=true;
+    enableLogin(false);
     retryBtn.hidden=true;
     clearTimeout(loginTimer);
-    who.textContent="請在 Google 視窗選擇帳號…";
+    who.textContent=redirect ? "正在前往 Google…" : "正在開啟 Google 登入視窗…";
     loginTimer=setTimeout(showSlowLogin,12000);
     let message="";
     try{
-      // 直接由點擊開啟視窗，不等自動登入回報。只有瀏覽器攔截時才提供轉址。
-      await firebase.auth().signInWithPopup(googleProvider);
-    }catch(e){
-      if(CURRENT_UID)return;
-      if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment"].includes(e.code)){
-        message="瀏覽器無法開啟登入視窗";
-        if(confirm("瀏覽器無法開啟登入視窗。要改用本頁跳轉到 Google 登入嗎？未加入的內容會消失。")){
-          try{
-            await firebase.auth().signInWithRedirect(googleProvider);
-          }catch(err){message="跳轉登入失敗（"+(err.code || "請重試")+"）";}
-        }
-      }else if(["auth/popup-closed-by-user","auth/cancelled-popup-request"].includes(e.code)){
-        message="已取消登入";
+      if(redirect){
+        sessionStorage.setItem(redirectKey,"1");
+        await authSDK.signInWithRedirect(auth,googleProvider,authSDK.browserPopupRedirectResolver);
       }else{
-        message="Google 登入失敗（"+(e.code || "請重試")+"）";
+        await authSDK.signInWithPopup(auth,googleProvider,authSDK.browserPopupRedirectResolver);
       }
+    }catch(e){
+      if(redirect){try{sessionStorage.removeItem(redirectKey);}catch{}}
+      message=loginError(e);
     }finally{
       clearTimeout(loginTimer);
       loginBusy=false;
-      loginBtn.disabled=false;
+      enableLogin(true);
       if(!CURRENT_UID){
         if(deferredGuest && message)await onAccountChanged(null);
-        if(CURRENT_UID)return;
-        if(guestWasReady)$("#addBtn").disabled=false;
-        who.textContent=message || "確認帳號中…";
-        retryBtn.hidden=!!loadVersion && !message;
-        if(!loadVersion)loginTimer=setTimeout(showSlowLogin,6000);
-        if(loadVersion)who.textContent+=" · 僅存本機";
+        if(!CURRENT_UID){
+          if(guestWasReady && message)$("#addBtn").disabled=false;
+          who.textContent=(message || "確認帳號中…")+(loadVersion && message ? " · 僅存本機" : "");
+          retryBtn.hidden=!!loadVersion;
+          if(!message)loginTimer=setTimeout(showSlowLogin,6000);
+        }
       }
     }
   }
-
   async function googleLogout(){
-    await firebase.auth().signOut();
+    await authSDK.signOut(auth);
   }
   let loadVersion=0, refreshing=false;
   function lockLedger(value){
@@ -1056,21 +1065,36 @@ if(dateEl && monthPicker){
     retryBtn.hidden=false;
     lockLedger(true);
   }
-  $("#authSdk").addEventListener("error",loginFailed);
-  $("#authSdk").addEventListener("load",()=>{
-    try{
-      if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
-      googleProvider=new firebase.auth.GoogleAuthProvider();
-      googleProvider.setCustomParameters({prompt:"select_account"});
-      const auth=firebase.auth();
-      // SDK 已就緒即可手動登入，帳本仍須等待身分確認。
-      loginBtn.disabled=false;
-      who.textContent="確認帳號中，可先填寫…";
-      clearTimeout(loginTimer);
-      loginTimer=setTimeout(showSlowLogin,6000);
-      auth.onAuthStateChanged(onAccountChanged,loginFailed);
-      auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});
-    }catch(e){loginFailed(e);}
+  async function startAuth(){
+    const [app,sdk]=await Promise.all([appReady,import(sdkURL+"firebase-auth.js")]);
+    authSDK=sdk;
+    let returning=false;
+    try{returning=sessionStorage.getItem(redirectKey)==="1";}catch{}
+    // 一般啟動只還原既有登入，手機不預先等待 Google 的跨網域登入頁。
+    const options={persistence:[sdk.indexedDBLocalPersistence,sdk.browserLocalPersistence,sdk.browserSessionPersistence]};
+    if(returning)options.popupRedirectResolver=sdk.browserPopupRedirectResolver;
+    auth=sdk.initializeAuth(app,options);
+    auth.languageCode="zh-TW";
+    googleProvider=new sdk.GoogleAuthProvider();
+    googleProvider.setCustomParameters({prompt:"select_account"});
+    clearTimeout(loginTimer);
+    loginTimer=setTimeout(showSlowLogin,6000);
+    if(returning){
+      sessionStorage.removeItem(redirectKey);
+      who.textContent="正在接收 Google 登入結果…";
+      try{
+        const result=await sdk.getRedirectResult(auth,sdk.browserPopupRedirectResolver);
+        if(!result)redirectNotice="本頁登入未完成，請改按「Google 登入」";
+      }catch(e){redirectNotice=loginError(e);}
+    }
+    who.textContent="確認帳號中，可先填寫…";
+    enableLogin(true);
+    sdk.onAuthStateChanged(auth,onAccountChanged,loginFailed);
+  }
+  startAuth().catch(loginFailed);
+  // 從 Google 按上一頁返回，瀏覽器可能還原停在跳轉中的舊頁面。
+  window.addEventListener("pageshow",event=>{
+    if(event.persisted && loginBusy && !CURRENT_UID)location.reload();
   });
 
   async function onAccountChanged(user){
@@ -1140,11 +1164,12 @@ if(dateEl && monthPicker){
   }
 
   function updateLoginUI(user){
-    loginBtn.hidden=!!user;
+    loginBtn.hidden=redirectBtn.hidden=!!user;
     $("#fbLogoutBtn").hidden=!user;
     retryBtn.hidden=true;
     if(user) who.textContent="已登入："+(user.email || "Google 帳號");
-    else if(!loginBusy) who.textContent="未登入，僅存本機";
+    else if(!loginBusy) who.textContent=redirectNotice ? redirectNotice+" · 僅存本機" : "未登入，僅存本機";
+    redirectNotice="";
   }
 
 /* ============== 帳戶與分類 ============== */
@@ -1896,7 +1921,8 @@ function renderFrequentPairs(list){
   }
 
   /* Google 登入/登出按鈕 */
-  loginBtn.addEventListener("click",googleLogin);
+  loginBtn.addEventListener("click",()=>googleLogin(false));
+  redirectBtn.addEventListener("click",()=>googleLogin(true));
   if($("#fbLogoutBtn")) $("#fbLogoutBtn").addEventListener("click", googleLogout);
 
 
